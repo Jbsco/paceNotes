@@ -380,6 +380,7 @@ function picker(el, options, value, pick) {
 function renderProgress() {
   const runs = ui.doc.runs.filter(inGame), cars = byId("cars"), stages = byId("stages"), box = $("#progress");
   if (!runs.length) {
+    $("#trace").hidden = true;
     $("#pick-stage").hidden = $("#pick-car").hidden = true;
     put(box, empty("No runs yet. Log one with the button at the top.",
       "pace-notes run add GAME CAR STAGE 8:32.088"));
@@ -395,6 +396,7 @@ function renderProgress() {
   const set = runs.filter((run) => run.stage === ui.stage && run.car === ui.car).sort((a, b) => a.at - b.at || a.id - b.id);
   const head = h("h3", { text: stages.get(ui.stage).name + ", " + cars.get(ui.car).name });
   const done = set.filter((run) => run.finished), ref = [...set].reverse().find((run) => run.ref_ms != null);
+  renderTrace(set);
   if (!done.length) {
     put(box, head, empty("No finished run on this stage in this car yet."));
     return;
@@ -468,6 +470,146 @@ function renderProgress() {
   put(box, head, svg, h("div", { class: "heat-legend" },
     h("span", {}, dot(true), "no offs, or not counted"), h("span", {}, dot(false), "with offs, spins or rolls"),
     set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null));
+}
+const traces = new Map();
+async function traceOf(id) {
+  if (!traces.has(id)) traces.set(id, await call("/api/runs/" + id + "/trace"));
+  return traces.get(id);
+}
+function clockAt(rows, metres) {
+  let lo = 0, hi = rows.length - 1;
+  if (metres <= rows[0][0]) return rows[0][1];
+  if (metres >= rows[hi][0]) return null;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (rows[mid][0] <= metres) lo = mid; else hi = mid; }
+  const a = rows[lo], b = rows[hi];
+  return a[1] + (b[1] - a[1]) * (metres - a[0]) / (b[0] - a[0] || 1);
+}
+async function renderTrace(set) {
+  const box = $("#trace"), traced = ui.doc.traced || {}, runs = set.filter((run) => traced[run.id]);
+  box.hidden = !runs.length;
+  if (!runs.length) return;
+  if (!runs.some((run) => run.id === ui.trace)) ui.trace = runs[runs.length - 1].id;
+  const others = runs.filter((run) => run.id !== ui.trace && run.finished);
+  if (ui.compare !== 0 && !others.some((run) => run.id === ui.compare)) {
+    ui.compare = others.length ? others.reduce((a, b) => (a.time_ms <= b.time_ms ? a : b)).id : 0;
+  }
+  const sig = [ui.trace, ui.compare, box.clientWidth, runs.map((run) => run.id + ":" + run.time_ms).join()].join("|");
+  if (box.dataset.sig === sig) return;
+  const label = (run) => fmtWhen(run.at) + ", " + (run.finished ? fmtMs(run.time_ms) : "did not finish");
+  const pickA = h("select", { "aria-label": "Run to show" }), pickB = h("select", { "aria-label": "Run to compare with" });
+  put(pickA, runs.map((run) => h("option", { value: run.id, selected: run.id === ui.trace, text: label(run) })));
+  put(pickB, h("option", { value: 0, selected: !ui.compare, text: "No comparison" }),
+    others.map((run) => h("option", { value: run.id, selected: run.id === ui.compare, text: "Against " + label(run) })));
+  pickA.hidden = runs.length < 2;
+  pickB.hidden = !others.length;
+  pickA.onchange = () => { ui.trace = Number(pickA.value); ui.compare = undefined; renderTrace(set); };
+  pickB.onchange = () => { ui.compare = Number(pickB.value); renderTrace(set); };
+  let main, other = null;
+  try {
+    main = await traceOf(ui.trace);
+    if (ui.compare) other = await traceOf(ui.compare);
+  } catch (error) { fault(error.message); return; }
+  const rows = main.rows, shown = runs.find((run) => run.id === ui.trace), info = traced[ui.trace];
+  const end = Math.max(rows[rows.length - 1][0], other ? other.rows[other.rows.length - 1][0] : 0);
+  const wide = box.clientWidth > 900, mapSize = wide ? 280 : Math.min(320, box.clientWidth - 28);
+  const width = Math.max(300, box.clientWidth - 28 - (wide ? mapSize + 18 : 0)), m = { l: 44, r: 10 };
+  const x = (metres) => m.l + (width - m.l - m.r) * metres / end;
+  const bands = [["Speed, km/h", 104], ["Throttle above, brake below", 66], ["Steering", 56], ["Gear", 46]]
+    .concat(other ? [["Behind (+) or ahead (\u2212) of the other run, s", 60]] : []);
+  let top = 6;
+  const tops = bands.map(([, height]) => { const at = top; top += height + 22; return at; });
+  const height = top + 8, svg = s("svg", { width, height, role: "img", "aria-label": "Trace of the run by distance" });
+  const band = (i) => ({ y0: tops[i] + 16, y1: tops[i] + 16 + bands[i][1] });
+  bands.forEach(([name], i) => {
+    const b = band(i);
+    svg.append(s("text", { class: "ink", x: m.l, y: tops[i] + 11, text: name }),
+      s("line", { x1: m.l, x2: width - m.r, y1: b.y1, y2: b.y1, stroke: "var(--edge)" }));
+  });
+  const line = (points, stroke, w) => s("path", { d: "M" + points.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L"),
+    fill: "none", stroke, "stroke-width": w, "stroke-linejoin": "round" });
+  const tick = (i, value, y, text) => svg.append(s("line", { x1: m.l, x2: width - m.r, y1: y, y2: y, stroke: "var(--hair)" }),
+    s("text", { x: m.l - 6, y: y + 4, "text-anchor": "end", text }));
+  const speedTop = Math.ceil(Math.max(info.top_kmh, other ? (ui.doc.traced[ui.compare] || {}).top_kmh || 0 : 0) / 50) * 50 || 50;
+  const b0 = band(0), ySpeed = (v) => b0.y1 - (b0.y1 - b0.y0) * v / speedTop;
+  for (let v = 50; v <= speedTop; v += 50) tick(0, v, ySpeed(v), v);
+  if (other) svg.append(line(other.rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--text-muted)", 1.5));
+  svg.append(line(rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--series-1)", 2));
+  const b1 = band(1), mid = (b1.y0 + b1.y1) / 2, half = (b1.y1 - b1.y0) / 2;
+  const area = (col, sign, colour) => s("path", { fill: colour, d: "M" + x(rows[0][0]) + "," + mid
+    + rows.map((r) => "L" + x(r[0]).toFixed(1) + "," + (mid - sign * half * r[col]).toFixed(1)).join("")
+    + "L" + x(rows[rows.length - 1][0]) + "," + mid + "Z" });
+  svg.append(area(3, 1, "var(--good)"), area(4, -1, "var(--bad)"), s("line", { x1: m.l, x2: width - m.r, y1: mid, y2: mid, stroke: "var(--edge)" }));
+  const b2 = band(2), midS = (b2.y0 + b2.y1) / 2, lock = Math.max(0.25, ...rows.map((r) => Math.abs(r[5])));
+  svg.append(s("line", { x1: m.l, x2: width - m.r, y1: midS, y2: midS, stroke: "var(--hair)" }),
+    s("text", { x: m.l - 6, y: b2.y0 + 8, "text-anchor": "end", text: Math.round(100 * lock) + " %" }),
+    line(rows.map((r) => [x(r[0]), midS - (b2.y1 - b2.y0) / 2 * r[5] / lock]), "var(--text-primary)", 1.2));
+  const b3 = band(3), gearOf = (g) => (g === "R" ? -1 : g === "N" ? 0 : Number(g)), gears = rows.map((r) => gearOf(r[6]));
+  const gearTop = Math.max(...gears, 4), yGear = (g) => b3.y1 - (b3.y1 - b3.y0) * Math.max(0, g) / gearTop;
+  let steps = "";
+  rows.forEach((r, i) => { steps += (i ? "H" + x(r[0]).toFixed(1) + "V" : "M" + x(r[0]).toFixed(1) + ",") + yGear(gears[i]).toFixed(1); });
+  svg.append(s("path", { d: steps, fill: "none", stroke: "var(--series-1)", "stroke-width": 2 }));
+  [1, gearTop].forEach((g) => svg.append(s("text", { x: m.l - 6, y: yGear(g) + 4, "text-anchor": "end", text: g })));
+  let gaps = null;
+  if (other) {
+    gaps = rows.map((r) => { const t = clockAt(other.rows, r[0]); return t == null ? null : r[1] - t; });
+    const real = gaps.filter((g) => g != null), reach = Math.max(1, ...real.map(Math.abs));
+    const b4 = band(4), midG = (b4.y0 + b4.y1) / 2, yGap = (g) => midG - (b4.y1 - b4.y0) / 2 * g / reach;
+    svg.append(s("line", { x1: m.l, x2: width - m.r, y1: midG, y2: midG, stroke: "var(--edge)" }),
+      s("text", { x: m.l - 6, y: b4.y0 + 8, "text-anchor": "end", text: "+" + reach.toFixed(reach < 10 ? 1 : 0) }),
+      s("text", { x: m.l - 6, y: b4.y1, "text-anchor": "end", text: "\u2212" + reach.toFixed(reach < 10 ? 1 : 0) }),
+      line(rows.map((r, i) => [x(r[0]), gaps[i]]).filter((p) => p[1] != null).map((p) => [p[0], yGap(p[1])]), "var(--series-1)", 2));
+  }
+  for (let km = 0; km * 1000 <= end; km += end > 12000 ? 2 : 1) {
+    svg.append(s("text", { x: x(km * 1000), y: height - 2, "text-anchor": km ? "middle" : "start", text: km + (km ? "" : " km") }));
+  }
+  const cross = s("line", { y1: 16, y2: height - 16, stroke: "var(--text-primary)", "stroke-width": 1, visibility: "hidden" });
+  svg.append(cross);
+  const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
+  const map = s("svg", { width: mapSize, height: mapSize, role: "img", "aria-label": "Path of the run, coloured by speed" });
+  const here = s("circle", { r: 5, fill: "var(--text-primary)", stroke: "var(--surface-2)", "stroke-width": 2, visibility: "hidden" });
+  let place = null;
+  if (hasMap) {
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    const scale = (mapSize - 28) / Math.max(maxX - minX, maxZ - minZ, 1);
+    place = (r) => [14 + (r[8] - minX) * scale + (mapSize - 28 - (maxX - minX) * scale) / 2,
+      14 + (r[9] - minZ) * scale + (mapSize - 28 - (maxZ - minZ) * scale) / 2];
+    for (let i = 1; i < rows.length; i++) {
+      const a = place(rows[i - 1]), b = place(rows[i]), level = 1 + Math.min(3, Math.floor(4 * rows[i][2] / (info.top_kmh + 0.01)));
+      map.append(s("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: "var(--heat-" + level + ")", "stroke-width": 3, "stroke-linecap": "round" }));
+    }
+    const a = place(rows[0]), z = place(rows[rows.length - 1]);
+    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), s("text", { class: "ink", x: a[0] + 8, y: a[1] - 6, text: "start" }),
+      s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
+      s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: shown.finished ? "finish" : "left" }), here);
+  }
+  const full = rows.filter((r) => r[3] > 0.9).length / rows.length, coast = rows.filter((r) => r[3] < 0.05 && r[4] < 0.05).length / rows.length;
+  const median = rows.map((r) => r[3]).sort((a, b) => a - b)[rows.length >> 1];
+  let braking = 0;
+  rows.forEach((r, i) => { if (r[4] > 0.1 && (!i || rows[i - 1][4] <= 0.1)) braking++; });
+  const facts = (info.metres / 1000).toFixed(2) + " km, top " + Math.round(info.top_kmh) + " km/h, " + info.pauses + (info.pauses === 1 ? " pause, " : " pauses, ")
+    + info.stops + (info.stops === 1 ? " stop" : " stops") + ". Median throttle " + Math.round(100 * median) + " %, above 90 % for "
+    + Math.round(100 * full) + " % of the distance, coasting for " + Math.round(100 * coast) + " %, " + braking + " brake applications.";
+  const readout = h("div", { class: "readout", text: "\u00a0" });
+  const at = (event) => {
+    const metres = Math.max(0, Math.min(end, (event.clientX - svg.getBoundingClientRect().left - m.l) / (width - m.l - m.r) * end));
+    let i = 0;
+    rows.forEach((r, k) => { if (Math.abs(r[0] - metres) < Math.abs(rows[i][0] - metres)) i = k; });
+    const r = rows[i];
+    cross.setAttribute("x1", x(r[0])); cross.setAttribute("x2", x(r[0])); cross.setAttribute("visibility", "visible");
+    if (place) { const p = place(r); here.setAttribute("cx", p[0]); here.setAttribute("cy", p[1]); here.setAttribute("visibility", "visible"); }
+    readout.textContent = (r[0] / 1000).toFixed(2) + " km, " + fmtMs(Math.round(r[1] * 1000)) + ", " + Math.round(r[2]) + " km/h, gear " + r[6] + ", "
+      + r[7] + " rpm, throttle " + Math.round(100 * r[3]) + " %, brake " + Math.round(100 * r[4]) + " %, steering " + Math.round(100 * r[5]) + " %"
+      + (gaps && gaps[i] != null ? ", " + (gaps[i] >= 0 ? "+" : "\u2212") + Math.abs(gaps[i]).toFixed(2) + " s against the other run" : "");
+  };
+  svg.addEventListener("mousemove", at);
+  svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
+  put(box, h("h3", { class: "trace-head" }, "Run trace", pickA, pickB), h("p", { class: "empty", text: facts }), readout,
+    h("div", { class: "trace-body" }, svg, hasMap ? h("div", {}, map, h("div", { class: "heat-legend" }, h("span", { text: "slower" }),
+      [1, 2, 3, 4].map((level) => h("i", { style: "background:var(--heat-" + level + ")" })), h("span", { text: "faster" }))) : null),
+    h("div", { class: "heat-legend" }, h("span", {}, h("i", { style: "background:var(--series-1)" }), "this run"),
+      other ? h("span", {}, h("i", { style: "background:var(--text-muted)" }), "the other run") : null,
+      h("span", {}, h("i", { style: "background:var(--good)" }), "throttle"), h("span", {}, h("i", { style: "background:var(--bad)" }), "brake")));
+  box.dataset.sig = sig;
 }
 function dot(solid) {
   const svg = s("svg", { width: 14, height: 14 });
