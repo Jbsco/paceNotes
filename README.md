@@ -59,6 +59,8 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 
 `GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
 
+While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where a game gives its length. `GET /api/live` gives the same values. Each value is range checked, and a reading out of range shows as received but not decoded.
+
 ## Imports
 
 Every 60 s by default, the service reads two kinds of file and adds new rows. Each imported row names its source. A deleted import stays deleted.

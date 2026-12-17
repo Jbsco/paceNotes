@@ -12,6 +12,8 @@ import sys
 import threading
 import time
 
+import decode
+
 KINDS = ("udp", "ac-shm")
 HEADER = b"PNCAP1\n"
 FRAME = struct.Struct("<dH")
@@ -75,6 +77,7 @@ class Listener(threading.Thread):
         self.packets = self.bytes = 0
         self.last = None
         self.recent = collections.deque(maxlen=4096)
+        self.latest = {}
         self.fault = None
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.settimeout(1.0)
@@ -99,6 +102,7 @@ class Listener(threading.Thread):
             self.bytes += len(data)
             self.last = now
             self.recent.append(now)
+            self.latest[chr(data[4]) if data[:4] == b"PNSM" and len(data) > 4 else "u"] = (now, data)
             if self.capture:
                 self.capture.write(now, data)
 
@@ -249,13 +253,14 @@ class Telemetry:
     def __init__(self, config, state, checkout):
         options = config.get("telemetry") or {}
         folder = os.path.join(state, "captures") if state else None
-        self.listeners, self.bridges = {}, {}
+        self.listeners, self.bridges, self.kinds = {}, {}, {}
         for game in config["games"]:
             want = game.get("telemetry")
             if not want:
                 continue
             capture = Capture(folder, game["id"], options.get("keep_mb", 2000)) if folder and options.get("capture") else None
             self.listeners[game["id"]] = Listener(game["id"], want["port"], capture)
+            self.kinds[game["id"]] = want.get("kind")
             if want.get("kind") == "ac-shm":
                 exe = os.path.expanduser(options.get("bridge") or os.path.join(checkout, "bridge", "build",
                                                                                "pace-notes-bridge.exe"))
@@ -276,6 +281,21 @@ class Telemetry:
                 except Exception as error:
                     print("bridge %s: %s" % (game, error), file=sys.stderr)
             time.sleep(2.0)
+
+    def live(self):
+        """Decoded live values of each game that sent telemetry in the last 2 s."""
+        now, found = time.time(), {}
+        for game, listener in self.listeners.items():
+            if listener.last is None or now - listener.last > 2.0:
+                continue
+            latest = dict(listener.latest)
+            fresh = {key: data for key, (at, data) in latest.items() if now - at < 2.0}
+            if self.kinds.get(game) == "udp":
+                reading = decode.dr2(fresh["u"]) if "u" in fresh else None
+            else:
+                reading = decode.acr(fresh.get("p"), fresh.get("g"))
+            found[game] = {"age": now - listener.last, "reading": reading}
+        return found
 
     def stats(self):
         now = time.time()

@@ -4,7 +4,7 @@ exec >&2
 FAIL=0
 
 echo "== 1/3  Sources parse"
-for f in pace_notes.py telemetry.py imports.py pace-notes tools/prose_check.py tests/*.py; do
+for f in pace_notes.py telemetry.py imports.py decode.py pace-notes tools/prose_check.py tests/*.py; do
     python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])" "$f" || FAIL=1
 done
 if command -v node >/dev/null 2>&1; then

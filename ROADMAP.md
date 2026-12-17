@@ -5,7 +5,7 @@ Mission: one place that shows whether sim driving practice is working, with seat
 ## Phases
 
 - Phase 0, complete 2026-12-17. Foundation: store, HTTP API, command, seat time watch, page with trip meter, calendar of days, stage progress, practice plan, changes with verdicts, rallies and notes, gates and design ledger.
-- Phase 1, open. Hands off. Done: raw telemetry kept from DiRT Rally 2.0 over UDP and from Assetto Corsa titles through a shared memory bridge. Done: past sittings from Steam's process log, and stage records with splits from Assetto Corsa Rally's save. Next: decoders written against kept captures, runs recorded with car and stage, and a look back after each stage and sitting.
+- Phase 1, open. Hands off. Done: raw telemetry kept from DiRT Rally 2.0 over UDP and from Assetto Corsa titles through a shared memory bridge. Done: past sittings from Steam's process log, and stage records with splits from Assetto Corsa Rally's save. Done: live strip from decoded telemetry. Next: decoded fields checked against kept captures, runs recorded with car and stage, and a look back after each stage and sitting.
 - Phase 2. Whole setups: a named setup per car and surface, the setup each run used, and runs compared across two setups.
 - Phase 3. Longer rallies: service notes between legs, tyre choice, damage and running position.
 - Phase 4. Comparison views: one stage across cars, split times where a game gives them, and time lost to offs.

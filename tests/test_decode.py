@@ -1,0 +1,76 @@
+import os
+import struct
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import decode  # noqa: E402
+
+
+def dr2_packet(**values):
+    f = [0.0] * 66
+    for index, value in values.items():
+        f[int(index[1:])] = value
+    return struct.pack("<66f", *f)
+
+
+def page(letter, body):
+    return b"PNSM" + letter + b"\x01" + struct.pack("<HI", len(body), 7) + body
+
+
+class Dr2(unittest.TestCase):
+    def test_fields(self):
+        r = decode.dr2(dr2_packet(f1=83.5, f2=1500.0, f7=25.0, f29=0.8, f31=0.1, f33=3.0, f37=650.0, f61=6000.0))
+        self.assertAlmostEqual(r["speed_kmh"], 90.0, places=3)
+        self.assertEqual((r["gear"], r["rpm"], r["stage_time"]), ("3", 6500.0, 83.5))
+        self.assertAlmostEqual(r["progress"], 0.25)
+        self.assertEqual(decode.dr2(dr2_packet(f33=-1.0))["gear"], "R")
+
+    def test_refuses(self):
+        self.assertIsNone(decode.dr2(b"\0" * 100), "a packet without extradata 3 is too short")
+        self.assertIsNone(decode.dr2(dr2_packet(f29=7.0)), "throttle above one means a wrong position")
+
+
+class Acr(unittest.TestCase):
+    def test_fields(self):
+        physics = struct.pack("<ifffiiff", 10, 0.5, 0.0, 30.0, 4, 5200, -0.2, 101.5) + b"\0" * 64
+        graphics = bytearray(400)
+        struct.pack_into("<ii", graphics, 0, 3, 2)
+        struct.pack_into("<i", graphics, 140, 61234)
+        struct.pack_into("<f", graphics, 156, 2100.0)
+        r = decode.acr(page(b"p", physics), page(b"g", bytes(graphics)))
+        self.assertEqual((r["gear"], r["rpm"], r["status"], r["stage_time"]), ("3", 5200, "live", 61.234))
+        self.assertAlmostEqual(r["speed_kmh"], 101.5, places=3)
+
+    def test_refuses(self):
+        physics = struct.pack("<ifffiiff", 10, 3.0, 0.0, 30.0, 4, 5200, 0.0, 50.0) + b"\0" * 64
+        self.assertIsNone(decode.acr(page(b"p", physics), None))
+        self.assertIsNone(decode.acr(None, None))
+
+
+class Live(unittest.TestCase):
+    def test_live_values(self):
+        import socket
+        import time
+        import telemetry
+        config = {"games": [{"id": "dr2", "name": "D", "telemetry": {"kind": "udp", "port": 0}},
+                            {"id": "acr", "name": "A", "telemetry": {"kind": "udp", "port": 0}}], "telemetry": {}}
+        t = telemetry.Telemetry(config, None, ".")
+        for listener in t.listeners.values():
+            listener.start()
+        for listener in t.listeners.values():
+            self.addCleanup(listener.sock.close)
+            self.addCleanup(setattr, listener, "fault", "stopped")
+        sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sender.sendto(dr2_packet(f7=10.0, f33=2.0), ("127.0.0.1", t.listeners["dr2"].port))
+        sender.close()
+        deadline = time.time() + 3
+        while not t.listeners["dr2"].packets and time.time() < deadline:
+            time.sleep(0.02)
+        found = t.live()
+        self.assertEqual(list(found), ["dr2"], "a game that sent nothing is left out")
+        self.assertEqual(found["dr2"]["reading"]["gear"], "2")
+
+
+if __name__ == "__main__":
+    unittest.main()
