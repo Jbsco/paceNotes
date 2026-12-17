@@ -1,0 +1,8 @@
+{
+  "port": 8772,
+  "games": [
+    {"id": "acr", "name": "Assetto Corsa Rally", "processes": ["acr.exe"], "steam_app": "3917090"},
+    {"id": "dr2", "name": "DiRT Rally 2.0", "processes": ["dirtrally2.exe"], "steam_app": "690790"}
+  ],
+  "steam_localconfig": "~/.local/share/Steam/userdata/*/config/localconfig.vdf"
+}

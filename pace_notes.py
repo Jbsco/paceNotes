@@ -1,0 +1,819 @@
+#!/usr/bin/env python3
+"""Pace Notes service: store, seat time watch and HTTP API on the loopback address."""
+import datetime
+import glob
+import json
+import os
+import re
+import sqlite3
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+DEFAULT_PORT = 8772
+HERE = os.path.dirname(os.path.realpath(__file__))
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+}
+DEFAULT_CONFIG = {
+    "port": DEFAULT_PORT,
+    "games": [
+        {"id": "acr", "name": "Assetto Corsa Rally", "processes": ["acr.exe"], "steam_app": "3917090"},
+        {"id": "dr2", "name": "DiRT Rally 2.0", "processes": ["dirtrally2.exe"], "steam_app": "690790"},
+    ],
+    "steam_localconfig": "~/.local/share/Steam/userdata/*/config/localconfig.vdf",
+}
+TIMING = [
+    ("reload_s", "Page", "Reload data", "s", 5, 1, 600, "How often an open page asks for new rows. Default 5 s."),
+    ("watch_s", "Seat time", "Look for a running game", "s", 15, 2, 300,
+     "How often the panel checks whether a game runs. Default 15 s."),
+    ("gap_s", "Seat time", "Join sittings closer than", "s", 120, 0, 3600,
+     "A game that starts again within this time continues its sitting. Default 120 s."),
+]
+DRIVES = ("fwd", "rwd", "awd")
+GEARS = ("auto", "sequential", "h-pattern", "paddles")
+VERDICTS = ("better", "worse", "same")
+STATUSES = ("todo", "active", "done")
+CHANGE_KINDS = ("setup", "rig")
+NOTE_KINDS = ("lesson", "goal", "note")
+SEAT_SOURCES = ("manual", "steam")
+TABLES = ("cars", "stages", "rallies", "runs", "seat", "changes", "plan", "notes")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS cars(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, drive TEXT,
+  cls TEXT, note TEXT, who TEXT, created REAL, UNIQUE(game, name));
+CREATE TABLE IF NOT EXISTS stages(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, location TEXT,
+  km REAL, surface TEXT, note TEXT, who TEXT, created REAL, UNIQUE(game, name));
+CREATE TABLE IF NOT EXISTS rallies(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, name TEXT NOT NULL,
+  car INTEGER, note TEXT, who TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, car INTEGER NOT NULL,
+  stage INTEGER NOT NULL, time_ms INTEGER, finished INTEGER NOT NULL, position INTEGER, field INTEGER,
+  ref_ms INTEGER, offs INTEGER, spins INTEGER, rolls INTEGER, abs TEXT, tcs TEXT, gears TEXT, conditions TEXT,
+  difficulty TEXT, focus TEXT, rally INTEGER, leg INTEGER, penalty_ms INTEGER, note TEXT, who TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS seat(id INTEGER PRIMARY KEY, game TEXT NOT NULL, start REAL, last_seen REAL,
+  seconds REAL NOT NULL, source TEXT NOT NULL, is_open INTEGER NOT NULL DEFAULT 0, note TEXT, who TEXT,
+  created REAL);
+CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind TEXT NOT NULL, game TEXT,
+  car INTEGER, area TEXT NOT NULL, was TEXT, now TEXT NOT NULL, why TEXT, verdict TEXT, verdict_note TEXT,
+  verdict_at REAL, who TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, game TEXT, car INTEGER,
+  title TEXT NOT NULL, drill TEXT, criterion TEXT, status TEXT NOT NULL, who TEXT, created REAL, changed REAL);
+CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+  game TEXT, car INTEGER, stage INTEGER, who TEXT, created REAL);
+"""
+
+
+class Problem(Exception):
+    """A request the panel refuses, with the step that corrects it."""
+
+    def __init__(self, error, fix, status=400):
+        super().__init__(error)
+        self.error, self.fix, self.status = error, fix, status
+
+
+def config_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "pace-notes", "config.json")
+
+
+def state_dir():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "pace-notes")
+
+
+def load_config(path=None):
+    config = json.loads(json.dumps(DEFAULT_CONFIG))
+    path = path or config_path()
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            given = json.load(fh)
+        if not isinstance(given, dict):
+            raise ValueError("%s: top level is not an object" % path)
+        config.update(given)
+    port = config.get("port")
+    if not isinstance(port, int) or not 1024 <= port <= 65535:
+        raise ValueError("port %r is not a number from 1024 to 65535" % (port,))
+    games = config.get("games")
+    if not isinstance(games, list) or not games:
+        raise ValueError("games is not a list with at least one game")
+    seen = set()
+    for game in games:
+        if not isinstance(game, dict) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,15}", str(game.get("id", ""))):
+            raise ValueError("a game needs an id of lower-case letters, digits and dashes: %r" % (game,))
+        if game["id"] in seen:
+            raise ValueError("game id %s appears twice" % game["id"])
+        seen.add(game["id"])
+        if not isinstance(game.get("name"), str) or not game["name"].strip():
+            raise ValueError("game %s needs a name" % game["id"])
+        processes = game.get("processes", [])
+        if not isinstance(processes, list) or not all(isinstance(p, str) and p for p in processes):
+            raise ValueError("game %s: processes is not a list of names" % game["id"])
+    return config
+
+
+def parse_time_ms(value, what="time"):
+    """Milliseconds from text such as 8:32.088, 8:32:088, 1:02:03.5 or 512.3, or from a number of milliseconds."""
+    fix = "give %s as M:SS.mmm, H:MM:SS.mmm or seconds, such as 8:32.088" % what
+    if isinstance(value, bool) or value is None:
+        raise Problem("%s is missing" % what, fix)
+    if isinstance(value, (int, float)):
+        ms = int(round(value))
+    else:
+        parts = str(value).strip().replace(",", ".").split(":")
+        try:
+            millis = 0
+            if len(parts) >= 3 and re.fullmatch(r"\d{3}", parts[-1]) and all(p.isdigit() for p in parts):
+                millis = int(parts.pop())
+            if not 1 <= len(parts) <= 3 or any(not re.fullmatch(r"\d+(\.\d+)?", p) for p in parts):
+                raise ValueError
+            if any("." in p for p in parts[:-1]) or (millis and "." in parts[-1]):
+                raise ValueError
+            numbers = [float(p) for p in parts]
+            if any(n >= 60 for n in numbers[1:]):
+                raise ValueError
+            seconds = 0.0
+            for n in numbers:
+                seconds = seconds * 60 + n
+            ms = int(round(seconds * 1000)) + millis
+        except ValueError:
+            raise Problem("%s %r is not understood" % (what, value), fix) from None
+    if not 0 < ms <= 24 * 3600 * 1000:
+        raise Problem("%s %r is outside 0 to 24 hours" % (what, value), fix)
+    return ms
+
+
+def format_ms(ms):
+    if ms is None:
+        return "-"
+    total, millis = divmod(int(ms), 1000)
+    minutes, seconds = divmod(total, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return "%d:%02d:%02d.%03d" % (hours, minutes, seconds, millis)
+    return "%d:%02d.%03d" % (minutes, seconds, millis)
+
+
+def parse_at(value, now=None):
+    """Seconds since 1970 from ISO 8601 text (local time without an offset) or from a number. Empty means now."""
+    if value is None or value == "":
+        return time.time() if now is None else now
+    if isinstance(value, bool):
+        value = str(value)
+    if isinstance(value, (int, float)):
+        at = float(value)
+    else:
+        text = str(value).strip()
+        try:
+            at = float(text)
+        except ValueError:
+            try:
+                at = datetime.datetime.fromisoformat(text).timestamp()
+            except (ValueError, OverflowError):
+                raise Problem("time %r is not understood" % value,
+                              "give ISO 8601 such as 2026-01-31T18:30, or seconds since 1970") from None
+    if not 946684800 <= at <= 4102444800:
+        raise Problem("time %r is outside 2000 to 2100" % (value,),
+                      "give ISO 8601 such as 2026-01-31T18:30, or seconds since 1970")
+    return at
+
+
+def clean(body, key, limit=200, required=False):
+    value = body.get(key)
+    if value is None or (isinstance(value, str) and not value.strip()):
+        if required:
+            raise Problem("%s is missing" % key, "send %s as text" % key)
+        return None
+    if isinstance(value, (dict, list, bool)):
+        raise Problem("%s is not text" % key, "send %s as text" % key)
+    text = " ".join(str(value).split())
+    if len(text) > limit:
+        raise Problem("%s is longer than %d characters" % (key, limit), "shorten it")
+    return text
+
+
+def count(body, key, low=0, high=100000):
+    value = body.get(key)
+    if value is None or value == "":
+        return None
+    try:
+        if isinstance(value, bool) or int(value) != float(value):
+            raise ValueError
+        number = int(value)
+    except (TypeError, ValueError):
+        raise Problem("%s %r is not a whole number" % (key, value), "send %s as a whole number" % key) from None
+    if not low <= number <= high:
+        raise Problem("%s %d is outside %d to %d" % (key, number, low, high), "correct %s" % key)
+    return number
+
+
+def choice(body, key, allowed, required=False):
+    value = clean(body, key, 40, required)
+    if value is None:
+        return None
+    value = value.lower()
+    if value not in allowed:
+        raise Problem("%s %r is not one of %s" % (key, value, ", ".join(allowed)), "use one of those words")
+    return value
+
+
+class Store:
+    """Rows in one SQLite file, with a revision number that each write raises."""
+
+    def __init__(self, path):
+        self.lock = threading.RLock()
+        self.rev = 1
+        if path != ":memory:":
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+        self.db.commit()
+        if path != ":memory:":
+            os.chmod(path, 0o600)
+
+    def rows(self, sql, args=()):
+        with self.lock:
+            return [dict(row) for row in self.db.execute(sql, args)]
+
+    def one(self, sql, args=()):
+        found = self.rows(sql, args)
+        return found[0] if found else None
+
+    def write(self, sql, args=()):
+        with self.lock:
+            cursor = self.db.execute(sql, args)
+            self.db.commit()
+            self.rev += 1
+            return cursor.lastrowid
+
+    def insert(self, table, values):
+        keys = list(values)
+        sql = "INSERT INTO %s(%s) VALUES(%s)" % (table, ", ".join(keys), ", ".join("?" for _ in keys))
+        return self.write(sql, [values[k] for k in keys])
+
+
+def running_names():
+    """Lower-case names of the programs that run now, from each process's name and first argument."""
+    names = set()
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/comm" % pid, "rb") as fh:
+                names.add(fh.read().decode("utf-8", "replace").strip().lower())
+            with open("/proc/%s/cmdline" % pid, "rb") as fh:
+                first = fh.read(4096).split(b"\0")[0].decode("utf-8", "replace")
+        except OSError:
+            continue
+        if first:
+            names.add(re.split(r"[\\/]", first)[-1].lower())
+    return names
+
+
+class Watcher:
+    """Opens a seat row while a game's program runs and adds the time it stays up."""
+
+    def __init__(self, store, games, timing, reader=running_names):
+        self.store, self.games, self.timing, self.reader = store, games, timing, reader
+
+    def tick(self, now):
+        names = self.reader()
+        watch, gap = self.timing["watch_s"], self.timing["gap_s"]
+        for game in self.games:
+            wanted = {p.lower() for p in game.get("processes", [])}
+            # Compares long program names cut to the kernel's 15 characters.
+            up = bool(wanted & names) or any(len(p) > 15 and p[:15] in names for p in wanted)
+            row = self.store.one("SELECT * FROM seat WHERE game = ? AND is_open = 1 ORDER BY id DESC", (game["id"],))
+            if row and now - row["last_seen"] > max(gap, 2 * watch):
+                self.store.write("UPDATE seat SET is_open = 0 WHERE id = ?", (row["id"],))
+                row = None
+            if not up:
+                continue
+            if row is None:
+                self.store.insert("seat", {"game": game["id"], "start": now, "last_seen": now, "seconds": 0.0,
+                                           "source": "watch", "is_open": 1, "who": "watch", "created": now})
+            else:
+                step = now - row["last_seen"]
+                added = step if step <= 2 * watch else 0.0
+                self.store.write("UPDATE seat SET seconds = ?, last_seen = ? WHERE id = ?",
+                                 (row["seconds"] + added, now, row["id"]))
+
+    def run(self):
+        while True:
+            try:
+                self.tick(time.time())
+            except Exception as error:
+                print("watch: %s" % error, file=sys.stderr)
+            time.sleep(self.timing["watch_s"])
+
+
+class Panel:
+    def __init__(self, config, store, timing_path=None):
+        self.config, self.store, self.timing_path = config, store, timing_path
+        self.games = {game["id"]: game for game in config["games"]}
+        self.timing = {key: default for key, _, _, _, default, _, _, _ in TIMING}
+        if timing_path and os.path.exists(timing_path):
+            try:
+                with open(timing_path, encoding="utf-8") as fh:
+                    self.set_timing(json.load(fh), save=False)
+            except (OSError, ValueError, Problem):
+                pass
+        self.steam_cache = (0.0, {})
+
+    def game(self, body, required=True):
+        value = clean(body, "game", 20, required)
+        if value is None:
+            return None
+        if value not in self.games:
+            raise Problem("game %r is not known" % value, "use one of: %s" % ", ".join(self.games), 404)
+        return value
+
+    def resolve(self, table, game, ref, required=True):
+        """A car or stage row from its id, its full name, or text that only one name of that game contains."""
+        what = table[:-1]
+        if ref is None or ref == "":
+            if required:
+                raise Problem("%s is missing" % what, "name the %s or give its id" % what)
+            return None
+        rows = self.store.rows("SELECT * FROM %s WHERE game = ? ORDER BY name" % table, (game,))
+        text = str(ref).strip()
+        if text.isdigit():
+            found = [row for row in rows if row["id"] == int(text)]
+        else:
+            found = [row for row in rows if row["name"].lower() == text.lower()]
+            if not found:
+                found = [row for row in rows if text.lower() in row["name"].lower()]
+        if len(found) == 1:
+            return found[0]
+        listed = ", ".join("%d %s" % (row["id"], row["name"]) for row in (found or rows)[:12]) or "none yet"
+        if found:
+            raise Problem("%s %r matches several: %s" % (what, text, listed), "give the id or the full name", 404)
+        raise Problem("%s %r is not known for game %s" % (what, text, game),
+                      "known: %s. Add one with POST /api/%s (command: pace-notes %s add)" % (listed, table, what), 404)
+
+    def row(self, table, ident):
+        try:
+            found = self.store.one("SELECT * FROM %s WHERE id = ?" % table, (int(ident),))
+        except (TypeError, ValueError):
+            found = None
+        if not found:
+            raise Problem("%s row %r is not known" % (table, ident), "list rows with GET /api/%s" % table, 404)
+        return found
+
+    def add_car(self, body, who):
+        game, name = self.game(body), clean(body, "name", 80, True)
+        if self.store.one("SELECT id FROM cars WHERE game = ? AND lower(name) = lower(?)", (game, name)):
+            raise Problem("car %r is already known for game %s" % (name, game), "use it as it is", 409)
+        ident = self.store.insert("cars", {
+            "game": game, "name": name, "drive": choice(body, "drive", DRIVES), "cls": clean(body, "class", 40),
+            "note": clean(body, "note", 400), "who": who, "created": time.time()})
+        return self.row("cars", ident)
+
+    def add_stage(self, body, who):
+        game, name = self.game(body), clean(body, "name", 120, True)
+        if self.store.one("SELECT id FROM stages WHERE game = ? AND lower(name) = lower(?)", (game, name)):
+            raise Problem("stage %r is already known for game %s" % (name, game), "use it as it is", 409)
+        km = body.get("km")
+        if km in (None, ""):
+            km = None
+        else:
+            try:
+                km = float(km)
+                if not 0 < km < 1000:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise Problem("km %r is not a length" % (body.get("km"),), "send km as a number above 0") from None
+        ident = self.store.insert("stages", {
+            "game": game, "name": name, "location": clean(body, "location", 80), "km": km,
+            "surface": clean(body, "surface", 40), "note": clean(body, "note", 400), "who": who,
+            "created": time.time()})
+        return self.row("stages", ident)
+
+    def add_rally(self, body, who):
+        game = self.game(body)
+        car = self.resolve("cars", game, body.get("car"), required=False)
+        ident = self.store.insert("rallies", {
+            "at": parse_at(body.get("at")), "game": game, "name": clean(body, "name", 120, True),
+            "car": car["id"] if car else None, "note": clean(body, "note", 600), "who": who,
+            "created": time.time()})
+        return self.row("rallies", ident)
+
+    def add_run(self, body, who):
+        game = self.game(body)
+        car = self.resolve("cars", game, body.get("car"))
+        stage = self.resolve("stages", game, body.get("stage"))
+        given = body.get("time")
+        finished = not (isinstance(given, str) and given.strip().lower() == "dnf")
+        time_ms = parse_time_ms(given, "time") if finished else None
+        at = parse_at(body.get("at"))
+        rally = None
+        if body.get("rally") not in (None, ""):
+            rally = self.row("rallies", body.get("rally"))
+            if rally["game"] != game:
+                raise Problem("rally %d belongs to game %s" % (rally["id"], rally["game"]),
+                              "give a rally of game %s" % game)
+        values = {
+            "at": at, "game": game, "car": car["id"], "stage": stage["id"], "time_ms": time_ms,
+            "finished": 1 if finished else 0, "position": count(body, "position", 1, 999),
+            "field": count(body, "field", 1, 999),
+            "ref_ms": parse_time_ms(body["ref"], "ref") if body.get("ref") not in (None, "") else None,
+            "offs": count(body, "offs", 0, 999), "spins": count(body, "spins", 0, 999),
+            "rolls": count(body, "rolls", 0, 999), "abs": clean(body, "abs", 20), "tcs": clean(body, "tcs", 20),
+            "gears": choice(body, "gears", GEARS), "conditions": clean(body, "conditions", 80),
+            "difficulty": clean(body, "difficulty", 80), "focus": clean(body, "focus", 200),
+            "rally": rally["id"] if rally else None, "leg": count(body, "leg", 1, 999),
+            "penalty_ms": parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None,
+            "note": clean(body, "note", 600), "who": who, "created": time.time()}
+        if not body.get("again"):
+            twin = self.store.one(
+                "SELECT id FROM runs WHERE game = ? AND car = ? AND stage = ? AND finished = ? AND time_ms IS ? "
+                "AND abs(at - ?) < 43200", (game, car["id"], stage["id"], values["finished"], time_ms, at))
+            if twin:
+                raise Problem("this run is already recorded as row %d" % twin["id"],
+                              "send again=true (command: --again) to record it a second time", 409)
+        return self.row("runs", self.store.insert("runs", values))
+
+    def add_seat(self, body, who):
+        game = self.game(body)
+        try:
+            minutes = float(body.get("minutes"))
+            if isinstance(body.get("minutes"), bool) or not 0 < minutes <= 600000:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise Problem("minutes %r is not a length of time" % (body.get("minutes"),),
+                          "send minutes as a number above 0") from None
+        now = time.time()
+        seconds = minutes * 60
+        if body.get("undated"):
+            if body.get("at") not in (None, ""):
+                raise Problem("a row cannot be undated and have a time", "send at or undated, not both")
+            start = None
+        else:
+            if minutes > 1440:
+                raise Problem("a dated sitting of %g minutes is longer than a day" % minutes,
+                              "send undated=true (command: --undated) for a total whose days are not known")
+            start = parse_at(body["at"]) if body.get("at") not in (None, "") else now - seconds
+            if start + seconds > now + 60:
+                raise Problem("this sitting would end in the future", "give its start time with at")
+        ident = self.store.insert("seat", {
+            "game": game, "start": start, "last_seen": None if start is None else start + seconds,
+            "seconds": seconds, "source": choice(body, "source", SEAT_SOURCES) or "manual", "is_open": 0,
+            "note": clean(body, "note", 400), "who": who, "created": now})
+        return self.row("seat", ident)
+
+    def add_change(self, body, who):
+        kind = choice(body, "kind", CHANGE_KINDS, True)
+        game = self.game(body, required=False)
+        car = None
+        if body.get("car") not in (None, ""):
+            if not game:
+                raise Problem("a car needs its game", "send game with car")
+            car = self.resolve("cars", game, body.get("car"))
+        ident = self.store.insert("changes", {
+            "at": parse_at(body.get("at")), "kind": kind, "game": game, "car": car["id"] if car else None,
+            "area": clean(body, "area", 80, True), "was": clean(body, "was", 120),
+            "now": clean(body, "now", 120, True), "why": clean(body, "why", 400), "who": who,
+            "created": time.time()})
+        return self.row("changes", ident)
+
+    def set_verdict(self, ident, body):
+        row = self.row("changes", ident)
+        verdict = choice(body, "verdict", VERDICTS + ("none",), True)
+        self.store.write("UPDATE changes SET verdict = ?, verdict_note = ?, verdict_at = ? WHERE id = ?",
+                         (None if verdict == "none" else verdict, clean(body, "note", 400),
+                          None if verdict == "none" else time.time(), row["id"]))
+        return self.row("changes", row["id"])
+
+    def add_plan(self, body, who):
+        game = self.game(body, required=False)
+        car = None
+        if body.get("car") not in (None, ""):
+            if not game:
+                raise Problem("a car needs its game", "send game with car")
+            car = self.resolve("cars", game, body.get("car"))
+        last = self.store.one("SELECT max(pos) AS pos FROM plan")["pos"] or 0
+        now = time.time()
+        ident = self.store.insert("plan", {
+            "pos": last + 1, "game": game, "car": car["id"] if car else None,
+            "title": clean(body, "title", 120, True), "drill": clean(body, "drill", 600),
+            "criterion": clean(body, "criterion", 300), "status": choice(body, "status", STATUSES) or "todo",
+            "who": who, "created": now, "changed": now})
+        return self.row("plan", ident)
+
+    def set_plan(self, ident, body):
+        row = self.row("plan", ident)
+        if body.get("status") not in (None, ""):
+            self.store.write("UPDATE plan SET status = ?, changed = ? WHERE id = ?",
+                             (choice(body, "status", STATUSES), time.time(), row["id"]))
+        if body.get("pos") not in (None, ""):
+            order = [item["id"] for item in self.store.rows("SELECT id FROM plan ORDER BY pos, id")]
+            order.remove(row["id"])
+            order.insert(count(body, "pos", 1, 100000) - 1, row["id"])
+            for pos, item in enumerate(order, 1):
+                self.store.write("UPDATE plan SET pos = ? WHERE id = ?", (pos, item))
+        return self.row("plan", row["id"])
+
+    def add_note(self, body, who):
+        game = self.game(body, required=False)
+        car = stage = None
+        if body.get("car") not in (None, "") or body.get("stage") not in (None, ""):
+            if not game:
+                raise Problem("a car or stage needs its game", "send game with it")
+            car = self.resolve("cars", game, body.get("car"), required=False)
+            stage = self.resolve("stages", game, body.get("stage"), required=False)
+        ident = self.store.insert("notes", {
+            "at": parse_at(body.get("at")), "kind": choice(body, "kind", NOTE_KINDS) or "note",
+            "text": clean(body, "text", 1200, True), "game": game, "car": car["id"] if car else None,
+            "stage": stage["id"] if stage else None, "who": who, "created": time.time()})
+        return self.row("notes", ident)
+
+    def delete(self, body):
+        table = clean(body, "table", 20, True)
+        if table not in TABLES:
+            raise Problem("table %r is not known" % table, "use one of: %s" % ", ".join(TABLES), 404)
+        row = self.row(table, body.get("id"))
+        users = {"cars": ("runs", "car"), "stages": ("runs", "stage"), "rallies": ("runs", "rally")}.get(table)
+        if users:
+            used = self.store.one("SELECT count(*) AS n FROM %s WHERE %s = ?" % users, (row["id"],))["n"]
+            if used:
+                raise Problem("%d runs use this row" % used, "delete those runs first", 409)
+        if table == "seat" and row["is_open"]:
+            raise Problem("this sitting is still open", "close the game first")
+        self.store.write("DELETE FROM %s WHERE id = ?" % table, (row["id"],))
+        return row
+
+    def timing_rows(self):
+        return [{"key": key, "group": group, "label": label, "unit": unit, "default": default, "min": low,
+                 "max": high, "help": text, "value": self.timing[key]}
+                for key, group, label, unit, default, low, high, text in TIMING]
+
+    def set_timing(self, body, save=True):
+        if not isinstance(body, dict):
+            raise Problem("timing is not an object", "send an object of key and number")
+        limits = {key: (low, high) for key, _, _, _, _, low, high, _ in TIMING}
+        for key, value in body.items():
+            if key not in limits:
+                raise Problem("timing key %r is not known" % key, "use one of: %s" % ", ".join(limits), 404)
+            low, high = limits[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+                raise Problem("%s %r is outside %s to %s" % (key, value, low, high), "send a number in that range")
+        self.timing.update(body)
+        if save and self.timing_path:
+            os.makedirs(os.path.dirname(self.timing_path), mode=0o700, exist_ok=True)
+            with open(self.timing_path, "w", encoding="utf-8") as fh:
+                json.dump(self.timing, fh)
+        self.store.rev += 1
+        return self.timing_rows()
+
+    def steam(self):
+        """Steam's play time count for each game, in minutes."""
+        stamp, found = self.steam_cache
+        if time.time() - stamp < 60:
+            return found
+        found = {}
+        paths = glob.glob(os.path.expanduser(self.config.get("steam_localconfig") or ""))
+        if paths:
+            try:
+                with open(max(paths, key=os.path.getmtime), encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+            except OSError:
+                text = ""
+            for game in self.games.values():
+                app = game.get("steam_app")
+                for match in re.finditer(r'"%s"\s*\{' % re.escape(str(app)), text) if app else ():
+                    depth, end = 1, match.end()
+                    while depth and end < len(text):
+                        depth += {"{": 1, "}": -1}.get(text[end], 0)
+                        end += 1
+                    block = text[match.end():end]
+                    minutes = re.search(r'"Playtime"\s+"(\d+)"', block)
+                    if minutes:
+                        played = re.search(r'"LastPlayed"\s+"(\d+)"', block)
+                        found[game["id"]] = {"minutes": int(minutes.group(1)),
+                                             "last_played": int(played.group(1)) if played else None}
+                        break
+        self.steam_cache = (time.time(), found)
+        return found
+
+    def listing(self, table, query):
+        where, args = [], []
+        for key in ("game", "kind", "status"):
+            if query.get(key) and key in self.columns(table):
+                where.append("%s = ?" % key)
+                args.append(query[key])
+        order = {"cars": "game, name", "stages": "game, name", "plan": "pos, id", "seat": "start IS NULL, start DESC",
+                 }.get(table, "at DESC, id DESC")
+        sql = "SELECT * FROM %s%s ORDER BY %s" % (table, " WHERE " + " AND ".join(where) if where else "", order)
+        rows = self.store.rows(sql, args)
+        if query.get("limit"):
+            rows = rows[:count(query, "limit", 1, 100000)]
+        return rows
+
+    def columns(self, table):
+        return {row["name"] for row in self.store.rows("PRAGMA table_info(%s)" % table)}
+
+    def state(self):
+        doc = {"rev": self.store.rev, "now": time.time(), "port": self.config["port"],
+               "games": [{"id": game["id"], "name": game["name"]} for game in self.config["games"]],
+               "steam": self.steam(), "timing": self.timing,
+               "words": {"drives": DRIVES, "gears": GEARS, "verdicts": VERDICTS, "statuses": STATUSES,
+                         "change_kinds": CHANGE_KINDS, "note_kinds": NOTE_KINDS}}
+        for table in TABLES:
+            doc[table] = self.listing(table, {})
+        return doc
+
+    def status(self):
+        now = time.time()
+        seat = self.store.rows("SELECT * FROM seat")
+        week = sum(row["seconds"] for row in seat if row["start"] and row["start"] >= now - 7 * 86400)
+        last = self.store.one(
+            "SELECT runs.*, cars.name AS car_name, stages.name AS stage_name FROM runs JOIN cars ON cars.id = runs.car "
+            "JOIN stages ON stages.id = runs.stage ORDER BY runs.at DESC, runs.id DESC")
+        return {"address": "http://127.0.0.1:%d/" % self.config["port"],
+                "games": [{"id": game["id"], "name": game["name"]} for game in self.config["games"]],
+                "seat_minutes_7_days": round(week / 60, 1),
+                "seat_minutes_all": round(sum(row["seconds"] for row in seat) / 60, 1),
+                "in_seat_now": [row["game"] for row in seat if row["is_open"]],
+                "runs": self.store.one("SELECT count(*) AS n FROM runs")["n"], "last_run": last,
+                "active_plan": self.store.rows("SELECT * FROM plan WHERE status = 'active' ORDER BY pos")}
+
+    def rally(self, ident):
+        rally = self.row("rallies", ident)
+        runs = self.store.rows(
+            "SELECT runs.*, stages.name AS stage_name FROM runs JOIN stages ON stages.id = runs.stage "
+            "WHERE rally = ? ORDER BY leg IS NULL, leg, at, runs.id", (rally["id"],))
+        done = [run for run in runs if run["finished"]]
+        rally["runs"] = runs
+        rally["total_ms"] = sum(run["time_ms"] + (run["penalty_ms"] or 0) for run in done)
+        rally["stages_finished"], rally["stages_not_finished"] = len(done), len(runs) - len(done)
+        return rally
+
+    def describe(self):
+        return {
+            "name": "pace-notes", "address": "http://127.0.0.1:%d/" % self.config["port"],
+            "write_header": "every POST needs 'X-Pace-Notes: 1' and a JSON body; 'who' in the body names the writer",
+            "times": "at is ISO 8601 (local without an offset) or seconds since 1970; left out, it is now. "
+                     "Stage times are text such as 8:32.088, or a number of milliseconds",
+            "get": {
+                "/api/state": "every table in one document, with rev; ?rev=N answers {same: true} when nothing changed",
+                "/api/status": "address, seat time totals, who sits now, last run, active plan items",
+                "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan or notes; ?game= ?kind= ?limit=",
+                "/api/rallies/ID": "one rally with its runs in leg order and its total",
+                "/timing": "intervals a person may change",
+            },
+            "post": {
+                "/api/cars": "game, name; optional drive (%s), class, note" % "/".join(DRIVES),
+                "/api/stages": "game, name; optional location, km, surface, note",
+                "/api/runs": "game, car, stage, time (text, or 'dnf'); optional at, position, field, ref, offs, spins, "
+                             "rolls, abs, tcs, gears (%s), conditions, difficulty, focus, rally, leg, penalty, note, "
+                             "again" % "/".join(GEARS),
+                "/api/seat": "game, minutes; optional at (start), undated (true for a total with no days), source "
+                             "(%s), note" % "/".join(SEAT_SOURCES),
+                "/api/changes": "kind (%s), area, now; optional was, game, car, why, at" % "/".join(CHANGE_KINDS),
+                "/api/changes/ID/verdict": "verdict (%s, or none to clear); optional note" % "/".join(VERDICTS),
+                "/api/plan": "title; optional game, car, drill, criterion, status (%s)" % "/".join(STATUSES),
+                "/api/plan/ID": "status and, or, pos (1 is first)",
+                "/api/notes": "text; optional kind (%s), game, car, stage, at" % "/".join(NOTE_KINDS),
+                "/api/rallies": "game, name; optional car, at, note",
+                "/api/delete": "table, id",
+                "/timing": "key and number pairs",
+            },
+        }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "pace-notes"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def names(self):
+        port = self.server.server_address[1]
+        return {"127.0.0.1:%d" % port, "localhost:%d" % port}
+
+    def answer(self, status, doc=None, raw=None, kind="application/json; charset=utf-8"):
+        body = raw if raw is not None else json.dumps(doc, separators=(",", ":")).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def refuse(self, problem):
+        self.answer(problem.status, {"error": problem.error, "fix": problem.fix})
+
+    def guarded(self, work):
+        try:
+            if (self.headers.get("Host") or "").lower() not in self.names():
+                raise Problem("this address is not the panel's", "open http://127.0.0.1:%d/"
+                              % self.server.server_address[1], 403)
+            work()
+        except Problem as problem:
+            self.refuse(problem)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as error:
+            self.refuse(Problem("the panel failed: %s" % error, "read journalctl --user -u pace-notes", 500))
+
+    def do_GET(self):
+        self.guarded(self.get)
+
+    def do_POST(self):
+        self.guarded(self.post)
+
+    def get(self):
+        panel, url = self.server.panel, urlparse(self.path)
+        query = {key: values[-1] for key, values in parse_qs(url.query).items()}
+        path = url.path.rstrip("/") or "/"
+        if path in STATIC:
+            name, kind = STATIC[path]
+            with open(os.path.join(HERE, name), "rb") as fh:
+                return self.answer(200, raw=fh.read(), kind=kind)
+        if path == "/api":
+            return self.answer(200, panel.describe())
+        if path == "/api/state":
+            if query.get("rev") == str(panel.store.rev):
+                return self.answer(200, {"rev": panel.store.rev, "same": True, "now": time.time()})
+            return self.answer(200, panel.state())
+        if path == "/api/status":
+            return self.answer(200, panel.status())
+        if path == "/timing":
+            return self.answer(200, panel.timing_rows())
+        parts = path.split("/")
+        if len(parts) == 3 and parts[1] == "api" and parts[2] in TABLES:
+            return self.answer(200, panel.listing(parts[2], query))
+        if len(parts) == 4 and parts[1] == "api" and parts[2] == "rallies":
+            return self.answer(200, panel.rally(parts[3]))
+        raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
+
+    def post(self):
+        panel, origin = self.server.panel, self.headers.get("Origin")
+        if self.headers.get("X-Pace-Notes") != "1" or (origin and origin not in {"http://" + n for n in self.names()}):
+            raise Problem("request refused", "send the header X-Pace-Notes: 1 from this panel's page or command", 403)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 65536:
+                raise ValueError
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            raise Problem("the body is not a JSON object of at most 64 kB", "send one JSON object") from None
+        who = clean(body, "who", 60) or ("page" if origin else "api")
+        path = urlparse(self.path).path.rstrip("/")
+        parts = path.split("/")
+        adders = {"/api/cars": panel.add_car, "/api/stages": panel.add_stage, "/api/runs": panel.add_run,
+                  "/api/seat": panel.add_seat, "/api/changes": panel.add_change, "/api/plan": panel.add_plan,
+                  "/api/notes": panel.add_note, "/api/rallies": panel.add_rally}
+        if path in adders:
+            return self.answer(201, adders[path](body, who))
+        if path == "/api/delete":
+            return self.answer(200, panel.delete(body))
+        if path == "/timing":
+            body.pop("who", None)
+            return self.answer(200, panel.set_timing(body))
+        if len(parts) == 5 and parts[:3] == ["", "api", "changes"] and parts[4] == "verdict":
+            return self.answer(200, panel.set_verdict(parts[3], body))
+        if len(parts) == 4 and parts[:3] == ["", "api", "plan"]:
+            return self.answer(200, panel.set_plan(parts[3], body))
+        raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
+
+
+def serve(config, db_path, timing_path, watch=True):
+    store = Store(db_path)
+    panel = Panel(config, store, timing_path)
+    server = ThreadingHTTPServer(("127.0.0.1", config["port"]), Handler)
+    server.daemon_threads = True
+    server.panel = panel
+    if watch:
+        watcher = Watcher(store, config["games"], panel.timing)
+        threading.Thread(target=watcher.run, daemon=True).start()
+    return server
+
+
+def main(argv):
+    try:
+        config = load_config()
+    except (OSError, ValueError) as error:
+        print("error: config not usable: %s. fix: correct %s" % (error, config_path()), file=sys.stderr)
+        return 3
+    if "--check" in argv:
+        print("config ok: port %d, games %s" % (config["port"], ", ".join(g["id"] for g in config["games"])))
+        return 0
+    server = serve(config, os.path.join(state_dir(), "pace-notes.db"), os.path.join(state_dir(), "timing.json"))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
