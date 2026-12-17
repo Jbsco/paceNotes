@@ -13,6 +13,7 @@ import threading
 import time
 
 import decode
+import recorder
 
 KINDS = ("udp", "ac-shm")
 INHERITED = ("WINESERVERSOCKET", "WINEPRELOADRESERVE", "WINELOADERNOEXEC")
@@ -72,9 +73,9 @@ def read_capture(path):
 class Listener(threading.Thread):
     """Receives one game's datagrams on a loopback port."""
 
-    def __init__(self, game, port, capture=None):
+    def __init__(self, game, port, capture=None, heard=None):
         super().__init__(daemon=True)
-        self.game, self.port, self.capture = game, port, capture
+        self.game, self.port, self.capture, self.heard = game, port, capture, heard
         self.packets = self.bytes = 0
         self.last = None
         self.recent = collections.deque(maxlen=4096)
@@ -106,6 +107,8 @@ class Listener(threading.Thread):
             self.latest[chr(data[4]) if data[:4] == b"PNSM" and len(data) > 4 else "u"] = (now, data)
             if self.capture:
                 self.capture.write(now, data)
+            if self.heard:
+                self.heard(self.game, now, data)
 
     def stats(self, now):
         rate = sum(1 for at in tuple(self.recent) if at >= now - 2.0) / 2.0
@@ -257,14 +260,16 @@ class Telemetry:
         options = config.get("telemetry") or {}
         folder = os.path.join(state, "captures") if state else None
         self.listeners, self.bridges, self.kinds = {}, {}, {}
+        self.followers, self.pages, self.sink, self.folder = {}, {}, None, folder
         for game in config["games"]:
             want = game.get("telemetry")
             if not want:
                 continue
             capture = Capture(folder, game["id"], options.get("keep_mb", 2000)) if folder and options.get("capture") else None
-            self.listeners[game["id"]] = Listener(game["id"], want["port"], capture)
+            self.listeners[game["id"]] = Listener(game["id"], want["port"], capture, self.heard)
             self.kinds[game["id"]] = want.get("kind")
             if want.get("kind") == "ac-shm":
+                self.followers[game["id"]] = recorder.Follower()
                 exe = os.path.expanduser(options.get("bridge") or os.path.join(checkout, "bridge", "build",
                                                                                "pace-notes-bridge.exe"))
                 self.bridges[game["id"]] = Bridge(game["id"], game.get("processes", []), exe,
@@ -284,6 +289,42 @@ class Telemetry:
                 except Exception as error:
                     print("bridge %s: %s" % (game, error), file=sys.stderr)
             time.sleep(2.0)
+
+    def heard(self, game, now, data, followers=None, pages=None):
+        """Feeds a game's follower with each graphics page, and hands a run that ended to the sink."""
+        followers = self.followers if followers is None else followers
+        pages = self.pages if pages is None else pages
+        if game not in followers or data[:4] != b"PNSM" or len(data) < 5:
+            return
+        latest = pages.setdefault(game, {})
+        latest[data[4:5]] = data
+        if data[4:5] != b"g" or b"p" not in latest:
+            return
+        reading = decode.acr(latest[b"p"], data)
+        ended = followers[game].feed(now, reading) if reading else None
+        if ended and self.sink:
+            self.sink(game, ended)
+
+    def replay(self, game, name):
+        """Feeds one kept capture through a fresh follower. Returns how many runs ended in it."""
+        path = os.path.join(self.folder or "", os.path.basename(name))
+        if game not in self.followers or not os.path.isfile(path):
+            return None
+        followers, pages, count = {game: recorder.Follower()}, {}, 0
+        sink, ended = self.sink, []
+        self.sink = lambda g, run: ended.append(run)
+        try:
+            for at, data in read_capture(path):
+                self.heard(game, at, data, followers, pages)
+        except EOFError:
+            pass
+        finally:
+            self.sink = sink
+        for run in ended:
+            if sink:
+                sink(game, run)
+            count += 1
+        return count
 
     def live(self):
         """Decoded live values of each game that sent telemetry in the last 2 s."""
