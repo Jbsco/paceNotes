@@ -75,6 +75,8 @@ class Rows(unittest.TestCase):
         self.assertEqual(self.panel.resolve("cars", "acr", "impreza")["id"], self.car["id"])
         self.assertEqual(self.panel.resolve("cars", "acr", str(self.car["id"]))["id"], self.car["id"])
         self.assertEqual(self.panel.resolve("cars", "acr", "fiat 131 abarth")["name"], "Fiat 131 Abarth")
+        self.assertEqual(self.panel.resolve("cars", "acr", "131")["name"], "Fiat 131 Abarth")
+        self.assertEqual(self.panel.resolve("cars", "acr", "124")["name"], "Fiat 124 Abarth")
         self.assertEqual(self.problem(self.panel.resolve, "cars", "acr", "fiat").status, 404)
         self.assertEqual(self.problem(self.panel.resolve, "cars", "acr", "lancia").status, 404)
         self.assertEqual(self.problem(self.panel.resolve, "cars", "dr2", "impreza").status, 404)
