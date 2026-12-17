@@ -1,0 +1,163 @@
+import os
+import socket
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pace_notes  # noqa: E402
+import telemetry  # noqa: E402
+
+
+class Captures(unittest.TestCase):
+    def test_round_trip_with_pruning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            capture = telemetry.Capture(folder, "acr", keep_mb=0.0001, idle_s=5.0)
+            capture.write(1000.0, b"first")
+            capture.write(1000.5, os.urandom(4000))
+            capture.rest(1002.0)
+            self.assertIsNotNone(capture.file, "a file stays open while traffic is recent")
+            path = capture.path
+            capture.rest(1006.0)
+            self.assertIsNone(capture.file)
+            self.assertEqual(os.listdir(folder), [], "files above the size kept are removed, oldest first")
+            capture = telemetry.Capture(folder, "acr", keep_mb=10, idle_s=5.0)
+            capture.write(2000.0, b"first")
+            capture.write(2000.5, b"second")
+            capture.rest(2010.0)
+            self.assertNotEqual(capture.path, path)
+            self.assertEqual(list(telemetry.read_capture(capture.path)), [(2000.0, b"first"), (2000.5, b"second")])
+            with open(os.path.join(folder, "other.gz"), "wb") as fh:
+                fh.write(b"not a capture")
+            with self.assertRaises((ValueError, OSError)):
+                list(telemetry.read_capture(os.path.join(folder, "other.gz")))
+
+
+class Listeners(unittest.TestCase):
+    def test_counts_and_keeps(self):
+        with tempfile.TemporaryDirectory() as folder:
+            listener = telemetry.Listener("dr2", 0, telemetry.Capture(folder, "dr2"))
+            self.assertIsNone(listener.fault)
+            listener.start()
+            sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            for n in range(5):
+                sender.sendto(bytes([n]) * 8, ("127.0.0.1", listener.port))
+            sender.close()
+            deadline = time.time() + 3
+            while listener.packets < 5 and time.time() < deadline:
+                time.sleep(0.02)
+            stats = listener.stats(time.time())
+            self.assertEqual((stats["packets"], stats["bytes"]), (5, 40))
+            self.assertTrue(stats["capture"].startswith("dr2-"))
+            listener.capture.rest(time.time() + 60)
+            listener.fault = "stopped by the test"
+            listener.sock.close()
+            kept = [data for _, data in telemetry.read_capture(listener.capture.path)]
+            self.assertEqual(kept, [bytes([n]) * 8 for n in range(5)])
+
+    def test_port_in_use(self):
+        first = telemetry.Listener("a", 0)
+        second = telemetry.Listener("b", first.port)
+        self.assertIn("port", second.fault)
+        first.sock.close()
+        second.sock.close()
+
+
+class Child:
+    def __init__(self, code=None):
+        self.code, self.ended = code, False
+
+    def poll(self):
+        return self.code
+
+    def terminate(self):
+        self.ended, self.code = True, -15
+
+
+class Bridges(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.exe = os.path.join(self.folder.name, "bridge.exe")
+        open(self.exe, "wb").close()
+        self.pid, self.spawned = None, []
+
+        def spawn(command, **options):
+            options["stdout"].close()
+            self.spawned.append(command)
+            return Child()
+
+        ways = lambda pid, exe, args: [("one", ["one", exe] + args, {}), ("two", ["two", exe] + args, {})]
+        self.bridge = telemetry.Bridge("acr", ["acr.exe"], self.exe, 20778, self.folder.name,
+                                       find=lambda names: self.pid, commands=ways, spawn=spawn)
+
+    def test_waits_then_tries_each_way(self):
+        self.bridge.tick(100.0, None)
+        self.assertEqual((self.spawned, self.bridge.status), ([], "waiting for the game"))
+        self.pid = 4242
+        self.bridge.tick(102.0, None)
+        self.assertEqual(self.spawned[-1][0], "one")
+        self.bridge.tick(106.0, None)
+        self.assertEqual(len(self.spawned), 1, "a start gets its waiting time")
+        first = self.bridge.child
+        self.bridge.tick(113.0, None)
+        self.assertTrue(first.ended)
+        self.assertEqual(self.spawned[-1][0], "two")
+        self.bridge.tick(115.0, 114.5)
+        self.assertEqual(self.bridge.status, "running two")
+        second = self.bridge.child
+        self.pid = None
+        self.bridge.tick(120.0, 119.0)
+        self.assertTrue(second.ended)
+        self.assertEqual(self.bridge.status, "waiting for the game")
+        self.pid = 4343
+        self.bridge.tick(130.0, None)
+        self.assertEqual(self.spawned[-1][0], "two", "the way that worked is tried first next time")
+
+    def test_gives_up_then_rests(self):
+        self.pid = 1
+        for now in (0.0, 11.0, 22.0):
+            self.bridge.tick(now, None)
+        self.assertIn("could not reach", self.bridge.status)
+        self.bridge.tick(30.0, None)
+        self.assertEqual(len(self.spawned), 2, "no new start while it rests")
+        self.bridge.tick(90.0, None)
+        self.assertEqual(len(self.spawned), 3)
+
+    def test_program_not_built(self):
+        os.remove(self.exe)
+        self.pid = 1
+        self.bridge.tick(0.0, None)
+        self.assertEqual((self.bridge.status, self.spawned), ("bridge program is not built", []))
+
+    def test_commands_reuse_the_game(self):
+        links = {"/proc/7/exe": "/lib/proton/files/bin/wine64-preloader", "/proc/7/ns/mnt": "mnt:[1]",
+                 "/proc/self/ns/mnt": "mnt:[2]"}
+        env = {"WINEPREFIX": "/prefix", "STEAM_COMPAT_DATA_PATH": "/data"}
+        ways = telemetry.bridge_commands(7, "/b/bridge.exe", ["127.0.0.1", "20778"], environ=lambda pid: env,
+                                         readlink=links.__getitem__,
+                                         exists=lambda path: path in ("/lib/proton/files/bin/wine64", "/lib/proton/proton"))
+        self.assertEqual([way[0] for way in ways], ["inside the game's container", "with the game's Wine", "with proton run"])
+        self.assertEqual(ways[0][1][:7], ["nsenter", "-t", "7", "-U", "-m", "--preserve-credentials", "--"])
+        self.assertEqual(ways[1][1], ["/lib/proton/files/bin/wine64", "/b/bridge.exe", "127.0.0.1", "20778"])
+        self.assertEqual(ways[1][2], env)
+        self.assertEqual(ways[2][2]["STEAM_COMPAT_DATA_PATH"], "/data")
+
+
+class Config(unittest.TestCase):
+    def test_telemetry_values(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.json")
+            for games in ([{"id": "a", "name": "A", "telemetry": {"kind": "smoke", "port": 20777}}],
+                          [{"id": "a", "name": "A", "telemetry": {"kind": "udp", "port": 80}}],
+                          [{"id": "a", "name": "A", "telemetry": {"kind": "udp", "port": 8772}}]):
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump({"games": games}, fh)
+                with self.assertRaises(ValueError, msg=games):
+                    pace_notes.load_config(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

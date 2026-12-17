@@ -115,7 +115,9 @@ async function load(force) {
     fault("");
     if (doc.same) {
       ui.doc.now = doc.now;
+      ui.doc.telemetry = doc.telemetry;
       ui.fetched = Date.now();
+      renderTelemetry();
       return;
     }
     ui.doc = doc;
@@ -192,7 +194,7 @@ function buildBinnacle() {
     h("div", { class: "row" }, h("div", { class: "legend" }, "7 days", h("small", { text: "h : min" })),
       h("div", { id: "trip-week" }, drums(5))));
   const rows = [["In seat", "lamp-seat"], ["Today", "lamp-today"], ["Last run", "lamp-last"],
-    ["Runs", "lamp-runs"], ["Steam counts", "lamp-steam"]];
+    ["Runs", "lamp-runs"], ["Steam counts", "lamp-steam"], ["Telemetry", "lamp-telemetry"]];
   put($("#lamps"), ...rows.flatMap(([label, id]) => [h("dt", { text: label }), h("dd", { id })]));
 }
 function renderSeat() {
@@ -222,6 +224,17 @@ function renderLamps() {
   const steam = ui.doc.games.filter((g) => inGame({ game: g.id }) && ui.doc.steam[g.id])
     .map((g) => g.name + " " + fmtSpan(ui.doc.steam[g.id].minutes * 60));
   $("#lamp-steam").textContent = steam.join(", ") || "nothing";
+  renderTelemetry();
+}
+function renderTelemetry() {
+  const parts = ui.doc.games.filter((g) => inGame({ game: g.id }) && ui.doc.telemetry[g.id]).map((g) => {
+    const t = ui.doc.telemetry[g.id];
+    if (t.fault) return g.name + ": " + t.fault;
+    const live = t.last != null && serverNow() - t.last < 3;
+    const state = live ? Math.round(t.rate) + " packets a second" : t.packets ? t.packets + " packets kept" : "nothing received";
+    return g.name + ": " + state + (t.bridge && !live ? ", " + t.bridge : "");
+  });
+  $("#lamp-telemetry").textContent = parts.join("; ") || "not set up";
 }
 
 const HEAT = {

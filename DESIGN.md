@@ -52,3 +52,13 @@ The command never prompts. It prints tables, or one JSON document with `--json`.
 Its look comes from rally cars of the 1970s to early 1990s: flocked black dashboards with orange illumination, twin trip meters with digit drums, engraved switchgear and three-band stripes. A trip meter of total and seven-day seat time is the page's one bold element.
 
 Orange marks data and the main action only. Calendar squares use one orange ramp of four steps in each colour scheme, checked for step order, step size and contrast against its surface. Fonts are named with fallbacks, and none ships with the page.
+
+## D9. Telemetry kept raw first (2026-12-17)
+
+This entry replaces the telemetry non-goal of D2.
+
+Telemetry reaches Pace Notes as UDP datagrams on the loopback address. DiRT Rally 2.0 sends them itself. Assetto Corsa titles publish shared memory pages instead, so a small bridge program runs beside such a game and sends each page unchanged behind a 12-byte header.
+
+Pace Notes counts datagrams and keeps each one unchanged in gzip files under its state folder, up to a size limit. Decoders are written against kept captures, where each field can be checked against what was driven.
+
+Under Wine or Proton, the bridge must join its game's own Wine server. Pace Notes reads the game's process for its Wine program and environment, and starts the bridge with those, inside the game's container when it has one. It tries each way in turn and remembers the one that worked.

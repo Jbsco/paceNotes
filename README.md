@@ -9,6 +9,7 @@ It works with any game that gives a stage or lap time. Games are named in its co
 - [Install](#install)
 - [Use](#use)
 - [Seat time](#seat-time)
+- [Telemetry](#telemetry)
 - [Config and data](#config-and-data)
 - [Gates](#gates)
 - [Repository layout](#repository-layout)
@@ -16,7 +17,7 @@ It works with any game that gives a stage or lap time. Games are named in its co
 
 ## Install
 
-Pace Notes needs Python 3.11 or later.
+Pace Notes needs Python 3.11 or later. Building the shared memory bridge also needs zig.
 
     ./install-service.sh
 
@@ -46,6 +47,17 @@ While the service runs, it looks for each game's program by name every 15 s. A s
 
 Earlier time is added by hand, as a dated sitting or an undated total. Steam's play time count for each game is shown beside the panel's.
 
+## Telemetry
+
+Each game with a `telemetry` entry in config gets a listener on a loopback UDP port. It counts each datagram and keeps it unchanged in gzip files under `~/.local/state/pace-notes/captures`, up to `keep_mb` in all. Decoders come later, written against these captures.
+
+- DiRT Rally 2.0 sends UDP itself. Set `udp enabled="true" extradata="3"` with ip `127.0.0.1` and port `20777` in its `hardware_settings_config.xml`.
+- Assetto Corsa titles publish shared memory pages. `bridge/shm_bridge.c` is a small Windows program that sends each page unchanged to port `20778`. `bridge/build.sh` builds it with zig, and `install-service.sh` calls that build.
+
+On Linux, the service starts the bridge when such a game runs under Wine or Proton, with the game's own Wine program and environment. It stops the bridge when the game ends. `bridge.log` in the state folder records each start. On Windows, run the bridge beside the game.
+
+`GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
+
 ## Config and data
 
 Defaults need no config file. `pace-notes init` copies `config.example.json` to `~/.config/pace-notes/config.json`, where port, games and program names can be changed. `python3 pace_notes.py --check` checks an edit. Restart the service after it.
@@ -65,6 +77,8 @@ Both gates run as workflows `Style` and `Tests` on each pull request and on `mai
 | Path | Content |
 |---|---|
 | `pace_notes.py` | service: store, seat time watch, HTTP API |
+| `telemetry.py` | UDP listeners, capture files, bridge starter |
+| `bridge/` | shared memory bridge for Assetto Corsa titles, in C |
 | `pace-notes` | command, a client of the API |
 | `index.html`, `app.js`, `app.css` | page |
 | `tests/` | unit tests |

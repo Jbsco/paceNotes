@@ -12,8 +12,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-DEFAULT_PORT = 8772
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import telemetry  # noqa: E402
+
+DEFAULT_PORT = 8772
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -22,10 +25,13 @@ STATIC = {
 DEFAULT_CONFIG = {
     "port": DEFAULT_PORT,
     "games": [
-        {"id": "acr", "name": "Assetto Corsa Rally", "processes": ["acr.exe"], "steam_app": "3917090"},
-        {"id": "dr2", "name": "DiRT Rally 2.0", "processes": ["dirtrally2.exe"], "steam_app": "690790"},
+        {"id": "acr", "name": "Assetto Corsa Rally", "processes": ["acr.exe"], "steam_app": "3917090",
+         "telemetry": {"kind": "ac-shm", "port": 20778}},
+        {"id": "dr2", "name": "DiRT Rally 2.0", "processes": ["dirtrally2.exe"], "steam_app": "690790",
+         "telemetry": {"kind": "udp", "port": 20777}},
     ],
     "steam_localconfig": "~/.local/share/Steam/userdata/*/config/localconfig.vdf",
+    "telemetry": {"capture": True, "keep_mb": 2000, "bridge": ""},
 }
 TIMING = [
     ("reload_s", "Page", "Reload data", "s", 5, 1, 600, "How often an open page asks for new rows. Default 5 s."),
@@ -112,6 +118,15 @@ def load_config(path=None):
         processes = game.get("processes", [])
         if not isinstance(processes, list) or not all(isinstance(p, str) and p for p in processes):
             raise ValueError("game %s: processes is not a list of names" % game["id"])
+        want = game.get("telemetry")
+        if want is not None:
+            if not isinstance(want, dict) or want.get("kind") not in telemetry.KINDS:
+                raise ValueError("game %s: telemetry kind is not one of %s" % (game["id"], ", ".join(telemetry.KINDS)))
+            if not isinstance(want.get("port"), int) or not 1024 <= want["port"] <= 65535 or want["port"] == port:
+                raise ValueError("game %s: telemetry port is not a free number from 1024 to 65535" % game["id"])
+    options = config.get("telemetry")
+    if not isinstance(options, dict) or not isinstance(options.get("keep_mb", 0), (int, float)):
+        raise ValueError("telemetry is not an object with capture, keep_mb and bridge")
     return config
 
 
@@ -323,6 +338,7 @@ class Panel:
             except (OSError, ValueError, Problem):
                 pass
         self.steam_cache = (0.0, {})
+        self.telemetry = None
 
     def game(self, body, required=True):
         value = clean(body, "game", 20, required)
@@ -621,6 +637,7 @@ class Panel:
         doc = {"rev": self.store.rev, "now": time.time(), "port": self.config["port"],
                "games": [{"id": game["id"], "name": game["name"]} for game in self.config["games"]],
                "steam": self.steam(), "timing": self.timing,
+               "telemetry": self.telemetry.stats() if self.telemetry else {},
                "words": {"drives": DRIVES, "gears": GEARS, "verdicts": VERDICTS, "statuses": STATUSES,
                          "change_kinds": CHANGE_KINDS, "note_kinds": NOTE_KINDS}}
         for table in TABLES:
@@ -662,6 +679,7 @@ class Panel:
             "get": {
                 "/api/state": "every table in one document, with rev; ?rev=N answers {same: true} when nothing changed",
                 "/api/status": "address, seat time totals, who sits now, last run, active plan items",
+                "/api/telemetry": "for each game with telemetry: port, datagrams received, rate, bridge state, capture file",
                 "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan or notes; ?game= ?kind= ?limit=",
                 "/api/rallies/ID": "one rally with its runs in leg order and its total",
                 "/timing": "intervals a person may change",
@@ -741,12 +759,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.describe())
         if path == "/api/state":
             if query.get("rev") == str(panel.store.rev):
-                return self.answer(200, {"rev": panel.store.rev, "same": True, "now": time.time()})
+                return self.answer(200, {"rev": panel.store.rev, "same": True, "now": time.time(),
+                                         "telemetry": panel.telemetry.stats() if panel.telemetry else {}})
             return self.answer(200, panel.state())
         if path == "/api/status":
             return self.answer(200, panel.status())
         if path == "/timing":
             return self.answer(200, panel.timing_rows())
+        if path == "/api/telemetry":
+            return self.answer(200, panel.telemetry.stats() if panel.telemetry else {})
         parts = path.split("/")
         if len(parts) == 3 and parts[1] == "api" and parts[2] in TABLES:
             return self.answer(200, panel.listing(parts[2], query))
@@ -796,6 +817,8 @@ def serve(config, db_path, timing_path, watch=True):
     if watch:
         watcher = Watcher(store, config["games"], panel.timing)
         threading.Thread(target=watcher.run, daemon=True).start()
+        panel.telemetry = telemetry.Telemetry(config, os.path.dirname(db_path), HERE)
+        panel.telemetry.start()
     return server
 
 
