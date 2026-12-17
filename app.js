@@ -815,15 +815,18 @@ function renderRallies() {
       h("header", {}, h("h3", { text: rally.name }),
         h("span", { text: [gameName(rally.game), rally.car && cars.get(rally.car).name, fmtWhen(rally.at)].filter(Boolean).join(", ") }),
         h("span", { class: "total", text: done.length ? "Total " + fmtMs(total) : "" }),
+        rally.position ? h("span", { text: "Place " + rally.position + " of " + rally.field + " after leg " + rally.legs }) : null,
         h("button", { type: "button", text: "Add a stage run", onclick: () => formRun(rally) }), pick, delButton("rallies", rally.id)),
       rally.note ? h("p", { class: "empty", text: rally.note }) : null,
       legs.length ? h("div", { class: "wrap" }, h("table", {},
         h("tr", {}, h("th", { class: "n", text: "Leg" }), h("th", { text: "Stage" }), h("th", { class: "n", text: "Time" }),
+          h("th", { class: "n", text: "Place on stage" }),
           h("th", { class: "n", text: "Penalty" }), h("th", { class: "n", text: "Running total" }), h("th", { text: "Note" }), h("th", {})),
         legs.map((run) => {
           if (run.finished) sum += run.time_ms + (run.penalty_ms || 0);
           return h("tr", {}, h("td", { class: "n", text: run.leg || "" }), h("td", { text: stages.get(run.stage).name }),
             h("td", { class: "n", text: run.finished ? fmtMs(run.time_ms) : "did not finish" }),
+            h("td", { class: "n", text: run.position ? run.position + (run.field ? " of " + run.field : "") : "" }),
             h("td", { class: "n", text: fmtMs(run.penalty_ms) }), h("td", { class: "n", text: run.finished ? fmtMs(sum) : "" }),
             h("td", { class: "long", text: run.note || "" }),
             h("td", { class: "act" }, h("button", { class: "quiet", type: "button", text: "Take out", onclick: () => move(run.id, "none") })));
