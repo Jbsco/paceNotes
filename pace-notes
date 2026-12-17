@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""Command line client of the Pace Notes panel."""
+
+HELP = """pace-notes: command line client of the Pace Notes panel. It asks the running service and never prompts.
+
+  pace-notes [--json] [--by NAME] COMMAND [ARGS]
+
+  status                                  address, seat time totals, who sits now, last run, active plan
+  games | cars [--game G] | stages [--game G]
+                                          ids and names to use in the other commands
+  car add GAME NAME [--drive fwd|rwd|awd] [--class TEXT] [--note TEXT]
+  stage add GAME NAME [--location TEXT] [--km N] [--surface TEXT] [--note TEXT]
+  run add GAME CAR STAGE TIME [--at TIME] [--pos N] [--field N] [--ref TIME] [--offs N] [--spins N]
+          [--rolls N] [--abs TEXT] [--tcs TEXT] [--gears auto|sequential|h-pattern|paddles]
+          [--conditions TEXT] [--difficulty TEXT] [--focus TEXT] [--rally ID] [--leg N]
+          [--penalty TIME] [--note TEXT] [--again]
+                                          record one stage run; TIME is the stage time, or dnf
+  runs [--game G] [--limit N]
+  seat add GAME MINUTES [--at TIME | --undated] [--source manual|steam] [--note TEXT]
+                                          record seat time the watch did not see
+  seat [--game G] [--limit N]
+  change add setup|rig AREA NOW [--was TEXT] [--game G] [--car CAR] [--why TEXT] [--at TIME]
+                                          record one setup or rig change
+  change verdict ID better|worse|same|none [--note TEXT]
+  changes [--kind setup|rig] [--limit N]
+  plan add TITLE [--game G] [--car CAR] [--drill TEXT] [--until TEXT] [--status todo|active|done]
+  plan set ID todo|active|done | plan move ID POSITION | plan
+  note add TEXT [--kind lesson|goal|note] [--game G] [--car CAR] [--stage STAGE] [--at TIME]
+  notes [--kind K] [--limit N]
+  rally add GAME NAME [--car CAR] [--at TIME] [--note TEXT] | rally show ID | rallies
+  delete cars|stages|rallies|runs|seat|changes|plan|notes ID
+                                          remove one row entered by mistake
+  init                                    write a private config from config.example.json
+
+  --json     one compact JSON document on stdout
+  --by NAME  who entered the data; stored with each row (default: cli)
+  TIME       for --at: ISO 8601 such as 2026-01-31T18:30 (local time unless it has an offset), or
+             seconds since 1970. For a stage time: 8:32.088, 1:02:03.5 or seconds
+  CAR, STAGE an id, a full name, or text that only one name of that game contains
+
+Exit codes
+  0  success
+  2  the panel did not answer
+  3  bad arguments, or the panel refused the values
+  4  not found: game, car, stage, rally or row
+"""
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.request
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import pace_notes  # noqa: E402
+
+
+class Fail(Exception):
+    def __init__(self, code, error, fix):
+        super().__init__(error)
+        self.code, self.error, self.fix = code, error, fix
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Fail(3, message, "pace-notes --help lists every form")
+
+
+def base_url():
+    if os.environ.get("PACE_NOTES_URL"):
+        return os.environ["PACE_NOTES_URL"].rstrip("/")
+    port = pace_notes.DEFAULT_PORT
+    try:
+        with open(pace_notes.config_path(), encoding="utf-8") as fh:
+            port = int(json.load(fh).get("port", port))
+    except (OSError, ValueError, AttributeError):
+        pass
+    return "http://127.0.0.1:%d" % port
+
+
+def call(path, body=None):
+    request = urllib.request.Request(base_url() + path)
+    if body is not None:
+        request.data = json.dumps(body).encode("utf-8")
+        request.add_header("Content-Type", "application/json")
+        request.add_header("X-Pace-Notes", "1")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        try:
+            doc = json.loads(error.read().decode("utf-8"))
+        except ValueError:
+            doc = {}
+        raise Fail(4 if error.code == 404 else 3, doc.get("error", "the panel answered %d" % error.code),
+                   doc.get("fix", "pace-notes --help lists every form")) from None
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        raise Fail(2, "the panel at %s did not answer (%s)" % (base_url(), getattr(error, "reason", error)),
+                   "start it with: systemctl --user start pace-notes") from None
+
+
+def when(at):
+    return "-" if at is None else time.strftime("%Y-%m-%d %H:%M", time.localtime(at))
+
+
+def span(seconds):
+    minutes = int(round(seconds / 60))
+    return "%d:%02d" % divmod(minutes, 60)
+
+
+def table(rows, columns):
+    cells = [[head for head, _ in columns]] + [[str(get(row)) for _, get in columns] for row in rows]
+    widths = [max(len(line[i]) for line in cells) for i in range(len(columns))]
+    for line in cells:
+        print("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip())
+
+
+def names(kind):
+    return {row["id"]: row["name"] for row in call("/api/" + kind)}
+
+
+def given(args, *keys, **renamed):
+    body = {key: getattr(args, key) for key in keys if getattr(args, key, None) not in (None, False)}
+    body.update({to: getattr(args, key) for key, to in renamed.items() if getattr(args, key, None) is not None})
+    body["who"] = args.by
+    return body
+
+
+def show(args, doc, printer):
+    if args.json:
+        print(json.dumps(doc, separators=(",", ":")))
+    else:
+        printer(doc)
+
+
+def said(what):
+    return lambda row: print("%s %d recorded" % (what, row["id"]))
+
+
+def cmd_status(args):
+    def text(doc):
+        print("address      %s" % doc["address"])
+        print("games        %s" % ", ".join("%s (%s)" % (g["id"], g["name"]) for g in doc["games"]))
+        print("seat time    %s in 7 days, %s in all" % (span(doc["seat_minutes_7_days"] * 60),
+                                                         span(doc["seat_minutes_all"] * 60)))
+        print("in seat now  %s" % (", ".join(doc["in_seat_now"]) or "nobody"))
+        last = doc["last_run"]
+        print("runs         %d%s" % (doc["runs"], "" if not last else ", last %s %s on %s, %s" % (
+            when(last["at"]), last["car_name"], last["stage_name"],
+            pace_notes.format_ms(last["time_ms"]) if last["finished"] else "did not finish")))
+        for item in doc["active_plan"]:
+            print("plan         %d %s" % (item["id"], item["title"]))
+    show(args, call("/api/status"), text)
+
+
+def cmd_games(args):
+    doc = call("/api/status")["games"]
+    show(args, doc, lambda rows: table(rows, [("ID", lambda r: r["id"]), ("NAME", lambda r: r["name"])]))
+
+
+def cmd_cars(args):
+    doc = call("/api/cars" + ("?game=" + args.game if args.game else ""))
+    show(args, doc, lambda rows: table(rows, [
+        ("ID", lambda r: r["id"]), ("GAME", lambda r: r["game"]), ("NAME", lambda r: r["name"]),
+        ("DRIVE", lambda r: r["drive"] or "-"), ("CLASS", lambda r: r["cls"] or "-")]))
+
+
+def cmd_stages(args):
+    doc = call("/api/stages" + ("?game=" + args.game if args.game else ""))
+    show(args, doc, lambda rows: table(rows, [
+        ("ID", lambda r: r["id"]), ("GAME", lambda r: r["game"]), ("NAME", lambda r: r["name"]),
+        ("LOCATION", lambda r: r["location"] or "-"), ("KM", lambda r: r["km"] or "-"),
+        ("SURFACE", lambda r: r["surface"] or "-")]))
+
+
+def cmd_car_add(args):
+    body = given(args, "game", "name", "drive", "note", cls="class")
+    show(args, call("/api/cars", body), said("car"))
+
+
+def cmd_stage_add(args):
+    show(args, call("/api/stages", given(args, "game", "name", "location", "km", "surface", "note")), said("stage"))
+
+
+def cmd_run_add(args):
+    body = given(args, "game", "car", "stage", "time", "at", "field", "ref", "offs", "spins", "rolls", "abs", "tcs",
+                 "gears", "conditions", "difficulty", "focus", "rally", "leg", "penalty", "note", "again",
+                 pos="position")
+    show(args, call("/api/runs", body), said("run"))
+
+
+def cmd_runs(args):
+    query = "?" + "&".join("%s=%s" % pair for pair in (("game", args.game), ("limit", args.limit)) if pair[1])
+    doc = call("/api/runs" + (query if len(query) > 1 else ""))
+
+    def text(rows):
+        cars, stages = names("cars"), names("stages")
+        table(rows, [
+            ("ID", lambda r: r["id"]), ("WHEN", lambda r: when(r["at"])), ("GAME", lambda r: r["game"]),
+            ("CAR", lambda r: cars.get(r["car"], r["car"])), ("STAGE", lambda r: stages.get(r["stage"], r["stage"])),
+            ("TIME", lambda r: pace_notes.format_ms(r["time_ms"]) if r["finished"] else "dnf"),
+            ("POS", lambda r: r["position"] or "-"),
+            ("OFF/SPIN/ROLL", lambda r: "/".join("-" if r[k] is None else str(r[k]) for k in ("offs", "spins", "rolls"))),
+            ("BY", lambda r: r["who"] or "-")])
+    show(args, doc, text)
+
+
+def cmd_seat_add(args):
+    show(args, call("/api/seat", given(args, "game", "minutes", "at", "undated", "source", "note")), said("seat row"))
+
+
+def cmd_seat(args):
+    query = "?" + "&".join("%s=%s" % pair for pair in (("game", args.game), ("limit", args.limit)) if pair[1])
+    doc = call("/api/seat" + (query if len(query) > 1 else ""))
+    show(args, doc, lambda rows: table(rows, [
+        ("ID", lambda r: r["id"]), ("GAME", lambda r: r["game"]), ("START", lambda r: when(r["start"])),
+        ("H:MM", lambda r: span(r["seconds"])), ("SOURCE", lambda r: r["source"]),
+        ("OPEN", lambda r: "yes" if r["is_open"] else "-"), ("NOTE", lambda r: r["note"] or "-")]))
+
+
+def cmd_change_add(args):
+    body = given(args, "kind", "area", "now", "was", "game", "car", "why", "at")
+    show(args, call("/api/changes", body), said("change"))
+
+
+def cmd_change_verdict(args):
+    body = given(args, "verdict", "note")
+    show(args, call("/api/changes/%d/verdict" % args.id, body), lambda row: print("change %d: %s" % (
+        row["id"], row["verdict"] or "no verdict")))
+
+
+def cmd_changes(args):
+    query = "?" + "&".join("%s=%s" % pair for pair in (("kind", args.kind), ("limit", args.limit)) if pair[1])
+    doc = call("/api/changes" + (query if len(query) > 1 else ""))
+
+    def text(rows):
+        cars = names("cars")
+        table(rows, [
+            ("ID", lambda r: r["id"]), ("WHEN", lambda r: when(r["at"])), ("KIND", lambda r: r["kind"]),
+            ("CAR", lambda r: cars.get(r["car"], "-")), ("AREA", lambda r: r["area"]),
+            ("WAS", lambda r: r["was"] or "-"), ("NOW", lambda r: r["now"]),
+            ("VERDICT", lambda r: r["verdict"] or "-")])
+    show(args, doc, text)
+
+
+def cmd_plan_add(args):
+    body = given(args, "title", "game", "car", "drill", "status", until="criterion")
+    show(args, call("/api/plan", body), said("plan item"))
+
+
+def cmd_plan_set(args):
+    show(args, call("/api/plan/%d" % args.id, {"status": args.status}),
+         lambda row: print("plan item %d: %s" % (row["id"], row["status"])))
+
+
+def cmd_plan_move(args):
+    show(args, call("/api/plan/%d" % args.id, {"pos": args.position}),
+         lambda row: print("plan item %d is at position %d" % (row["id"], row["pos"])))
+
+
+def cmd_plan(args):
+    def text(rows):
+        cars = names("cars")
+        table(rows, [
+            ("POS", lambda r: r["pos"]), ("ID", lambda r: r["id"]), ("STATUS", lambda r: r["status"]),
+            ("CAR", lambda r: cars.get(r["car"], "-")), ("TITLE", lambda r: r["title"]),
+            ("DRILL", lambda r: r["drill"] or "-")])
+    show(args, call("/api/plan"), text)
+
+
+def cmd_note_add(args):
+    show(args, call("/api/notes", given(args, "text", "kind", "game", "car", "stage", "at")), said("note"))
+
+
+def cmd_notes(args):
+    query = "?" + "&".join("%s=%s" % pair for pair in (("kind", args.kind), ("limit", args.limit)) if pair[1])
+    doc = call("/api/notes" + (query if len(query) > 1 else ""))
+    show(args, doc, lambda rows: table(rows, [
+        ("ID", lambda r: r["id"]), ("WHEN", lambda r: when(r["at"])), ("KIND", lambda r: r["kind"]),
+        ("TEXT", lambda r: r["text"])]))
+
+
+def cmd_rally_add(args):
+    show(args, call("/api/rallies", given(args, "game", "name", "car", "at", "note")), said("rally"))
+
+
+def cmd_rally_show(args):
+    def text(doc):
+        print("rally %d  %s  %s  %s" % (doc["id"], doc["game"], when(doc["at"]), doc["name"]))
+        table(doc["runs"], [
+            ("LEG", lambda r: r["leg"] or "-"), ("RUN", lambda r: r["id"]), ("STAGE", lambda r: r["stage_name"]),
+            ("TIME", lambda r: pace_notes.format_ms(r["time_ms"]) if r["finished"] else "dnf"),
+            ("PENALTY", lambda r: pace_notes.format_ms(r["penalty_ms"])), ("NOTE", lambda r: r["note"] or "-")])
+        print("total %s over %d stages, %d not finished" % (
+            pace_notes.format_ms(doc["total_ms"]) if doc["stages_finished"] else "-",
+            doc["stages_finished"], doc["stages_not_finished"]))
+    show(args, call("/api/rallies/%d" % args.id), text)
+
+
+def cmd_rallies(args):
+    def text(rows):
+        cars = names("cars")
+        table(rows, [("ID", lambda r: r["id"]), ("WHEN", lambda r: when(r["at"])), ("GAME", lambda r: r["game"]),
+                     ("CAR", lambda r: cars.get(r["car"], "-")), ("NAME", lambda r: r["name"])])
+    show(args, call("/api/rallies"), text)
+
+
+def cmd_delete(args):
+    show(args, call("/api/delete", {"table": args.table, "id": args.id}),
+         lambda row: print("%s row %d deleted" % (args.table, row["id"])))
+
+
+def cmd_init(args):
+    target = pace_notes.config_path()
+    if os.path.exists(target):
+        raise Fail(3, "%s already exists" % target, "edit it, then run: systemctl --user restart pace-notes")
+    os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+    shutil.copyfile(os.path.join(HERE, "config.example.json"), target)
+    os.chmod(target, 0o600)
+    show(args, {"config": target}, lambda doc: print("wrote %s" % doc["config"]))
+
+
+def build():
+    parser = Parser(prog="pace-notes", add_help=False)
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--by", default="cli")
+    parser.add_argument("-h", "--help", action="store_true")
+    top = parser.add_subparsers(dest="command", parser_class=Parser)
+
+    def leaf(group, name, run, positional=(), options=(), flags=()):
+        sub = group.add_parser(name, add_help=False)
+        for arg in positional:
+            sub.add_argument(arg[0], **arg[1]) if isinstance(arg, tuple) else sub.add_argument(arg)
+        for option in options:
+            sub.add_argument("--" + option)
+        for flag in flags:
+            sub.add_argument("--" + flag, action="store_true")
+        sub.set_defaults(run=run)
+        return sub
+
+    def branch(name, listing=None, options=()):
+        sub = top.add_parser(name, add_help=False)
+        for option in options:
+            sub.add_argument("--" + option)
+        if listing:
+            sub.set_defaults(run=listing)
+        return sub.add_subparsers(dest="action", parser_class=Parser)
+
+    whole = ("id", {"type": int})
+    for name, run, options in (("status", cmd_status, ()), ("games", cmd_games, ()), ("cars", cmd_cars, ("game",)),
+                               ("stages", cmd_stages, ("game",)), ("runs", cmd_runs, ("game", "limit")),
+                               ("changes", cmd_changes, ("kind", "limit")), ("notes", cmd_notes, ("kind", "limit")),
+                               ("rallies", cmd_rallies, ()), ("init", cmd_init, ())):
+        leaf(top, name, run, options=options)
+    leaf(branch("car"), "add", cmd_car_add, ("game", "name"), ("drive", "class", "note"))
+    leaf(branch("stage"), "add", cmd_stage_add, ("game", "name"), ("location", "km", "surface", "note"))
+    leaf(branch("run"), "add", cmd_run_add, ("game", "car", "stage", "time"),
+         ("at", "pos", "field", "ref", "offs", "spins", "rolls", "abs", "tcs", "gears", "conditions", "difficulty",
+          "focus", "rally", "leg", "penalty", "note"), ("again",))
+    leaf(branch("seat", cmd_seat, ("game", "limit")), "add", cmd_seat_add, ("game", "minutes"),
+         ("at", "source", "note"), ("undated",))
+    change = branch("change")
+    leaf(change, "add", cmd_change_add, ("kind", "area", "now"), ("was", "game", "car", "why", "at"))
+    leaf(change, "verdict", cmd_change_verdict, (whole, "verdict"), ("note",))
+    plan = branch("plan", cmd_plan)
+    leaf(plan, "add", cmd_plan_add, ("title",), ("game", "car", "drill", "until", "status"))
+    leaf(plan, "set", cmd_plan_set, (whole, "status"))
+    leaf(plan, "move", cmd_plan_move, (whole, ("position", {"type": int})))
+    leaf(branch("note"), "add", cmd_note_add, ("text",), ("kind", "game", "car", "stage", "at"))
+    rally = branch("rally")
+    leaf(rally, "add", cmd_rally_add, ("game", "name"), ("car", "at", "note"))
+    leaf(rally, "show", cmd_rally_show, (whole,))
+    leaf(top, "delete", cmd_delete, ("table", whole))
+    return parser
+
+
+def main(argv):
+    try:
+        args = build().parse_args(argv)
+        if args.help or not getattr(args, "run", None):
+            print(HELP.strip())
+            return 0 if args.help else 3
+        args.run(args)
+        return 0
+    except Fail as fail:
+        print("error: %s. fix: %s" % (fail.error, fail.fix), file=sys.stderr)
+        return fail.code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
