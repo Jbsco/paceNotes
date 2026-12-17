@@ -41,6 +41,8 @@ TIMING = [
     ("reload_s", "Page", "Reload data", "s", 5, 1, 600, "How often an open page asks for new rows. Default 5 s."),
     ("watch_s", "Seat time", "Look for a running game", "s", 15, 2, 300,
      "How often the panel checks whether a game runs. Default 15 s."),
+    ("live_ms", "Page", "Refresh live strip", "ms", 100, 50, 2000,
+     "How often the live strip asks for new values while a game sends telemetry. Default 100 ms."),
     ("gap_s", "Seat time", "Join sittings closer than", "s", 120, 0, 3600,
      "A game that starts again within this time continues its sitting. Default 120 s."),
     ("import_s", "Imports", "Look for past sittings and saved times", "s", 60, 10, 3600,
@@ -698,6 +700,7 @@ class Panel:
             "get": {
                 "/api/state": "every table in one document, with rev; ?rev=N answers {same: true} when nothing changed",
                 "/api/status": "address, seat time totals, who sits now, last run, active plan items",
+                "/api/live": "decoded live values of each game that sent telemetry in the last 2 s",
                 "/api/telemetry": "for each game with telemetry: port, datagrams received, rate, bridge state, capture file",
                 "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan or notes; ?game= ?kind= ?limit=",
                 "/api/rallies/ID": "one rally with its runs in leg order and its total",
@@ -785,6 +788,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.status())
         if path == "/timing":
             return self.answer(200, panel.timing_rows())
+        if path == "/api/live":
+            return self.answer(200, panel.telemetry.live() if panel.telemetry else {})
         if path == "/api/telemetry":
             return self.answer(200, panel.telemetry.stats() if panel.telemetry else {})
         parts = path.split("/")
