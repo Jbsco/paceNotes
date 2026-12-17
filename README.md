@@ -4,6 +4,8 @@ Pace Notes is a local panel for sim driving practice. It logs stage runs, seat t
 
 It works with any game that gives a stage or lap time. Games are named in its config.
 
+![Top of the page: live strip, seat time and the latest sitting](docs/overview.png)
+
 ## Contents
 
 - [Install](#install)
@@ -30,6 +32,8 @@ Open <http://127.0.0.1:8772/>.
 
 On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same. Each plan step that names a car shows a small calendar of that car's runs by day.
 
+![Practice plan, with a calendar of runs in each step's car](docs/practice-plan.png)
+
 From a terminal:
 
     pace-notes status
@@ -48,9 +52,11 @@ While the service runs, it looks for each game's program by name every 15 s. A s
 
 Earlier sittings come from Steam's process log, as Imports describes. Other time is added by hand, as a dated sitting or an undated total. Steam's play time count for each game is shown beside the panel's.
 
+![Seat time by day over one year](docs/seat-time.png)
+
 ## Telemetry
 
-Each game with a `telemetry` entry in config gets a listener on a loopback UDP port. It counts each datagram and keeps it unchanged in gzip files under `~/.local/state/pace-notes/captures`, up to `keep_mb` in all. Decoders come later, written against these captures.
+Each game with a `telemetry` entry in config gets a listener on a loopback UDP port. It counts each datagram and keeps it unchanged in gzip files under `~/.local/state/pace-notes/captures`, up to `keep_mb` in all.
 
 - DiRT Rally 2.0 sends UDP itself. Set `udp enabled="true" extradata="3"` with ip `127.0.0.1` and port `20777` in its `hardware_settings_config.xml`.
 - Assetto Corsa titles publish shared memory pages. `bridge/shm_bridge.c` is a small Windows program that sends each page unchanged to port `20778`. `bridge/build.sh` builds it with zig, and `install-service.sh` calls that build.
@@ -62,6 +68,8 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. Car and stage come from the event last chosen in the game's save. `POST /api/replay` reads a kept capture again.
 
 Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID/trace`. The page draws it under a stage's chart: speed, pedals, steering and gear by distance, a map of its path, and time gained or lost against another run of that stage. A click on a run in that chart shows its trace, and so does the Trace button on a run's row.
+
+![Stage chart and run trace, with one run set against another](docs/run-trace.png)
 
 A section at the top of the page looks back at the latest sitting. Each run is set against the best run before it on that stage in that car, with throttle and brake figures and time lost or gained for each 500 m stretch. `pace-notes lookback` prints it.
 
@@ -101,6 +109,7 @@ Both gates run as workflows `Style` and `Tests` on each pull request and on `mai
 | `index.html`, `app.js`, `app.css` | page |
 | `tests/` | unit tests |
 | `tools/prose_check.py` | prose gate for markdown |
+| `docs/` | pictures of the page for this document |
 | `DESIGN.md`, `ROADMAP.md` | design decisions and planned work |
 
 ## License
