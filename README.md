@@ -1,0 +1,74 @@
+# Pace Notes
+
+Pace Notes is a local panel for sim driving practice. It logs stage runs, seat time, setup and rig changes, a practice plan and notes, and draws them on one page. Page and JSON API are served on the loopback address. The `pace-notes` command is a client of that API for scripts.
+
+It works with any game that gives a stage or lap time. Games are named in its config.
+
+## Contents
+
+- [Install](#install)
+- [Use](#use)
+- [Seat time](#seat-time)
+- [Config and data](#config-and-data)
+- [Gates](#gates)
+- [Repository layout](#repository-layout)
+- [License](#license)
+
+## Install
+
+Pace Notes needs Python 3.11 or later.
+
+    ./install-service.sh
+
+That writes the systemd user unit `pace-notes.service` for this checkout, starts it now and at each login, and links `pace-notes` into `~/.local/bin`. `./install-service.sh remove` stops the service and removes the unit and the link. Config and data stay.
+
+Open <http://127.0.0.1:8772/>.
+
+## Use
+
+On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same.
+
+From a terminal:
+
+    pace-notes status
+    pace-notes car add acr "Subaru Impreza S3" --drive awd
+    pace-notes stage add acr "Hafren North" --location Wales
+    pace-notes run add acr impreza hafren 4:12.300 --offs 1 --focus "exits"
+    pace-notes run add acr impreza hafren dnf --at 2026-01-31T18:30
+    pace-notes change add rig "Wheel rotation" 900 --was 1440 --why "overcorrection"
+    pace-notes rally show 1
+
+`pace-notes --help` lists every form. `--json` gives one JSON document. Errors read `error: <what>. fix: <what to do>`. Exit codes are 0 for success, 2 for no answer, 3 for a refusal and 4 for not found. `GET /api` describes the HTTP API.
+
+## Seat time
+
+While the service runs, it looks for each game's program by name every 15 s. A sitting opens when a program appears and grows while it runs. It measures time with a game open, menus and loading included. A game that starts again within 120 s continues its sitting.
+
+Earlier time is added by hand, as a dated sitting or an undated total. Steam's play time count for each game is shown beside the panel's.
+
+## Config and data
+
+Defaults need no config file. `pace-notes init` copies `config.example.json` to `~/.config/pace-notes/config.json`, where port, games and program names can be changed. `python3 pace_notes.py --check` checks an edit. Restart the service after it.
+
+Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable only by its owner. Intervals set in the page's Timing dialog are kept in `timing.json` beside it.
+
+## Gates
+
+    bash verify.do
+
+`style.do` checks that sources parse and that markdown passes `tools/prose_check.py`. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests.
+
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `pace_notes.py` | service: store, seat time watch, HTTP API |
+| `pace-notes` | command, a client of the API |
+| `index.html`, `app.js`, `app.css` | page |
+| `tests/` | unit tests |
+| `tools/prose_check.py` | prose gate for markdown |
+| `DESIGN.md`, `ROADMAP.md` | design decisions and planned work |
+
+## License
+
+GPL-3.0-or-later. See `LICENSE`.
