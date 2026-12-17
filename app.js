@@ -1,0 +1,714 @@
+"use strict";
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const SVG = "http://www.w3.org/2000/svg";
+const ui = {
+  doc: null, fetched: 0, allRuns: false, stage: null, car: null,
+  game: localStorage.getItem("pn-game") || "all",
+  heat: localStorage.getItem("pn-heat") || "seat",
+};
+const AREAS = {
+  setup: ["Front differential", "Centre differential", "Rear differential", "Front anti-roll bar",
+    "Rear anti-roll bar", "Front springs", "Rear springs", "Bump damping", "Rebound damping", "Ride height",
+    "Brake bias", "Tyre pressure", "Final drive", "Camber", "Toe"],
+  rig: ["Wheel rotation", "Force feedback strength", "Base damping", "Base friction", "Road sensitivity",
+    "Throttle curve", "Brake force", "Brake damper stack", "Clutch calibration", "Seat position",
+    "Pedal position", "Wheel height", "Wheel tilt", "ABS", "Traction control", "Gearbox mode"],
+};
+
+function build(ns, tag, attrs, kids) {
+  const el = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value == null || value === false) continue;
+    if (key === "text") el.textContent = value;
+    else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "class" && !ns) el.className = value;
+    else el.setAttribute(key, value === true ? "" : value);
+  }
+  for (const kid of kids.flat(3)) if (kid != null && kid !== false) el.append(kid);
+  return el;
+}
+const h = (tag, attrs, ...kids) => build(null, tag, attrs, kids);
+const s = (tag, attrs, ...kids) => build(SVG, tag, attrs, kids);
+const put = (el, ...kids) => el.replaceChildren(...kids.flat(3).filter((kid) => kid != null && kid !== false));
+
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+function fmtMs(ms) {
+  if (ms == null) return "";
+  const total = Math.floor(ms / 1000), m = Math.floor(total / 60), hours = Math.floor(m / 60);
+  const tail = pad(total % 60) + "." + pad(ms % 1000, 3);
+  return hours ? hours + ":" + pad(m % 60) + ":" + tail : m + ":" + tail;
+}
+function fmtAxis(ms) {
+  const total = Math.round(ms / 1000);
+  return Math.floor(total / 60) + ":" + pad(total % 60);
+}
+function fmtSpan(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  return Math.floor(minutes / 60) + ":" + pad(minutes % 60);
+}
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const dayKey = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+function fmtDay(d) {
+  return DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()] + " " + d.getFullYear();
+}
+function fmtWhen(at) {
+  const d = new Date(at * 1000), year = d.getFullYear() === new Date().getFullYear() ? "" : " " + d.getFullYear();
+  return d.getDate() + " " + MONTHS[d.getMonth()] + year + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+
+const byId = (table) => new Map(ui.doc[table].map((row) => [row.id, row]));
+const inGame = (row) => ui.game === "all" || row.game === ui.game || row.game == null;
+const gameName = (id) => (ui.doc.games.find((g) => g.id === id) || { name: id || "" }).name;
+const serverNow = () => ui.doc.now + (Date.now() - ui.fetched) / 1000;
+function seatSeconds(row) {
+  if (!row.is_open) return row.seconds;
+  const limit = 2 * ui.doc.timing.watch_s + ui.doc.timing.reload_s;
+  return row.seconds + Math.max(0, Math.min(serverNow() - row.last_seen, limit));
+}
+function incidents(run) {
+  if (run.offs == null && run.spins == null && run.rolls == null) return null;
+  return (run.offs || 0) + (run.spins || 0) + (run.rolls || 0);
+}
+function seatByDay(rows) {
+  const days = new Map();
+  for (const row of rows) {
+    if (row.start == null) continue;
+    let t = row.start * 1000, left = seatSeconds(row);
+    while (left > 0) {
+      const d = new Date(t), next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+      const take = Math.min(left, (next - t) / 1000), key = dayKey(d);
+      const entry = days.get(key) || { total: 0, games: {} };
+      entry.total += take;
+      entry.games[row.game] = (entry.games[row.game] || 0) + take;
+      days.set(key, entry);
+      left -= take;
+      t = next;
+    }
+  }
+  return days;
+}
+function runsByDay(rows) {
+  const days = new Map();
+  for (const run of rows) {
+    const key = dayKey(new Date(run.at * 1000));
+    days.set(key, (days.get(key) || 0) + 1);
+  }
+  return days;
+}
+
+async function call(path, body) {
+  const options = body ? {
+    method: "POST", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", "X-Pace-Notes": "1" },
+  } : {};
+  const response = await fetch(path, options);
+  const doc = await response.json();
+  if (!response.ok) throw new Error(doc.error ? doc.error + ". " + doc.fix : "the panel answered " + response.status);
+  return doc;
+}
+function fault(text) { $("#fault").textContent = text; }
+async function load(force) {
+  try {
+    const doc = await call("/api/state" + (ui.doc && !force ? "?rev=" + ui.doc.rev : ""));
+    fault("");
+    if (doc.same) {
+      ui.doc.now = doc.now;
+      ui.fetched = Date.now();
+      return;
+    }
+    ui.doc = doc;
+    ui.fetched = Date.now();
+    render();
+  } catch (error) {
+    fault(error.message || "the panel did not answer");
+  }
+}
+function loop() {
+  const wait = ui.doc ? ui.doc.timing.reload_s * 1000 : 3000;
+  setTimeout(async () => {
+    if (!document.hidden) await load();
+    loop();
+  }, wait);
+}
+
+function seg(el, options, value, pick, small) {
+  el.classList.toggle("small", !!small);
+  put(el, ...options.map(([key, label]) => h("button", {
+    type: "button", "aria-pressed": String(key === value), text: label, onclick: () => pick(key),
+  })));
+}
+function tip(nodes, x, y) {
+  const el = $("#tip");
+  if (!nodes) { el.style.display = "none"; return; }
+  put(el, ...nodes);
+  el.style.display = "block";
+  const box = el.getBoundingClientRect();
+  el.style.left = Math.max(6, Math.min(x + 14, innerWidth - box.width - 6)) + "px";
+  el.style.top = Math.max(6, y + 16 + box.height > innerHeight ? y - box.height - 10 : y + 16) + "px";
+}
+function delButton(table, id) {
+  const button = h("button", { class: "del", type: "button", text: "Delete", title: "Remove this row" });
+  let timer = null;
+  button.addEventListener("click", async () => {
+    if (!button.classList.contains("armed")) {
+      button.classList.add("armed");
+      button.textContent = "Sure?";
+      timer = setTimeout(() => { button.classList.remove("armed"); button.textContent = "Delete"; }, 3000);
+      return;
+    }
+    clearTimeout(timer);
+    try {
+      await call("/api/delete", { table, id });
+      await load(true);
+    } catch (error) { fault(error.message); }
+  });
+  return button;
+}
+function empty(text, command) {
+  return h("p", { class: "empty" }, text, command ? [" From a terminal: ", h("code", { text: command })] : null);
+}
+
+function drums(count) {
+  const cells = [];
+  for (let i = 0; i < count; i++) {
+    cells.push(h("span", { class: "drum" + (i === count - 1 ? " last" : "") },
+      h("span", { class: "col" }, [...Array(10).keys()].map((n) => h("span", { text: n })))));
+    if (i === count - 3) cells.push(h("span", { class: "sep", text: ":" }));
+  }
+  return h("span", { class: "drums" }, cells);
+}
+function setDrums(el, seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const text = pad(Math.min(Math.floor(minutes / 60), 999), 3) + pad(minutes % 60);
+  el.querySelectorAll(".col").forEach((col, i) => { col.style.transform = "translateY(-" + text[i] * 36 + "px)"; });
+  el.setAttribute("aria-label", fmtSpan(seconds) + " hours and minutes");
+}
+function buildBinnacle() {
+  put($("#trip"), 
+    h("div", { class: "row" }, h("div", { class: "legend" }, "Total", h("small", { text: "h : min" })),
+      h("div", { id: "trip-total" }, drums(5))),
+    h("div", { class: "row" }, h("div", { class: "legend" }, "7 days", h("small", { text: "h : min" })),
+      h("div", { id: "trip-week" }, drums(5))));
+  const rows = [["In seat", "lamp-seat"], ["Today", "lamp-today"], ["Last run", "lamp-last"],
+    ["Runs", "lamp-runs"], ["Steam counts", "lamp-steam"]];
+  put($("#lamps"), ...rows.flatMap(([label, id]) => [h("dt", { text: label }), h("dd", { id })]));
+}
+function renderSeat() {
+  const rows = ui.doc.seat.filter(inGame), now = serverNow();
+  const total = rows.reduce((sum, row) => sum + seatSeconds(row), 0);
+  const week = rows.filter((row) => row.start != null && row.start >= now - 7 * 86400)
+    .reduce((sum, row) => sum + seatSeconds(row), 0);
+  setDrums($("#trip-total"), total);
+  setDrums($("#trip-week"), week);
+  const open = rows.filter((row) => row.is_open);
+  put($("#lamp-seat"), h("span", { class: "pilot" + (open.length ? " on" : "") }),
+    open.length ? [h("b", { text: open.map((row) => gameName(row.game)).join(", ") }), " ",
+      h("span", { class: "clock", text: fmtSpan(seatSeconds(open[0])) })] : "no game running");
+  const today = seatByDay(rows).get(dayKey(new Date()));
+  $("#lamp-today").textContent = fmtSpan(today ? today.total : 0);
+}
+function renderLamps() {
+  const runs = ui.doc.runs.filter(inGame), cars = byId("cars"), stages = byId("stages");
+  const last = runs[0];
+  put($("#lamp-last"), ...(last ? [h("b", { text: last.finished ? fmtMs(last.time_ms) : "did not finish" }),
+    "  " + cars.get(last.car).name + ", " + stages.get(last.stage).name] : ["none yet"]));
+  const counted = runs.filter((run) => run.finished && incidents(run) != null);
+  const clean = counted.filter((run) => incidents(run) === 0).length;
+  const week = runs.filter((run) => run.at >= serverNow() - 7 * 86400).length;
+  $("#lamp-runs").textContent = runs.length + " in all, " + week + " in 7 days"
+    + (counted.length ? ", " + clean + " of " + counted.length + " counted runs clean" : "");
+  const steam = ui.doc.games.filter((g) => inGame({ game: g.id }) && ui.doc.steam[g.id])
+    .map((g) => g.name + " " + fmtSpan(ui.doc.steam[g.id].minutes * 60));
+  $("#lamp-steam").textContent = steam.join(", ") || "nothing";
+}
+
+const HEAT = {
+  seat: { title: "Seat time by day", steps: [1, 1800, 3600, 7200],
+    labels: ["none", "under 30 min", "30 to 59 min", "1 to 2 h", "2 h or more"] },
+  runs: { title: "Runs by day", steps: [1, 3, 6, 10], labels: ["none", "1 or 2", "3 to 5", "6 to 9", "10 or more"] },
+};
+function renderHeat() {
+  const mode = HEAT[ui.heat], box = $("#heat");
+  $("#heat-title").textContent = mode.title;
+  seg($("#heat-mode"), [["seat", "Seat time"], ["runs", "Runs"]], ui.heat, (key) => {
+    ui.heat = key;
+    localStorage.setItem("pn-heat", key);
+    renderHeat();
+  });
+  const seat = seatByDay(ui.doc.seat.filter(inGame)), runs = runsByDay(ui.doc.runs.filter(inGame));
+  const room = box.clientWidth - 28, left = 34, top = 20, gap = 3;
+  const pitch = Math.max(16, Math.min(21, Math.floor((room - left) / 53))), cell = pitch - gap;
+  const weeks = Math.max(8, Math.min(53, Math.floor((room - left) / pitch)));
+  const today = new Date(), first = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  first.setDate(first.getDate() - first.getDay() - (weeks - 1) * 7);
+  const svg = s("svg", { width: left + weeks * pitch, height: top + 7 * pitch, role: "img",
+    "aria-label": mode.title + ", one square for each day of the last " + weeks + " weeks" });
+  [1, 3, 5].forEach((d) => svg.append(s("text", { x: 0, y: top + d * pitch + 10, text: DAYS[d] })));
+  let lastLabel = -3, month = -1;
+  for (let w = 0; w < weeks; w++) {
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(first.getFullYear(), first.getMonth(), first.getDate() + w * 7 + d);
+      if (d === 0 && day.getMonth() !== month) {
+        month = day.getMonth();
+        if (w - lastLabel >= 3) { svg.append(s("text", { x: left + w * pitch, y: 11, text: MONTHS[month] })); lastLabel = w; }
+      }
+      if (day > today) continue;
+      const key = dayKey(day), sat = seat.get(key), count = runs.get(key) || 0;
+      const value = ui.heat === "seat" ? (sat ? sat.total : 0) : count;
+      const level = mode.steps.filter((step) => value >= step).length;
+      const rect = s("rect", { x: left + w * pitch, y: top + d * pitch, width: cell, height: cell, rx: 2,
+        fill: "var(--heat-" + level + ")" });
+      rect.addEventListener("mousemove", (event) => tip([
+        h("div", {}, h("b", { text: fmtDay(day) })),
+        h("div", { text: "Seat time " + fmtSpan(sat ? sat.total : 0) }),
+        ...Object.entries(sat ? sat.games : {}).map(([g, sec]) => h("div", { text: gameName(g) + " " + fmtSpan(sec) })),
+        h("div", { text: count + (count === 1 ? " run" : " runs") }),
+      ], event.clientX, event.clientY));
+      rect.addEventListener("mouseleave", () => tip(null));
+      svg.append(rect);
+    }
+  }
+  put(box, svg, h("div", { class: "heat-legend" }, mode.labels.map((label, i) =>
+    h("span", {}, h("i", { style: "background:var(--heat-" + i + ")" }), label))));
+  const keys = [...new Set([...seat.keys(), ...runs.keys()])].sort().reverse().slice(0, 60);
+  put($("#heat-table .wrap"), keys.length ? h("table", {},
+    h("tr", {}, h("th", { text: "Day" }), h("th", { class: "n", text: "Seat time" }), h("th", { class: "n", text: "Runs" })),
+    keys.map((key) => h("tr", {}, h("td", { class: "t", text: fmtDay(new Date(key + "T12:00")) }),
+      h("td", { class: "n", text: fmtSpan(seat.has(key) ? seat.get(key).total : 0) }),
+      h("td", { class: "n", text: runs.get(key) || 0 })))) : empty("No dated seat time or runs yet."));
+}
+
+function picker(el, options, value, pick) {
+  el.hidden = options.length < 2;
+  put(el, ...options.map(([key, label]) => h("option", { value: key, selected: key === value, text: label })));
+  el.onchange = () => pick(Number(el.value));
+}
+function renderProgress() {
+  const runs = ui.doc.runs.filter(inGame), cars = byId("cars"), stages = byId("stages"), box = $("#progress");
+  if (!runs.length) {
+    $("#pick-stage").hidden = $("#pick-car").hidden = true;
+    put(box, empty("No runs yet. Log one with the button at the top.",
+      "pace-notes run add GAME CAR STAGE 8:32.088"));
+    return;
+  }
+  const stageIds = [...new Set(runs.map((run) => run.stage))];
+  if (!stageIds.includes(ui.stage)) ui.stage = runs[0].stage;
+  const carIds = [...new Set(runs.filter((run) => run.stage === ui.stage).map((run) => run.car))];
+  if (!carIds.includes(ui.car)) ui.car = carIds[0];
+  const label = (stage) => (ui.game === "all" ? gameName(stage.game) + ": " : "") + stage.name;
+  picker($("#pick-stage"), stageIds.map((id) => [id, label(stages.get(id))]), ui.stage, (id) => { ui.stage = id; renderProgress(); });
+  picker($("#pick-car"), carIds.map((id) => [id, cars.get(id).name]), ui.car, (id) => { ui.car = id; renderProgress(); });
+  const set = runs.filter((run) => run.stage === ui.stage && run.car === ui.car).sort((a, b) => a.at - b.at || a.id - b.id);
+  const head = h("h3", { text: stages.get(ui.stage).name + ", " + cars.get(ui.car).name });
+  const done = set.filter((run) => run.finished), ref = [...set].reverse().find((run) => run.ref_ms != null);
+  if (!done.length) {
+    put(box, head, empty("No finished run on this stage in this car yet."));
+    return;
+  }
+  const width = Math.max(300, box.clientWidth - 28), height = 230, m = { l: 48, r: 132, t: 16, b: 28 };
+  const values = done.map((run) => run.time_ms).concat(ref ? [ref.ref_ms] : []);
+  const low = Math.min(...values), high = Math.max(...values), room = Math.max((high - low) * 0.14, 2000);
+  const y = (ms) => m.t + (height - m.t - m.b) * (1 - (ms - (low - room)) / (high - low + 2 * room));
+  const x = (i) => set.length === 1 ? (m.l + width - m.r) / 2 : m.l + 14 + (width - m.r - m.l - 28) * i / (set.length - 1);
+  const svg = s("svg", { width, height, role: "img", "aria-label": "Stage times of " + set.length + " runs in order" });
+  const span = high - low + 2 * room;
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600].map((sec) => sec * 1000).find((ms) => span / ms <= 5) || 600000;
+  for (let tick = Math.ceil((low - room) / step) * step; tick <= high + room; tick += step) {
+    svg.append(s("line", { x1: m.l, x2: width - m.r, y1: y(tick), y2: y(tick), stroke: "var(--hair)" }),
+      s("text", { x: m.l - 8, y: y(tick) + 4, "text-anchor": "end", text: fmtAxis(tick) }));
+  }
+  svg.append(s("line", { x1: m.l, x2: width - m.r, y1: height - m.b, y2: height - m.b, stroke: "var(--edge)" }));
+  const labels = [];
+  if (ref) {
+    svg.append(s("line", { x1: m.l, x2: width - m.r, y1: y(ref.ref_ms), y2: y(ref.ref_ms), stroke: "var(--text-muted)",
+      "stroke-dasharray": "5 4" }));
+    labels.push([y(ref.ref_ms), "reference " + fmtMs(ref.ref_ms)]);
+  }
+  let best = Infinity, path = "";
+  set.forEach((run, i) => {
+    if (!run.finished) return;
+    if (run.time_ms < best) {
+      path += (path ? "H" + x(i) + "V" : "M" + x(i) + ",") + y(run.time_ms);
+      best = run.time_ms;
+    }
+  });
+  path += "H" + (width - m.r);
+  svg.append(s("path", { d: path, fill: "none", stroke: "var(--text-secondary)", "stroke-width": 2 }));
+  labels.push([y(best), "best " + fmtMs(best)]);
+  labels.sort((a, b) => a[0] - b[0]);
+  if (labels.length === 2 && labels[1][0] - labels[0][0] < 15) labels[1][0] = labels[0][0] + 15;
+  labels.forEach(([at, text]) => svg.append(s("text", { class: "ink", x: width - m.r + 8, y: at + 4, text })));
+  const ring = s("circle", { r: 9, fill: "none", stroke: "var(--text-primary)", "stroke-width": 1.5, visibility: "hidden" });
+  set.forEach((run, i) => {
+    const hit = incidents(run);
+    if (!run.finished) {
+      const cx = x(i), cy = m.t + 8;
+      svg.append(s("path", { d: "M" + (cx - 5) + "," + (cy - 5) + "l10,10m0,-10l-10,10", stroke: "var(--text-muted)", "stroke-width": 2 }));
+    } else if (hit) {
+      svg.append(s("circle", { cx: x(i), cy: y(run.time_ms), r: 4.5, fill: "var(--surface-2)", stroke: "var(--series-1)", "stroke-width": 2.5 }));
+    } else {
+      svg.append(s("circle", { cx: x(i), cy: y(run.time_ms), r: 5.5, fill: "var(--series-1)", stroke: "var(--surface-2)", "stroke-width": 2 }));
+    }
+  });
+  svg.append(ring, s("text", { x: m.l, y: height - 8, text: fmtWhen(set[0].at) }));
+  if (set.length > 1) svg.append(s("text", { x: width - m.r, y: height - 8, "text-anchor": "end", text: fmtWhen(set[set.length - 1].at) }));
+  svg.addEventListener("mousemove", (event) => {
+    const at = event.clientX - svg.getBoundingClientRect().left;
+    let i = 0;
+    set.forEach((run, k) => { if (Math.abs(x(k) - at) < Math.abs(x(i) - at)) i = k; });
+    const run = set[i], hit = incidents(run);
+    ring.setAttribute("cx", x(i));
+    ring.setAttribute("cy", run.finished ? y(run.time_ms) : m.t + 8);
+    ring.setAttribute("visibility", "visible");
+    tip([
+      h("div", {}, h("b", { text: run.finished ? fmtMs(run.time_ms) : "Did not finish" }), "  run " + (i + 1) + " of " + set.length),
+      h("div", { text: fmtWhen(run.at) }),
+      run.finished && run.time_ms > best ? h("div", { text: "+" + ((run.time_ms - best) / 1000).toFixed(3) + " s to best" }) : null,
+      run.finished && run.ref_ms ? h("div", { text: gapText(run) + " to reference" }) : null,
+      h("div", { text: hit == null ? "Offs not counted" : (run.offs || 0) + " offs, " + (run.spins || 0) + " spins, " + (run.rolls || 0) + " rolls" }),
+      run.focus ? h("div", { text: "Focus: " + run.focus }) : null,
+    ], event.clientX, event.clientY);
+  });
+  svg.addEventListener("mouseleave", () => { ring.setAttribute("visibility", "hidden"); tip(null); });
+  put(box, head, svg, h("div", { class: "heat-legend" },
+    h("span", {}, dot(true), "no offs, or not counted"), h("span", {}, dot(false), "with offs, spins or rolls"),
+    set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null));
+}
+function dot(solid) {
+  const svg = s("svg", { width: 14, height: 14 });
+  svg.append(s("circle", { cx: 7, cy: 7, r: solid ? 5.5 : 4.5, fill: solid ? "var(--series-1)" : "var(--surface-2)",
+    stroke: "var(--series-1)", "stroke-width": solid ? 0 : 2.5 }));
+  return svg;
+}
+function gapText(run) {
+  const gap = (run.time_ms - run.ref_ms) / run.ref_ms * 100;
+  return (gap >= 0 ? "+" : "\u2212") + Math.abs(gap).toFixed(1) + " %";
+}
+function renderRuns() {
+  const all = ui.doc.runs.filter(inGame), cars = byId("cars"), stages = byId("stages"), table = $("#runs");
+  if (!all.length) { put(table); return; }
+  const rows = ui.allRuns ? all : all.slice(0, 20);
+  const cell = (cls, text) => h("td", { class: cls, text: text == null ? "" : text });
+  put(table, 
+    h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })), h("th", { class: "n", text: "Time" }),
+      h("th", { class: "n", text: "To reference" }), h("th", { class: "n", text: "Place" }),
+      h("th", { class: "n", title: "Offs, spins, rolls", text: "Off / spin / roll" }),
+      ["Assists and gears", "Focus and note"].map((t) => h("th", { text: t })), h("th", {})),
+    rows.map((run) => h("tr", {},
+      cell("t", fmtWhen(run.at)), cell("", cars.get(run.car).name),
+      cell("", (ui.game === "all" ? run.game + ": " : "") + stages.get(run.stage).name),
+      cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"),
+      cell("n", run.finished && run.ref_ms ? gapText(run) : ""),
+      cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
+      cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
+      cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
+      cell("long", [run.focus, run.note].filter(Boolean).join(". ")),
+      h("td", { class: "act" }, delButton("runs", run.id)))),
+    all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
+      text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
+}
+
+function renderPlan() {
+  const items = ui.doc.plan.filter(inGame), cars = byId("cars"), list = $("#plan");
+  if (!items.length) {
+    put(list, h("li", { style: "display:block" }, empty("No steps yet. A step is one car or drill to work on, in order.")));
+    return;
+  }
+  const order = ui.doc.plan.map((item) => item.id);
+  put(list, ...items.map((item) => {
+    const runs = item.car ? ui.doc.runs.filter((run) => run.car === item.car) : [];
+    const counted = runs.filter((run) => run.finished && incidents(run) != null);
+    const switches = h("span", { class: "seg small", role: "group", "aria-label": "Status" });
+    seg(switches, [["todo", "To do"], ["active", "Active"], ["done", "Done"]], item.status, async (status) => {
+      try { await call("/api/plan/" + item.id, { status }); await load(true); } catch (error) { fault(error.message); }
+    }, true);
+    const move = (by) => async () => {
+      try { await call("/api/plan/" + item.id, { pos: order.indexOf(item.id) + 1 + by }); await load(true); } catch (error) { fault(error.message); }
+    };
+    const at = order.indexOf(item.id);
+    return h("li", { class: item.status }, switches,
+      h("div", { class: "what" },
+        h("h3", {}, item.title, item.car ? h("span", { class: "car", text: "  " + cars.get(item.car).name }) : null),
+        item.drill ? h("p", { text: item.drill }) : null,
+        item.criterion ? h("p", { text: "Move on when: " + item.criterion }) : null,
+        runs.length ? h("p", { text: runs.length + (runs.length === 1 ? " run" : " runs") + (counted.length
+          ? ", " + counted.filter((run) => incidents(run) === 0).length + " of " + counted.length + " counted runs clean" : "") }) : null),
+      h("div", { class: "tools" },
+        at > 0 ? h("button", { type: "button", title: "Move up", text: "\u2191", onclick: move(-1) }) : null,
+        at < order.length - 1 ? h("button", { type: "button", title: "Move down", text: "\u2193", onclick: move(1) }) : null,
+        delButton("plan", item.id)));
+  }));
+}
+function renderChanges() {
+  const rows = ui.doc.changes.filter(inGame), cars = byId("cars"), table = $("#changes");
+  if (!rows.length) {
+    put(table, h("tr", {}, h("td", {}, empty("No changes yet. Record one change at a time, then give it a verdict after a few runs."))));
+    return;
+  }
+  const marks = { better: ["\u25b2", "up"], worse: ["\u25bc", "down"], same: ["=", ""] };
+  put(table, 
+    h("tr", {}, ["When", "Kind", "Car or game", "Area", "Was", "Now", "Why", "Verdict"].map((t) => h("th", { text: t })), h("th", {})),
+    rows.map((row) => {
+      const switches = h("span", { class: "seg small", role: "group", "aria-label": "Verdict" });
+      seg(switches, ui.doc.words.verdicts.map((v) => [v, v[0].toUpperCase() + v.slice(1)]), row.verdict, async (verdict) => {
+        try {
+          await call("/api/changes/" + row.id + "/verdict", { verdict: verdict === row.verdict ? "none" : verdict });
+          await load(true);
+        } catch (error) { fault(error.message); }
+      }, true);
+      const mark = marks[row.verdict] || ["", ""];
+      return h("tr", {}, h("td", { class: "t", text: fmtWhen(row.at) }), h("td", { text: row.kind }),
+        h("td", { text: row.car ? cars.get(row.car).name : gameName(row.game) }), h("td", { text: row.area }),
+        h("td", { text: row.was || "" }), h("td", { text: row.now }), h("td", { class: "long", text: row.why || "" }),
+        h("td", { class: "t" }, h("span", { class: "mark " + mark[1], text: mark[0] }), switches),
+        h("td", { class: "act" }, delButton("changes", row.id)));
+    }));
+}
+function renderRallies() {
+  const rallies = ui.doc.rallies.filter(inGame), cars = byId("cars"), stages = byId("stages"), box = $("#rallies");
+  if (!rallies.length) {
+    put(box, empty("No rallies yet. A rally groups stage runs in leg order and adds up their times."));
+    return;
+  }
+  put(box, ...rallies.map((rally) => {
+    const legs = ui.doc.runs.filter((run) => run.rally === rally.id)
+      .sort((a, b) => (a.leg == null) - (b.leg == null) || a.leg - b.leg || a.at - b.at);
+    let sum = 0;
+    const done = legs.filter((run) => run.finished);
+    const total = done.reduce((t, run) => t + run.time_ms + (run.penalty_ms || 0), 0);
+    return h("div", { class: "rally" },
+      h("header", {}, h("h3", { text: rally.name }),
+        h("span", { text: [gameName(rally.game), rally.car && cars.get(rally.car).name, fmtWhen(rally.at)].filter(Boolean).join(", ") }),
+        h("span", { class: "total", text: done.length ? "Total " + fmtMs(total) : "" }),
+        h("button", { type: "button", text: "Add a stage run", onclick: () => formRun(rally) }), delButton("rallies", rally.id)),
+      rally.note ? h("p", { class: "empty", text: rally.note }) : null,
+      legs.length ? h("div", { class: "wrap" }, h("table", {},
+        h("tr", {}, h("th", { class: "n", text: "Leg" }), h("th", { text: "Stage" }), h("th", { class: "n", text: "Time" }),
+          h("th", { class: "n", text: "Penalty" }), h("th", { class: "n", text: "Running total" }), h("th", { text: "Note" })),
+        legs.map((run) => {
+          if (run.finished) sum += run.time_ms + (run.penalty_ms || 0);
+          return h("tr", {}, h("td", { class: "n", text: run.leg || "" }), h("td", { text: stages.get(run.stage).name }),
+            h("td", { class: "n", text: run.finished ? fmtMs(run.time_ms) : "did not finish" }),
+            h("td", { class: "n", text: fmtMs(run.penalty_ms) }), h("td", { class: "n", text: run.finished ? fmtMs(sum) : "" }),
+            h("td", { class: "long", text: run.note || "" }));
+        }))) : empty("No stage runs in this rally yet."));
+  }));
+}
+function renderNotes() {
+  const rows = ui.doc.notes.filter(inGame), list = $("#notes");
+  if (!rows.length) {
+    put(list, h("li", { style: "display:block" }, empty("No notes yet. Keep lessons and goals here in your own words.")));
+    return;
+  }
+  put(list, ...rows.map((row) => h("li", {},
+    h("span", { class: "kind", text: row.kind[0].toUpperCase() + row.kind.slice(1) }),
+    h("time", { text: fmtWhen(row.at).replace(/ \d\d:\d\d$/, "") }), h("span", { text: row.text }), delButton("notes", row.id))));
+}
+
+function openForm(title, fields, submit, action) {
+  const dialog = $("#form"), err = h("span", { class: "err" }), inputs = {}, wraps = {};
+  const values = () => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value.trim()]));
+  const filled = new Set();
+  const fill = (field) => {
+    const input = inputs[field.key], keep = filled.has(field.key) ? input.value : null, options = typeof field.options === "function" ? field.options(values()) : field.options;
+    put(input, ...options.map(([key, label]) => h("option", { value: key, text: label })));
+    filled.add(field.key);
+    input.value = options.some(([key]) => String(key) === keep) ? keep : String(field.value != null && options.some(([key]) => String(key) === String(field.value)) ? field.value : options[0][0]);
+  };
+  const refresh = () => {
+    fields.forEach((field) => { if (field.type === "select" && typeof field.options === "function") fill(field); });
+    fields.forEach((field) => { if (field.show) wraps[field.key].hidden = !field.show(values()); });
+  };
+  const make = (field) => {
+    const id = "f-" + field.key;
+    let input;
+    if (field.type === "select") input = h("select", { id });
+    else if (field.type === "area") input = h("textarea", { id });
+    else input = h("input", { id, type: field.type === "when" ? "datetime-local" : field.type === "number" ? "number" : "text",
+      min: field.type === "number" ? 0 : null, step: field.step, list: field.list ? id + "-list" : null,
+      inputmode: field.type === "number" ? "numeric" : null, autocomplete: "off" });
+    inputs[field.key] = input;
+    if (field.type === "select") fill(field);
+    else if (field.value != null) input.value = field.value;
+    input.addEventListener("change", refresh);
+    wraps[field.key] = h("div", { class: "field" }, h("label", { for: id, text: field.label }), input,
+      field.list ? h("datalist", { id: id + "-list" }) : null, field.help ? h("small", { text: field.help }) : null);
+    return wraps[field.key];
+  };
+  const main = fields.filter((field) => !field.more).map(make), more = fields.filter((field) => field.more).map(make);
+  const form = h("form", { method: "dialog" }, h("h3", { text: title }), main,
+    more.length ? h("details", {}, h("summary", { text: "More detail" }), h("div", { class: "inner" }, more)) : null,
+    h("div", { class: "buttons" }, err,
+      h("button", { type: "button", text: "Cancel", onclick: () => dialog.close() }),
+      h("button", { class: "primary", type: "submit", text: action })));
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    err.textContent = "";
+    try {
+      await submit(values());
+      dialog.close();
+      await load(true);
+    } catch (error) { err.textContent = error.message; }
+  });
+  put(dialog, form);
+  refresh();
+  fields.forEach((field) => { if (field.list) setList(field, inputs, values()); });
+  fields.forEach((field) => { if (field.list) inputs.kind && inputs.kind.addEventListener("change", () => setList(field, inputs, values())); });
+  dialog.showModal();
+}
+function setList(field, inputs, values) {
+  put($("#f-" + field.key + "-list"), ...field.list(values).map((text) => h("option", { value: text })));
+}
+const trimmed = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== "" && value != null));
+const gameOptions = (none) => (none ? [["", "No game"]] : []).concat(ui.doc.games.map((g) => [g.id, g.name]));
+const startGame = () => ui.game !== "all" ? ui.game : (ui.doc.runs[0] ? ui.doc.runs[0].game : ui.doc.games[0].id);
+const carOptions = (extra) => (v) => extra.concat(ui.doc.cars.filter((car) => car.game === v.game).map((car) => [car.id, car.name]));
+const stageOptions = (v) => ui.doc.stages.filter((stage) => stage.game === v.game).map((stage) => [stage.id, stage.name]).concat([["+", "New stage"]]);
+
+function formRun(rally) {
+  const game = rally ? rally.game : startGame();
+  const last = ui.doc.runs.find((run) => run.game === game) || {};
+  const made = {};
+  const nextLeg = rally ? ui.doc.runs.filter((run) => run.rally === rally.id).length + 1 : "";
+  openForm(rally ? "Add a stage run to " + rally.name : "Log a run", [
+    { key: "game", label: "Game", type: "select", options: rally ? [[rally.game, gameName(rally.game)]] : gameOptions(), value: game },
+    { key: "car", label: "Car", type: "select", options: (v) => carOptions([])(v).concat([["+", "New car"]]), value: rally && rally.car ? rally.car : last.car },
+    { key: "car_name", label: "New car's name", show: (v) => v.car === "+" },
+    { key: "car_drive", label: "New car's driven wheels", type: "select", show: (v) => v.car === "+",
+      options: [["", "Not recorded"], ["fwd", "Front"], ["rwd", "Rear"], ["awd", "All four"]] },
+    { key: "stage", label: "Stage", type: "select", options: stageOptions, value: last.stage },
+    { key: "stage_name", label: "New stage's name", show: (v) => v.stage === "+" },
+    { key: "stage_location", label: "New stage's rally or country", show: (v) => v.stage === "+", help: "Empty means not recorded." },
+    { key: "time", label: "Stage time", help: "Such as 8:32.088. Write dnf for a run you did not finish." },
+    { key: "at", label: "When", type: "when", help: "Empty means now." },
+    { key: "offs", label: "Offs", type: "number", help: "Times you left the road. Empty means not counted." },
+    { key: "spins", label: "Spins", type: "number", help: "Empty means not counted." },
+    { key: "rolls", label: "Rolls", type: "number", help: "Empty means not counted." },
+    { key: "focus", label: "Focus", help: "What you worked on in this run. Empty means none." },
+    { key: "note", label: "Note", type: "area" },
+    { key: "position", label: "Place", type: "number", more: true, help: "Your place on the stage. Empty means not recorded." },
+    { key: "field", label: "Out of", type: "number", more: true, help: "How many drivers ran. Empty means not recorded." },
+    { key: "ref", label: "Reference time", more: true, value: last.stage ? fmtMs(last.ref_ms) : "",
+      help: "A time to compare with, such as the leader's. Starts as your last run's. Empty means none." },
+    { key: "abs", label: "ABS", more: true, value: last.abs || "", help: "Such as on or off. Starts as your last run's." },
+    { key: "tcs", label: "Traction control", more: true, value: last.tcs || "", help: "Such as on, off or a level. Starts as your last run's." },
+    { key: "gears", label: "Gears", type: "select", more: true, value: last.gears || "",
+      options: [["", "Not recorded"], ["auto", "Automatic"], ["sequential", "Sequential"], ["h-pattern", "H pattern"], ["paddles", "Paddles"]] },
+    { key: "conditions", label: "Conditions", more: true, help: "Such as dry, wet or night. Empty means not recorded." },
+    { key: "difficulty", label: "Difficulty", more: true, value: last.difficulty || "", help: "Opponent and realism settings. Starts as your last run's." },
+    { key: "leg", label: "Leg", type: "number", more: !rally, value: nextLeg, show: () => !!rally, help: "This stage's place in the rally's order." },
+    { key: "penalty", label: "Penalty", more: !rally, show: () => !!rally, help: "Time added on this stage, such as 0:10. Empty means none." },
+  ], async (v) => {
+    let car = v.car, stage = v.stage;
+    if (car === "+") {
+      made["c" + v.car_name] = made["c" + v.car_name] || (await call("/api/cars", trimmed({ game: v.game, name: v.car_name, drive: v.car_drive }))).id;
+      car = made["c" + v.car_name];
+    }
+    if (stage === "+") {
+      made["s" + v.stage_name] = made["s" + v.stage_name] || (await call("/api/stages", trimmed({ game: v.game, name: v.stage_name, location: v.stage_location }))).id;
+      stage = made["s" + v.stage_name];
+    }
+    const run = await call("/api/runs", trimmed({ game: v.game, car, stage, time: v.time, at: v.at, offs: v.offs, spins: v.spins,
+      rolls: v.rolls, focus: v.focus, note: v.note, position: v.position, field: v.field, ref: v.ref, abs: v.abs, tcs: v.tcs,
+      gears: v.gears, conditions: v.conditions, difficulty: v.difficulty, rally: rally ? rally.id : "", leg: rally ? v.leg : "",
+      penalty: rally ? v.penalty : "" }));
+    ui.stage = run.stage;
+    ui.car = run.car;
+  }, "Save run");
+}
+const FORMS = {
+  run: () => formRun(null),
+  seat: () => openForm("Add seat time", [
+    { key: "game", label: "Game", type: "select", options: gameOptions(), value: startGame() },
+    { key: "minutes", label: "Minutes", type: "number", help: "The panel counts time by itself while a game runs. Add only time it did not see." },
+    { key: "dated", label: "Days", type: "select", options: [["yes", "One sitting with a start time"], ["no", "A total whose days are not known"]] },
+    { key: "at", label: "Started", type: "when", show: (v) => v.dated === "yes", help: "Empty means it ended just now." },
+    { key: "note", label: "Note" },
+  ], (v) => call("/api/seat", trimmed({ game: v.game, minutes: Number(v.minutes), at: v.dated === "yes" ? v.at : "", undated: v.dated === "no", note: v.note })), "Save seat time"),
+  change: () => openForm("Add a change", [
+    { key: "kind", label: "Kind", type: "select", options: [["setup", "Car setup"], ["rig", "Rig, wheel or game settings"]] },
+    { key: "area", label: "What changed", list: (v) => AREAS[v.kind] || [], help: "Pick a common one or write your own." },
+    { key: "was", label: "Was", help: "The old value. Empty means not recorded." },
+    { key: "now", label: "Now", help: "The new value." },
+    { key: "game", label: "Game", type: "select", options: gameOptions(true), value: ui.game === "all" ? "" : ui.game },
+    { key: "car", label: "Car", type: "select", options: carOptions([["", "No car"]]), show: (v) => v.game !== "" },
+    { key: "why", label: "Why", type: "area" },
+    { key: "at", label: "When", type: "when", help: "Empty means now." },
+  ], (v) => call("/api/changes", trimmed({ kind: v.kind, area: v.area, was: v.was, now: v.now, game: v.game, car: v.game ? v.car : "", why: v.why, at: v.at })), "Save change"),
+  plan: () => openForm("Add a step", [
+    { key: "title", label: "Step", help: "Such as a car to drive next, or one habit to build." },
+    { key: "game", label: "Game", type: "select", options: gameOptions(true), value: ui.game === "all" ? "" : ui.game },
+    { key: "car", label: "Car", type: "select", options: carOptions([["", "No car"]]), show: (v) => v.game !== "" },
+    { key: "drill", label: "Drill", type: "area" },
+    { key: "criterion", label: "Move on when", help: "Empty means no rule." },
+    { key: "status", label: "Status", type: "select", options: [["todo", "To do"], ["active", "Active"], ["done", "Done"]] },
+  ], (v) => call("/api/plan", trimmed({ title: v.title, game: v.game, car: v.game ? v.car : "", drill: v.drill, criterion: v.criterion, status: v.status })), "Save step"),
+  note: () => openForm("Add a note", [
+    { key: "kind", label: "Kind", type: "select", options: [["lesson", "Lesson"], ["goal", "Goal"], ["note", "Note"]] },
+    { key: "text", label: "Text", type: "area" },
+    { key: "at", label: "When", type: "when", help: "Empty means now." },
+  ], (v) => call("/api/notes", trimmed({ kind: v.kind, text: v.text, at: v.at, game: ui.game === "all" ? "" : ui.game })), "Save note"),
+  rally: () => openForm("Add a rally", [
+    { key: "game", label: "Game", type: "select", options: gameOptions(), value: startGame() },
+    { key: "name", label: "Name" },
+    { key: "car", label: "Car", type: "select", options: carOptions([["", "Not recorded"]]) },
+    { key: "at", label: "When", type: "when", help: "Empty means now." },
+    { key: "note", label: "Note", type: "area" },
+  ], (v) => call("/api/rallies", trimmed({ game: v.game, name: v.name, car: v.car, at: v.at, note: v.note })), "Save rally"),
+};
+
+async function openTiming() {
+  const dialog = $("#timing");
+  const draw = (rows) => {
+    let group = "";
+    put(dialog, h("form", { method: "dialog" }, h("h3", { text: "Timing" }), rows.map((row) => {
+      const input = h("input", { type: "number", min: row.min, max: row.max, value: row.value, "aria-label": row.label });
+      const send = async (value) => {
+        try { draw(await call("/timing", { [row.key]: value })); await load(true); } catch (error) { fault(error.message); }
+      };
+      input.addEventListener("change", () => send(Number(input.value)));
+      const head = row.group !== group ? h("div", { class: "tgroup", text: row.group }) : null;
+      group = row.group;
+      return [head, h("div", { class: "trow" }, h("span", { text: row.label }), input, h("span", { text: row.unit }),
+        h("button", { type: "button", text: "Reset", onclick: () => send(row.default) })), h("p", { class: "thelp", text: row.help })];
+    }), h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
+  };
+  try { draw(await call("/timing")); dialog.showModal(); } catch (error) { fault(error.message); }
+}
+
+function render() {
+  if (ui.game !== "all" && !ui.doc.games.some((g) => g.id === ui.game)) ui.game = "all";
+  seg($("#game-filter"), [["all", "All games"]].concat(ui.doc.games.map((g) => [g.id, g.name])), ui.game, (key) => {
+    ui.game = key;
+    ui.allRuns = false;
+    localStorage.setItem("pn-game", key);
+    render();
+  });
+  $("#game-filter").hidden = ui.doc.games.length < 2;
+  renderSeat();
+  renderLamps();
+  renderHeat();
+  renderProgress();
+  renderRuns();
+  renderPlan();
+  renderChanges();
+  renderRallies();
+  renderNotes();
+}
+
+buildBinnacle();
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-form]");
+  if (button && ui.doc) FORMS[button.dataset.form]();
+});
+$("#timing-open").addEventListener("click", openTiming);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+let resizeTimer = null;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (ui.doc) { renderHeat(); renderProgress(); } }, 150);
+});
+setInterval(() => { if (ui.doc && !document.hidden) renderSeat(); }, 1000);
+load().then(loop);
