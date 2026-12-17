@@ -1,0 +1,146 @@
+import os
+import struct
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import imports  # noqa: E402
+import pace_notes  # noqa: E402
+
+
+def fstring(text):
+    raw = text.encode() + b"\0"
+    return struct.pack("<i", len(raw)) + raw
+
+
+def record(stage, car, totals, when, event=None, bad_zero=False):
+    rows = [(0, 0.0, 0.0)] + [(k + 1, t, t - ([0.0] + totals)[k]) for k, t in enumerate(totals)]
+    body = fstring(stage) + struct.pack("<ii", 1, 0) + fstring(car) + struct.pack("<i", len(rows))
+    body += b"".join(struct.pack("<iff", *row) for row in rows)
+    ticks = int(when * 1e7) + imports.TICKS_1970
+    body += struct.pack("<fiiq", 48.0, 1 if bad_zero else 0, 0, ticks)
+    head = (fstring(event) + struct.pack("<i", 1)) if event else b""
+    return head + body
+
+
+class Names(unittest.TestCase):
+    def test_words(self):
+        for code, name in (("Fiat131Abarth", "Fiat 131 Abarth"), ("MiniCooperS1275", "Mini Cooper S1275"),
+                           ("SubaruImprezaS3", "Subaru Impreza S3"), ("LanciaRally037Evo2", "Lancia Rally 037 Evo 2")):
+            self.assertEqual(imports.words(code), name)
+
+    def test_stage_names(self):
+        self.assertEqual(imports.stage_name("WelesS3HafrenNorthFullForward"), ("Hafren North (full, forward)", "Wales"))
+        self.assertEqual(imports.stage_name("AlsaceS2MunsterShort1Forward"), ("Munster (short 1, forward)", "Alsace"))
+        self.assertEqual(imports.stage_name("MonteCarloS2SisteronCut2Reverse"), ("Sisteron (cut 2, reverse)", "Monte Carlo"))
+        self.assertIsNone(imports.stage_name("DefaultFreePractice"))
+
+
+class Saves(unittest.TestCase):
+    def test_records(self):
+        when = 1797400000.0
+        blob = (b"\x07junk" + fstring("DefaultFreePractice") + struct.pack("<i", 2)
+                + record("WelesS3HafrenNorthFullForward", "Fiat131Abarth", [176.333, 448.994, 786.646], when)
+                + record("GreeceS4LoutrakiFullForward", "MiniCooperS1275", [142.164, 542.948], when + 60)
+                + record("AlsaceS2MunsterShort1Forward", "MiniCooperS1275", [113.065, 305.0], when + 120, "FWD_Event_0")
+                + record("AlsaceS2MunsterFullReverse", "Fiat131Abarth", [76.0, 70.0], when)
+                + record("AlsaceS2MunsterFullReverse", "Fiat131Abarth", [76.0, 90.0], when, bad_zero=True) + b"tail")
+        found = imports.acr_records(blob)
+        self.assertEqual([(r["stage"], r["time_ms"]) for r in found],
+                         [("WelesS3HafrenNorthFullForward", 786646), ("GreeceS4LoutrakiFullForward", 542948),
+                          ("AlsaceS2MunsterShort1Forward", 305000)], "falling times and a non-zero field are refused")
+        self.assertEqual(found[0]["splits_ms"], [176333, 448994])
+        self.assertAlmostEqual(found[0]["at"], when, places=3)
+        self.assertEqual([r["event"] for r in found], [None, None, "FWD_Event_0"])
+
+
+class SteamLog(unittest.TestCase):
+    def test_sessions(self):
+        lines = ["[2026-01-01 10:00:00] AppID 3917090 adding PID 1 as a tracked process \"x\"",
+                 "[2026-01-01 10:00:00] AppID 3917090 adding PID 2 as a tracked process",
+                 "[2026-01-01 10:20:00] AppID 3917090 no longer tracking PID 1",
+                 "[2026-01-01 10:30:00] AppID 3917090 no longer tracking PID 2",
+                 "[2026-01-01 11:00:00] AppID 690790 adding PID 9 as a tracked process",
+                 "[2026-01-01 11:05:00] AppID 555 adding PID 7 as a tracked process",
+                 "[2026-01-01 12:00:00] AppID 690790 adding PID 3 as a tracked process"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "gameprocess_log.txt")
+            with open(path, "w") as fh:
+                fh.write("\n".join(lines) + "\n")
+            found = imports.steam_sessions([path, path], {"3917090", "690790"})
+        start = time.mktime(time.strptime("2026-01-01 10:00:00", "%Y-%m-%d %H:%M:%S"))
+        self.assertEqual(found, [("3917090", start, start + 1800)], "a session still open is left out")
+
+
+class Importer(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        f = self.folder.name
+        self.log = os.path.join(f, "gameprocess_log.txt")
+        self.save = os.path.join(f, "save.sav")
+        self.config = pace_notes.load_config(os.devnull + ".none")
+        self.config["steam_logs"] = os.path.join(f, "gameprocess_log*.txt")
+        self.config["games"][0]["save"] = {"kind": "acr-gvas", "path": self.save}
+        self.panel = pace_notes.Panel(self.config, pace_notes.Store(":memory:"))
+        self.addCleanup(self.panel.store.db.close)
+        self.panel.steam_cache = (time.time() + 1e9, {"acr": {"minutes": 100, "last_played": None}})
+        self.importer = imports.Importer(self.panel, self.config)
+        with open(self.log, "w") as fh:
+            fh.write("[2026-01-01 10:00:00] AppID 3917090 adding PID 1 as a tracked process\n"
+                     "[2026-01-01 10:30:00] AppID 3917090 no longer tracking PID 1\n"
+                     "[2026-01-02 10:00:00] AppID 3917090 adding PID 1 as a tracked process\n"
+                     "[2026-01-02 10:20:00] AppID 3917090 no longer tracking PID 1\n")
+        with open(self.save, "wb") as fh:
+            fh.write(record("WelesS3HafrenNorthFullForward", "Fiat131Abarth", [176.333, 786.646], 1797400000.0))
+        self.panel.add_car({"game": "acr", "name": "Fiat 131 Abarth"}, "test")
+
+    def test_imports_once_and_keeps_deletes(self):
+        day2 = time.mktime(time.strptime("2026-01-02 10:00:00", "%Y-%m-%d %H:%M:%S"))
+        self.panel.add_seat({"game": "acr", "minutes": 5, "at": day2 + 300}, "test")
+        now = time.time()
+        self.importer.tick(now)
+        seat = self.panel.listing("seat", {})
+        logged = [row for row in seat if row["source"] == "steam-log"]
+        self.assertEqual(len(logged), 1, "a session that a row already covers is not imported")
+        rest = [row for row in seat if row["source"] == "steam-rest"]
+        self.assertEqual(round(rest[0]["seconds"]), 100 * 60 - 30 * 60 - 5 * 60)
+        runs = self.panel.listing("runs", {})
+        self.assertEqual((len(runs), runs[0]["time_ms"], runs[0]["source"]), (1, 786646, "save"))
+        cars = self.panel.listing("cars", {})
+        self.assertEqual([(c["name"], c["code"]) for c in cars], [("Fiat 131 Abarth", "Fiat131Abarth")])
+        stage = self.panel.listing("stages", {})[0]
+        self.assertEqual((stage["name"], stage["location"], stage["who"]), ("Hafren North (full, forward)", "Wales", "import"))
+        self.importer.save_stamp.clear()
+        self.importer.tick(now + 1)
+        self.assertEqual(len(self.panel.listing("runs", {})), 1)
+        self.assertEqual(len([r for r in self.panel.listing("seat", {}) if r["source"] == "steam-log"]), 1)
+        self.panel.delete({"table": "runs", "id": runs[0]["id"]})
+        self.panel.delete({"table": "seat", "id": logged[0]["id"]})
+        self.importer.save_stamp.clear()
+        self.importer.tick(now + 2)
+        self.assertEqual(self.panel.listing("runs", {}), [], "a deleted import stays deleted")
+        self.assertEqual([r for r in self.panel.listing("seat", {}) if r["source"] == "steam-log"], [])
+
+    def test_stage_named_by_hand_stays_separate(self):
+        self.panel.add_stage({"game": "acr", "name": "Hafren North"}, "test")
+        self.panel.add_run({"game": "acr", "car": "fiat", "stage": "hafren", "time": "13:06.646",
+                            "at": 1797400100}, "test")
+        self.importer.tick(time.time())
+        runs = self.panel.listing("runs", {})
+        self.assertEqual(len(runs), 2, "an imported stage code is its own stage, so no twin is found")
+        self.assertEqual(sorted(r["source"] or "" for r in runs), ["", "save"])
+
+    def test_config_refuses_bad_save(self):
+        import json
+        path = os.path.join(self.folder.name, "config.json")
+        with open(path, "w") as fh:
+            json.dump({"games": [{"id": "a", "name": "A", "save": {"kind": "other", "path": "x"}}]}, fh)
+        with self.assertRaises(ValueError):
+            pace_notes.load_config(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

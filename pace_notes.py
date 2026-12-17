@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+import imports  # noqa: E402
 import telemetry  # noqa: E402
 
 DEFAULT_PORT = 8772
@@ -26,11 +27,14 @@ DEFAULT_CONFIG = {
     "port": DEFAULT_PORT,
     "games": [
         {"id": "acr", "name": "Assetto Corsa Rally", "processes": ["acr.exe"], "steam_app": "3917090",
-         "telemetry": {"kind": "ac-shm", "port": 20778}},
+         "telemetry": {"kind": "ac-shm", "port": 20778},
+         "save": {"kind": "acr-gvas", "path": "~/.local/share/Steam/steamapps/compatdata/3917090/pfx/drive_c/users/"
+                                              "steamuser/AppData/Local/acr/Saved/SaveGames/PlayerDataSaveSlot.sav"}},
         {"id": "dr2", "name": "DiRT Rally 2.0", "processes": ["dirtrally2.exe"], "steam_app": "690790",
          "telemetry": {"kind": "udp", "port": 20777}},
     ],
     "steam_localconfig": "~/.local/share/Steam/userdata/*/config/localconfig.vdf",
+    "steam_logs": "~/.local/share/Steam/logs/gameprocess_log*.txt",
     "telemetry": {"capture": True, "keep_mb": 2000, "bridge": ""},
 }
 TIMING = [
@@ -39,6 +43,8 @@ TIMING = [
      "How often the panel checks whether a game runs. Default 15 s."),
     ("gap_s", "Seat time", "Join sittings closer than", "s", 120, 0, 3600,
      "A game that starts again within this time continues its sitting. Default 120 s."),
+    ("import_s", "Imports", "Look for past sittings and saved times", "s", 60, 10, 3600,
+     "How often the panel reads Steam's process log and each game's save. Default 60 s."),
 ]
 DRIVES = ("fwd", "rwd", "awd")
 GEARS = ("auto", "sequential", "h-pattern", "paddles")
@@ -68,6 +74,7 @@ CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kin
   verdict_at REAL, who TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, game TEXT, car INTEGER,
   title TEXT NOT NULL, drill TEXT, criterion TEXT, status TEXT NOT NULL, who TEXT, created REAL, changed REAL);
+CREATE TABLE IF NOT EXISTS dropped(ext TEXT PRIMARY KEY, at REAL);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
   game TEXT, car INTEGER, stage INTEGER, who TEXT, created REAL);
 """
@@ -124,6 +131,10 @@ def load_config(path=None):
                 raise ValueError("game %s: telemetry kind is not one of %s" % (game["id"], ", ".join(telemetry.KINDS)))
             if not isinstance(want.get("port"), int) or not 1024 <= want["port"] <= 65535 or want["port"] == port:
                 raise ValueError("game %s: telemetry port is not a free number from 1024 to 65535" % game["id"])
+        save = game.get("save")
+        if save is not None and (not isinstance(save, dict) or save.get("kind") != "acr-gvas"
+                                 or not isinstance(save.get("path"), str)):
+            raise ValueError("game %s: save needs kind acr-gvas and a path" % game["id"])
     options = config.get("telemetry")
     if not isinstance(options, dict) or not isinstance(options.get("keep_mb", 0), (int, float)):
         raise ValueError("telemetry is not an object with capture, keep_mb and bridge")
@@ -246,6 +257,10 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        for table, column in (("cars", "code"), ("stages", "code"), ("runs", "splits"), ("runs", "source"),
+                              ("runs", "ext"), ("seat", "ext")):
+            if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
+                self.db.execute("ALTER TABLE %s ADD COLUMN %s TEXT" % (table, column))
         self.db.commit()
         if path != ":memory:":
             os.chmod(path, 0o600)
@@ -339,6 +354,7 @@ class Panel:
                 pass
         self.steam_cache = (0.0, {})
         self.telemetry = None
+        self.importer = None
 
     def game(self, body, required=True):
         value = clean(body, "game", 20, required)
@@ -560,6 +576,8 @@ class Panel:
                 raise Problem("%d rows of %s name this row" % (used, other), "delete those rows first", 409)
         if table == "seat" and row["is_open"]:
             raise Problem("this sitting is still open", "close the game first")
+        if row.get("ext"):
+            self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (row["ext"], time.time()))
         self.store.write("DELETE FROM %s WHERE id = ?" % table, (row["id"],))
         return row
 
@@ -638,6 +656,7 @@ class Panel:
                "games": [{"id": game["id"], "name": game["name"]} for game in self.config["games"]],
                "steam": self.steam(), "timing": self.timing,
                "telemetry": self.telemetry.stats() if self.telemetry else {},
+               "imports": dict(self.importer.status) if self.importer else {},
                "words": {"drives": DRIVES, "gears": GEARS, "verdicts": VERDICTS, "statuses": STATUSES,
                          "change_kinds": CHANGE_KINDS, "note_kinds": NOTE_KINDS}}
         for table in TABLES:
@@ -819,6 +838,8 @@ def serve(config, db_path, timing_path, watch=True):
         threading.Thread(target=watcher.run, daemon=True).start()
         panel.telemetry = telemetry.Telemetry(config, os.path.dirname(db_path), HERE)
         panel.telemetry.start()
+        panel.importer = imports.Importer(panel, config)
+        threading.Thread(target=panel.importer.run, args=(lambda: panel.timing["import_s"],), daemon=True).start()
     return server
 
 

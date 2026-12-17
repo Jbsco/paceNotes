@@ -10,6 +10,7 @@ It works with any game that gives a stage or lap time. Games are named in its co
 - [Use](#use)
 - [Seat time](#seat-time)
 - [Telemetry](#telemetry)
+- [Imports](#imports)
 - [Config and data](#config-and-data)
 - [Gates](#gates)
 - [Repository layout](#repository-layout)
@@ -45,7 +46,7 @@ From a terminal:
 
 While the service runs, it looks for each game's program by name every 15 s. A sitting opens when a program appears and grows while it runs. It measures time with a game open, menus and loading included. A game that starts again within 120 s continues its sitting.
 
-Earlier time is added by hand, as a dated sitting or an undated total. Steam's play time count for each game is shown beside the panel's.
+Earlier sittings come from Steam's process log, as Imports describes. Other time is added by hand, as a dated sitting or an undated total. Steam's play time count for each game is shown beside the panel's.
 
 ## Telemetry
 
@@ -57,6 +58,13 @@ Each game with a `telemetry` entry in config gets a listener on a loopback UDP p
 On Linux, the service starts the bridge when such a game runs under Wine or Proton, with the game's own Wine program and environment. It stops the bridge when the game ends. `bridge.log` in the state folder records each start. On Windows, run the bridge beside the game.
 
 `GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
+
+## Imports
+
+Every 60 s by default, the service reads two kinds of file and adds new rows. Each imported row names its source. A deleted import stays deleted.
+
+- Steam's process log (`steam_logs` in config) records a start and an end for each game session. Each session that no seat row of its game overlaps becomes a dated sitting. One undated row per game keeps play time that Steam counts and no dated row covers, so totals match Steam's.
+- Assetto Corsa Rally's save (`save` of game `acr`) keeps stage records with split times and a date. Each new record becomes a run, and its car and stage are added when new. Records from a challenge event name that event in their note.
 
 ## Config and data
 
@@ -78,6 +86,7 @@ Both gates run as workflows `Style` and `Tests` on each pull request and on `mai
 |---|---|
 | `pace_notes.py` | service: store, seat time watch, HTTP API |
 | `telemetry.py` | UDP listeners, capture files, bridge starter |
+| `imports.py` | past sittings from Steam's log, stage records from saves |
 | `bridge/` | shared memory bridge for Assetto Corsa titles, in C |
 | `pace-notes` | command, a client of the API |
 | `index.html`, `app.js`, `app.css` | page |
