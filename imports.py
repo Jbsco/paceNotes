@@ -122,6 +122,31 @@ def acr_records(data):
     return found
 
 
+def acr_selection(data):
+    """Stage and car codes of the event last chosen in an Assetto Corsa Rally save, or None."""
+    found, size, at = None, len(data), 0
+
+    def fstring(off):
+        if off + 4 > size:
+            return None, off
+        n = struct.unpack_from("<i", data, off)[0]
+        if not 2 <= n <= 128 or off + 4 + n > size or data[off + 4 + n - 1] != 0:
+            return None, off
+        raw = data[off + 4:off + 4 + n - 1]
+        return (raw.decode("ascii"), off + 4 + n) if re.fullmatch(rb"[A-Za-z0-9_]+", raw) else (None, off)
+
+    while at < size - 8:
+        stage, off = fstring(at)
+        if stage is None or not STAGE_ID.fullmatch(stage):
+            at += 1
+            continue
+        car, _ = fstring(off)
+        if car is not None and not STAGE_ID.fullmatch(car):
+            found = (stage, car)
+        at = off
+    return found
+
+
 class Importer:
     """Imports past sittings and saved stage records for each game whose config names a source."""
 
@@ -218,8 +243,13 @@ class Importer:
                 stage = self.named("stages", game["id"], record["stage"], named[0],
                                    {"location": named[1]} if named else {})
                 car = self.named("cars", game["id"], record["car"], words(record["car"]), {})
-                if store.one("SELECT id FROM runs WHERE game = ? AND car = ? AND stage = ? AND time_ms = ? AND "
-                             "abs(at - ?) < 43200", (game["id"], car, stage, record["time_ms"], record["at"])):
+                twin = store.one("SELECT id, source FROM runs WHERE game = ? AND car = ? AND stage = ? AND "
+                                 "abs(time_ms - ?) <= 2 AND abs(at - ?) < 43200",
+                                 (game["id"], car, stage, record["time_ms"], record["at"]))
+                if twin:
+                    if twin["source"] == "telemetry":
+                        store.write("UPDATE runs SET splits = ?, ext = ? WHERE id = ?",
+                                    (json.dumps(record["splits_ms"]), ext, twin["id"]))
                     continue
                 store.insert("runs", {"at": record["at"], "game": game["id"], "car": car, "stage": stage,
                                       "time_ms": record["time_ms"], "finished": 1,
@@ -228,6 +258,23 @@ class Importer:
                                       "who": "import", "created": now})
                 added += 1
         return added
+
+    def selection(self, game_id):
+        """Car and stage rows of the event last chosen in a game's save, added when new, or None."""
+        game = next((g for g in self.config["games"] if g["id"] == game_id), None)
+        save = (game or {}).get("save")
+        if not save or save.get("kind") != "acr-gvas":
+            return None
+        try:
+            with open(os.path.expanduser(save.get("path", "")), "rb") as fh:
+                chosen = acr_selection(fh.read())
+        except OSError:
+            return None
+        if not chosen:
+            return None
+        named = stage_name(chosen[0])
+        stage = self.named("stages", game_id, chosen[0], named[0], {"location": named[1]})
+        return self.named("cars", game_id, chosen[1], words(chosen[1]), {}), stage
 
     def tick(self, now):
         self.sittings(now)

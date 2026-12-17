@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import imports  # noqa: E402
+import recorder  # noqa: E402
 import telemetry  # noqa: E402
 
 DEFAULT_PORT = 8772
@@ -77,6 +78,8 @@ CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kin
 CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, game TEXT, car INTEGER,
   title TEXT NOT NULL, drill TEXT, criterion TEXT, status TEXT NOT NULL, who TEXT, created REAL, changed REAL);
 CREATE TABLE IF NOT EXISTS dropped(ext TEXT PRIMARY KEY, at REAL);
+CREATE TABLE IF NOT EXISTS traces(run INTEGER PRIMARY KEY, data BLOB NOT NULL, metres REAL, pauses INTEGER,
+  stops INTEGER, top_kmh REAL);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
   game TEXT, car INTEGER, stage INTEGER, who TEXT, created REAL);
 """
@@ -580,8 +583,58 @@ class Panel:
             raise Problem("this sitting is still open", "close the game first")
         if row.get("ext"):
             self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (row["ext"], time.time()))
+        if table == "runs":
+            self.store.write("DELETE FROM traces WHERE run = ?", (row["id"],))
         self.store.write("DELETE FROM %s WHERE id = ?" % table, (row["id"],))
         return row
+
+    def record(self, game, ended):
+        """Stores a run that telemetry saw end: its trace on a matching run, or a new run."""
+        store, now = self.store, time.time()
+        if not ended["finished"] and ended["time_ms"] < 30000:
+            return None
+        twin = None
+        if ended["finished"]:
+            twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 AND "
+                             "abs(at - ?) < 1800 ORDER BY abs(at - ?)",
+                             (game, ended["time_ms"], ended["start"], ended["start"]))
+        if twin:
+            run = twin["id"]
+        else:
+            chosen = self.importer.selection(game) if self.importer else None
+            if chosen:
+                car, stage = chosen
+            else:
+                car = self.importer.named("cars", game, "UnknownCar", "Unknown car", {})
+                stage = self.importer.named("stages", game, "UnknownStage", "Unknown stage", {})
+            left = "" if ended["finished"] else "Left the stage at %s after %.1f km." % (
+                format_ms(ended["time_ms"]), ended["metres"] / 1000)
+            run = store.insert("runs", {
+                "at": ended["start"], "game": game, "car": car, "stage": stage,
+                "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
+                "source": "telemetry", "note": left or None, "who": "telemetry", "created": now})
+        if ended["trace"] and not store.one("SELECT run FROM traces WHERE run = ?", (run,)):
+            store.insert("traces", {"run": run, "data": recorder.pack(ended["trace"]), "metres": ended["metres"],
+                                    "pauses": ended["pauses"], "stops": ended["stops"], "top_kmh": ended["top_kmh"]})
+        return run
+
+    def trace(self, ident):
+        run = self.row("runs", ident)
+        found = self.store.one("SELECT * FROM traces WHERE run = ?", (run["id"],))
+        if not found:
+            raise Problem("run %d has no trace" % run["id"], "traces come from telemetry of runs driven with it on", 404)
+        return {"run": run["id"], "metres": found["metres"], "pauses": found["pauses"], "stops": found["stops"],
+                "top_kmh": found["top_kmh"],
+                "columns": ["metres", "clock", "speed_kmh", "throttle", "brake", "steer", "gear", "rpm", "x", "z"],
+                "rows": recorder.unpack(found["data"])}
+
+    def replay(self, body):
+        game, name = self.game(body), clean(body, "capture", 120, True)
+        count = self.telemetry.replay(game, name) if self.telemetry else None
+        if count is None:
+            raise Problem("capture %r of game %s cannot be replayed" % (name, game),
+                          "name a file of the captures folder, for a game with shared memory telemetry", 404)
+        return {"game": game, "capture": os.path.basename(name), "runs": count}
 
     def timing_rows(self):
         return [{"key": key, "group": group, "label": label, "unit": unit, "default": default, "min": low,
@@ -663,6 +716,9 @@ class Panel:
                          "change_kinds": CHANGE_KINDS, "note_kinds": NOTE_KINDS}}
         for table in TABLES:
             doc[table] = self.listing(table, {})
+        doc["traced"] = {row["run"]: {"metres": row["metres"], "pauses": row["pauses"], "stops": row["stops"],
+                                      "top_kmh": row["top_kmh"]}
+                         for row in self.store.rows("SELECT run, metres, pauses, stops, top_kmh FROM traces")}
         return doc
 
     def status(self):
@@ -704,6 +760,7 @@ class Panel:
                 "/api/telemetry": "for each game with telemetry: port, datagrams received, rate, bridge state, capture file",
                 "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan or notes; ?game= ?kind= ?limit=",
                 "/api/rallies/ID": "one rally with its runs in leg order and its total",
+                "/api/runs/ID/trace": "a run's trace from telemetry: one row for each 5 m driven",
                 "/timing": "intervals a person may change",
             },
             "post": {
@@ -721,6 +778,7 @@ class Panel:
                 "/api/notes": "text; optional kind (%s), game, car, stage, at" % "/".join(NOTE_KINDS),
                 "/api/rallies": "game, name; optional car, at, note",
                 "/api/delete": "table, id",
+                "/api/replay": "game, capture (a file name of the captures folder): record the runs that end in it",
                 "/timing": "key and number pairs",
             },
         }
@@ -797,6 +855,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.listing(parts[2], query))
         if len(parts) == 4 and parts[1] == "api" and parts[2] == "rallies":
             return self.answer(200, panel.rally(parts[3]))
+        if len(parts) == 5 and parts[1:3] == ["api", "runs"] and parts[4] == "trace":
+            return self.answer(200, panel.trace(parts[3]))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
 
     def post(self):
@@ -822,6 +882,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(201, adders[path](body, who))
         if path == "/api/delete":
             return self.answer(200, panel.delete(body))
+        if path == "/api/replay":
+            return self.answer(200, panel.replay(body))
         if path == "/timing":
             body.pop("who", None)
             return self.answer(200, panel.set_timing(body))
@@ -844,6 +906,7 @@ def serve(config, db_path, timing_path, watch=True):
         panel.telemetry = telemetry.Telemetry(config, os.path.dirname(db_path), HERE)
         panel.telemetry.start()
         panel.importer = imports.Importer(panel, config)
+        panel.telemetry.sink = panel.record
         threading.Thread(target=panel.importer.run, args=(lambda: panel.timing["import_s"],), daemon=True).start()
     return server
 

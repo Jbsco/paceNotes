@@ -1,0 +1,160 @@
+import os
+import struct
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import imports  # noqa: E402
+import pace_notes  # noqa: E402
+import recorder  # noqa: E402
+from test_imports import fstring, record  # noqa: E402
+
+
+def reading(clock, speed=60.0, rpm=4000, x=0.0):
+    return {"stage_time": clock, "speed_kmh": speed, "rpm": rpm, "throttle": 0.5, "brake": 0.0, "steer": 0.1,
+            "gear": "3", "distance": x, "position": (x, 0.0, 0.0)}
+
+
+def drive(follower, now, clock, seconds, speed=60.0, rpm=4000, x=0.0, running=True):
+    """Feeds 20 readings a second. Returns the time, clock and place reached, and any run that ended."""
+    ended = []
+    for _ in range(int(seconds * 20)):
+        now += 0.05
+        if running:
+            clock += 0.05
+            x += speed / 3.6 * 0.05
+        out = follower.feed(now, reading(clock, speed if running or rpm else 0.0, rpm, x))
+        if out:
+            ended.append(out)
+    return now, clock, x, ended
+
+
+class Followers(unittest.TestCase):
+    def test_start_pause_finish(self):
+        f = recorder.Follower()
+        now, _, x, ended = drive(f, 1000.0, 0.0, 3, running=False)
+        self.assertEqual((ended, f.run), ([], None), "a clock that stands at zero is no run")
+        now, clock, x, ended = drive(f, now, 0.0, 20, x=x)
+        self.assertEqual(ended, [])
+        now, clock, x, ended = drive(f, now, clock, 6, rpm=0, x=x, running=False)
+        self.assertEqual((ended, f.run["pauses"]), ([], 1), "a held clock with no engine speed is a pause")
+        now, clock, x, ended = drive(f, now, clock, 10, x=x)
+        self.assertEqual(ended, [])
+        now, clock, x, ended = drive(f, now, clock, 3, x=x, running=False)
+        self.assertEqual(len(ended), 1, "a held clock with the engine running is a finish")
+        run = ended[0]
+        self.assertEqual((run["finished"], run["time_ms"], run["pauses"], run["stops"]), (True, 30000, 1, 0))
+        self.assertAlmostEqual(run["start"], 1000.0 + 3, places=1)
+        self.assertAlmostEqual(run["metres"], 500.0, delta=2.0)
+        self.assertGreater(len(run["trace"]), 90)
+        self.assertEqual(run["trace"][0][6], "3")
+        now, clock, x, ended = drive(f, now, clock, 5, x=x, running=False)
+        self.assertEqual((ended, f.run), ([], None), "a finished clock that stays up starts nothing")
+        f.feed(now + 1, reading(None))
+        now, clock, x, ended = drive(f, now + 1, 0.0, 2)
+        self.assertIsNotNone(f.run)
+
+    def test_left_and_restarted(self):
+        f = recorder.Follower()
+        now, clock, x, _ = drive(f, 0.0, 0.0, 40)
+        out = f.feed(now + 0.05, reading(None))
+        self.assertEqual((out["finished"], out["time_ms"]), (False, 40000))
+        now, clock, x, _ = drive(f, now, 0.0, 50)
+        now, clock, x, ended = drive(f, now, 0.0, 5)
+        self.assertEqual([(r["finished"], r["time_ms"]) for r in ended], [(False, 50000)])
+        self.assertAlmostEqual(f.run["clock"], 5.0, places=2)
+
+    def test_stop_counted_once(self):
+        f = recorder.Follower()
+        now, clock, x, _ = drive(f, 0.0, 0.0, 10)
+        now, clock, x, _ = drive(f, now, clock, 8, speed=0.0, x=x)
+        now, clock, x, _ = drive(f, now, clock, 5, x=x)
+        self.assertEqual(f.run["stops"], 1)
+
+    def test_pack(self):
+        trace = [[0.0, 0.05, 10.0, 0.5, 0.0, 0.1, "1", 3000, 1.0, 2.0]]
+        self.assertEqual(recorder.unpack(recorder.pack(trace)), trace)
+
+
+class Selections(unittest.TestCase):
+    def test_last_choice(self):
+        blob = (b"xx" + fstring("WelesS3HafrenNorthFullForward") + struct.pack("<i", 7) + fstring("ServiceParkDefault")
+                + fstring("WelesS3HafrenNorthCut2Forward") + fstring("MiniCooperS1275") + b"\0" * 30
+                + record("AlsaceS2MunsterFullReverse", "Fiat131Abarth", [76.0, 502.0], 1797400000.0))
+        self.assertEqual(imports.acr_selection(blob), ("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275"))
+        self.assertIsNone(imports.acr_selection(record("AlsaceS2MunsterFullReverse", "Fiat131Abarth", [76.0, 502.0], 1.8e9)))
+
+
+class Records(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.save = os.path.join(self.folder.name, "save.sav")
+        config = pace_notes.load_config(os.devnull + ".none")
+        config["steam_logs"] = ""
+        config["games"][0]["save"] = {"kind": "acr-gvas", "path": self.save}
+        self.panel = pace_notes.Panel(config, pace_notes.Store(":memory:"))
+        self.addCleanup(self.panel.store.db.close)
+        self.panel.steam_cache = (time.time() + 1e9, {})
+        self.panel.importer = imports.Importer(self.panel, config)
+        self.start = 1797400000.0
+        self.write(fstring("WelesS3HafrenNorthCut2Forward") + fstring("MiniCooperS1275"))
+
+    def write(self, blob):
+        with open(self.save, "wb") as fh:
+            fh.write(blob)
+
+    def ended(self, finished=True, time_ms=251257, start=None):
+        return {"finished": finished, "start": start or self.start + 57, "time_ms": time_ms, "metres": 5376.0,
+                "pauses": 2, "stops": 0, "top_kmh": 124.0, "trace": [[0.0, 0.05, 10.0, 0.5, 0.0, 0.1, "1", 3000, 1.0, 2.0]]}
+
+    def test_run_named_from_choice_then_joined_by_save(self):
+        ident = self.panel.record("acr", self.ended())
+        run = self.panel.row("runs", ident)
+        self.assertEqual((run["time_ms"], run["source"], run["finished"]), (251257, "telemetry", 1))
+        self.assertEqual(self.panel.row("stages", run["stage"])["name"], "Hafren North (cut 2, forward)")
+        self.assertEqual(self.panel.row("cars", run["car"])["code"], "MiniCooperS1275")
+        self.assertEqual(self.panel.trace(ident)["rows"][0][6], "1")
+        self.assertEqual(self.panel.state()["traced"][ident]["pauses"], 2)
+        self.write(fstring("WelesS3HafrenNorthCut2Forward") + fstring("MiniCooperS1275") + b"\0" * 9
+                   + record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))
+        self.panel.importer.tick(time.time())
+        runs = self.panel.listing("runs", {})
+        self.assertEqual(len(runs), 1, "a save record of a run that telemetry logged adds no second run")
+        self.assertEqual((runs[0]["splits"], runs[0]["ext"][:5]), ("[100935, 181474]", "save:"))
+        self.panel.delete({"table": "runs", "id": ident})
+        self.assertEqual(self.panel.store.rows("SELECT run FROM traces"), [])
+
+    def test_trace_joins_run_from_save(self):
+        self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))
+        self.panel.importer.tick(time.time())
+        ident = self.panel.record("acr", self.ended())
+        runs = self.panel.listing("runs", {})
+        self.assertEqual((len(runs), runs[0]["id"], runs[0]["source"]), (1, ident, "save"))
+        self.assertEqual(self.panel.trace(ident)["metres"], 5376.0)
+
+    def test_left_stage(self):
+        self.assertIsNone(self.panel.record("acr", self.ended(finished=False, time_ms=12000)), "a short try is not kept")
+        ident = self.panel.record("acr", self.ended(finished=False, time_ms=134017))
+        run = self.panel.row("runs", ident)
+        self.assertEqual((run["finished"], run["time_ms"]), (0, None))
+        self.assertIn("Left the stage at 2:14.017 after 5.4 km", run["note"])
+
+    def test_unknown_when_no_choice(self):
+        os.remove(self.save)
+        run = self.panel.row("runs", self.panel.record("acr", self.ended()))
+        self.assertEqual(self.panel.row("stages", run["stage"])["name"], "Unknown stage")
+        self.assertEqual(self.panel.row("cars", run["car"])["name"], "Unknown car")
+        self.assertEqual(pace_notes.Problem, type(self._problem(self.panel.trace, 999)))
+
+    def _problem(self, call, *args):
+        try:
+            call(*args)
+        except pace_notes.Problem as problem:
+            return problem
+
+
+if __name__ == "__main__":
+    unittest.main()
