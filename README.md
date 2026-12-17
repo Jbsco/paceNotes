@@ -1,6 +1,6 @@
-# Pace Notes
+# paceNotes
 
-Pace Notes is a local panel for sim driving practice. It logs stage runs, seat time, setup and rig changes, a practice plan and notes, and draws them on one page. Page and JSON API are served on the loopback address. The `pace-notes` command is a client of that API for scripts.
+paceNotes is a local panel for sim driving practice. It logs stage runs, seat time, setup and rig changes, a practice plan and notes, and draws them on one page. Page and JSON API are served on the loopback address. The `pace-notes` command is a client of that API for scripts.
 
 It works with any game that gives a stage or lap time. Games are named in its config.
 
@@ -20,7 +20,7 @@ It works with any game that gives a stage or lap time. Games are named in its co
 
 ## Install
 
-Pace Notes needs Python 3.11 or later. Building the shared memory bridge also needs zig.
+paceNotes needs Python 3.11 or later. Building the shared memory bridge also needs zig.
 
     ./install-service.sh
 
