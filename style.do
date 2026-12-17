@@ -1,0 +1,48 @@
+#!/bin/bash
+# Style gate: sources parse, markdown passes the prose gate, and tracked files pass a hygiene scan.
+exec >&2
+FAIL=0
+
+echo "== 1/3  Sources parse"
+for f in pace_notes.py pace-notes tools/prose_check.py tests/*.py; do
+    python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])" "$f" || FAIL=1
+done
+if command -v node >/dev/null 2>&1; then
+    node --check app.js || FAIL=1
+else
+    echo "  node not found - app.js not checked"
+fi
+for f in install-service.sh style.do test.do verify.do; do
+    bash -n "$f" || FAIL=1
+done
+
+echo "== 2/3  Prose gate"
+MD=$(git ls-files '*.md')
+if [ -n "$MD" ]; then
+    # shellcheck disable=SC2086
+    python3 tools/prose_check.py $MD || FAIL=1
+fi
+
+echo "== 3/3  Hygiene scan of tracked files"
+FILES=$(git ls-files | grep -v -E '^(LICENSE|style\.do)$')
+check () {
+    # shellcheck disable=SC2086
+    HITS=$(grep -n -I "${@:2}" $FILES 2>/dev/null || true)
+    if [ -n "$HITS" ]; then
+        echo "  $1:"
+        echo "$HITS" | cut -c1-160 | sed 's/^/    /'
+        FAIL=1
+    fi
+}
+check "home folder path" -E '(/home|/Users)/[A-Za-z0-9._-]+|[A-Z]:\\Users\\'
+check "private network address" -E '(^|[^0-9.])(10\.[0-9]{1,3}|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]{1,3}\.[0-9]{1,3}([^0-9]|$)'
+check "mail address" -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}'
+check "token or private key" -E 'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xox[abp]-[A-Za-z0-9-]{10,}|BEGIN [A-Z ]*PRIVATE KEY'
+
+if [ "$FAIL" -ne 0 ]; then
+    echo "style: FAILED"
+    exit 1
+fi
+echo "style: clean"
+[ -n "${3:-}" ] && touch "$3"
+exit 0
