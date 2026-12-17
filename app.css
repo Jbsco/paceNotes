@@ -10,13 +10,13 @@
 @media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){color-scheme:dark;
   --surface-1:#1c1b19;--surface-2:#262522;--surface-3:#33322e;--edge:#4a4944;--hair:#35342f;
   --text-primary:#efeee8;--text-secondary:#c2c1b8;--text-muted:#99988f;
-  --series-1:#e87619;--heat-0:#2b2a27;--heat-1:#7e4217;--heat-2:#b25a12;--heat-3:#e87619;--heat-4:#ffb376;
+  --series-1:#e87619;--heat-0:#33322e;--heat-1:#7e4217;--heat-2:#b25a12;--heat-3:#e87619;--heat-4:#ffb376;
   --lamp:#ff7a1a;--lamp-ink:#1c1b19;--good:#3fb950;--bad:#f97066;
   --drum:#0f0e0d;--drum-ink:#efeee8;--drum-last:#e9e8e1;--drum-last-ink:#c8281e}}
 :root[data-theme="dark"]{color-scheme:dark;
   --surface-1:#1c1b19;--surface-2:#262522;--surface-3:#33322e;--edge:#4a4944;--hair:#35342f;
   --text-primary:#efeee8;--text-secondary:#c2c1b8;--text-muted:#99988f;
-  --series-1:#e87619;--heat-0:#2b2a27;--heat-1:#7e4217;--heat-2:#b25a12;--heat-3:#e87619;--heat-4:#ffb376;
+  --series-1:#e87619;--heat-0:#33322e;--heat-1:#7e4217;--heat-2:#b25a12;--heat-3:#e87619;--heat-4:#ffb376;
   --lamp:#ff7a1a;--lamp-ink:#1c1b19;--good:#3fb950;--bad:#f97066;
   --drum:#0f0e0d;--drum-ink:#efeee8;--drum-last:#e9e8e1;--drum-last-ink:#c8281e}
 *{box-sizing:border-box}
@@ -105,16 +105,18 @@ button.del.armed{color:var(--bad);border-color:var(--bad)}
 .up{color:var(--good)}.down{color:var(--bad)}
 
 .plan{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:step}
-.plan li{counter-increment:step;display:grid;grid-template-columns:2.2ch max-content minmax(0,1fr) max-content;gap:6px 12px;
+.plan li{counter-increment:step;display:grid;grid-template-columns:2.2ch max-content minmax(0,1fr) max-content max-content;gap:6px 12px;
   align-items:start;background:var(--surface-2);border:1px solid var(--edge);border-radius:4px;padding:10px 12px}
 .plan li::before{content:counter(step);font:600 15px/1.5 var(--display);color:var(--text-muted)}
 .plan li.active{border-color:var(--lamp);box-shadow:inset 3px 0 0 var(--lamp)}
 .plan .what{min-width:0}
 .plan .what p{margin:3px 0 0;color:var(--text-secondary)}
 .plan .what .car{color:var(--text-muted);font-weight:400}
-.plan .tools{display:flex;gap:4px;align-items:center}
+.plan .tools{display:flex;gap:4px;align-items:center;justify-content:flex-end;min-width:124px}
+.plan .pulse{min-width:158px;padding-top:2px}
+.plan .pulse svg{display:block}
 .plan .tools button{padding:1px 7px;font-size:12px}
-@media (max-width:640px){.plan li{grid-template-columns:2.2ch minmax(0,1fr)}.plan li>*{grid-column:2}.plan .seg{justify-self:start}}
+@media (max-width:760px){.plan li{grid-template-columns:2.2ch minmax(0,1fr)}.plan li>*{grid-column:2}.plan .seg{justify-self:start}.plan .pulse:empty{display:none}}
 
 .rally{background:var(--surface-2);border:1px solid var(--edge);border-radius:4px;padding:10px 12px;margin-bottom:10px}
 .rally header{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
