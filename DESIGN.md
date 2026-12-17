@@ -13,3 +13,13 @@ Assetto Corsa Rally's stage clock shows where a run starts and ends. It stands a
 A follower turns them into runs. A finish becomes a run with its time. Leaving a stage after 30 s or more becomes a run that did not finish. Car and stage come from the event last chosen in the game's save, or from placeholder rows when no choice can be read. When an import later finds a save record of that run, it adds its splits to the run and adds no second one.
 
 Each run keeps a trace: one row for each 5 m driven, with clock, speed, pedals, steering, gear, engine speed and position. Pauses and stops are counted from telemetry and kept with the trace. Counts entered by a person stay separate, as D4 decides.
+
+## D13. Look back at a sitting (2026-12-17)
+
+The page shows the latest sitting with its runs, above the seat time map. `pace-notes lookback` and `GET /api/lookback` give that same document, so a session can read a sitting back to its driver.
+
+Each run is set against the best finished run before it on that stage in that car. A run with a trace also gets figures: top speed, median throttle, share of its rows above 90 % throttle, brake applications, pauses and stops. Where an earlier finished run has a trace too, time lost or gained is given for each 500 m stretch. Stretches compare by distance driven, so another line through a corner moves a stretch's ends by a few metres.
+
+A run belongs to a sitting when it starts between two minutes before that sitting's start and two minutes after its end.
+
+We compute figures from a trace on its first read and keep them in memory, since a stored trace does not change.

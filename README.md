@@ -63,6 +63,8 @@ For Assetto Corsa Rally, the service follows the stage clock and logs each run: 
 
 Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID/trace`. The page draws it under a stage's chart: speed, pedals, steering and gear by distance, a map of its path, and time gained or lost against another run of that stage.
 
+A section at the top of the page looks back at the latest sitting. Each run is set against the best run before it on that stage in that car, with throttle and brake figures and time lost or gained for each 500 m stretch. `pace-notes lookback` prints it.
+
 While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where a game gives its length. `GET /api/live` gives the same values. Each value is range checked, and a reading out of range shows as received but not decoded.
 
 ## Imports

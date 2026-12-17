@@ -360,6 +360,7 @@ class Panel:
         self.steam_cache = (0.0, {})
         self.telemetry = None
         self.importer = None
+        self.traced = {}
 
     def game(self, body, required=True):
         value = clean(body, "game", 20, required)
@@ -585,6 +586,7 @@ class Panel:
             self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (row["ext"], time.time()))
         if table == "runs":
             self.store.write("DELETE FROM traces WHERE run = ?", (row["id"],))
+            self.traced.pop(row["id"], None)
         self.store.write("DELETE FROM %s WHERE id = ?" % table, (row["id"],))
         return row
 
@@ -618,15 +620,79 @@ class Panel:
                                     "pauses": ended["pauses"], "stops": ended["stops"], "top_kmh": ended["top_kmh"]})
         return run
 
+    def trace_of(self, run):
+        """A run's trace rows with their figures, kept after its first read, or None."""
+        if run not in self.traced:
+            found = self.store.one("SELECT * FROM traces WHERE run = ?", (run,))
+            if not found:
+                return None
+            rows = recorder.unpack(found["data"])
+            figures = {"metres": found["metres"], "pauses": found["pauses"], "stops": found["stops"],
+                       "top_kmh": found["top_kmh"]}
+            figures.update(recorder.measures(rows) or {})
+            self.traced[run] = (rows, figures)
+        return self.traced[run]
+
     def trace(self, ident):
         run = self.row("runs", ident)
-        found = self.store.one("SELECT * FROM traces WHERE run = ?", (run["id"],))
+        found = self.trace_of(run["id"])
         if not found:
             raise Problem("run %d has no trace" % run["id"], "traces come from telemetry of runs driven with it on", 404)
-        return {"run": run["id"], "metres": found["metres"], "pauses": found["pauses"], "stops": found["stops"],
-                "top_kmh": found["top_kmh"],
-                "columns": ["metres", "clock", "speed_kmh", "throttle", "brake", "steer", "gear", "rpm", "x", "z"],
-                "rows": recorder.unpack(found["data"])}
+        doc = {"run": run["id"],
+               "columns": ["metres", "clock", "speed_kmh", "throttle", "brake", "steer", "gear", "rpm", "x", "z"],
+               "rows": found[0]}
+        doc.update(found[1])
+        return doc
+
+    def lookback(self, game=None, sitting=None):
+        """One sitting with its runs, each set against the best run before it on that stage in that car."""
+        store = self.store
+        if sitting is not None:
+            seat = self.row("seat", sitting)
+            if seat["start"] is None:
+                raise Problem("sitting %d has no start time" % seat["id"], "name a sitting that has one")
+        elif game:
+            seat = store.one("SELECT * FROM seat WHERE game = ? AND start IS NOT NULL ORDER BY start DESC, id DESC",
+                             (game,))
+        else:
+            seat = store.one("SELECT * FROM seat WHERE start IS NOT NULL ORDER BY start DESC, id DESC")
+        if not seat:
+            return {"sitting": None, "runs": [], "totals": None}
+        end = max(seat["last_seen"] or 0.0, seat["start"] + seat["seconds"])
+        runs = store.rows(
+            "SELECT runs.*, cars.name AS car_name, stages.name AS stage_name FROM runs JOIN cars ON cars.id = runs.car "
+            "JOIN stages ON stages.id = runs.stage WHERE runs.game = ? AND runs.at >= ? AND runs.at <= ? "
+            "ORDER BY runs.at, runs.id", (seat["game"], seat["start"] - 120, end + 120))
+        out = []
+        for run in runs:
+            before = store.rows(
+                "SELECT id, at, time_ms, finished FROM runs WHERE game = ? AND car = ? AND stage = ? AND "
+                "(at < ? OR (at = ? AND id < ?)) ORDER BY time_ms, at",
+                (run["game"], run["car"], run["stage"], run["at"], run["at"], run["id"]))
+            done = [row for row in before if row["finished"]]
+            best = done[0]["time_ms"] if done else None
+            item = {key: run[key] for key in ("id", "at", "car", "car_name", "stage", "stage_name", "finished",
+                                              "time_ms", "source")}
+            item["nth"] = len(before) + 1
+            item["best_before_ms"] = best
+            item["gap_ms"] = run["time_ms"] - best if run["finished"] and best is not None else None
+            item["new_best"] = bool(run["finished"] and best is not None and run["time_ms"] < best)
+            mine = self.trace_of(run["id"])
+            item["trace"] = mine[1] if mine else None
+            item["against"] = None
+            ref = next((row for row in done if self.trace_of(row["id"])), None) if mine else None
+            if ref:
+                item["against"] = {"run": ref["id"], "at": ref["at"], "time_ms": ref["time_ms"],
+                                   "sections": recorder.sections(mine[0], self.trace_of(ref["id"])[0])}
+            out.append(item)
+        traced = [item["trace"] for item in out if item["trace"]]
+        totals = {"runs": len(out), "finished": sum(1 for item in out if item["finished"]),
+                  "new_bests": sum(1 for item in out if item["new_best"]),
+                  "metres": sum(trace["metres"] for trace in traced),
+                  "pauses": sum(trace["pauses"] for trace in traced), "stops": sum(trace["stops"] for trace in traced)}
+        return {"sitting": {"id": seat["id"], "game": seat["game"], "start": seat["start"], "seconds": seat["seconds"],
+                            "open": bool(seat["is_open"]), "source": seat["source"]},
+                "runs": out, "totals": totals}
 
     def replay(self, body):
         game, name = self.game(body), clean(body, "capture", 120, True)
@@ -719,6 +785,7 @@ class Panel:
         doc["traced"] = {row["run"]: {"metres": row["metres"], "pauses": row["pauses"], "stops": row["stops"],
                                       "top_kmh": row["top_kmh"]}
                          for row in self.store.rows("SELECT run, metres, pauses, stops, top_kmh FROM traces")}
+        doc["lookback"] = {game: self.lookback(game) for game in self.games}
         return doc
 
     def status(self):
@@ -760,7 +827,9 @@ class Panel:
                 "/api/telemetry": "for each game with telemetry: port, datagrams received, rate, bridge state, capture file",
                 "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan or notes; ?game= ?kind= ?limit=",
                 "/api/rallies/ID": "one rally with its runs in leg order and its total",
-                "/api/runs/ID/trace": "a run's trace from telemetry: one row for each 5 m driven",
+                "/api/runs/ID/trace": "a run's trace from telemetry: one row for each 5 m driven, and its figures",
+                "/api/lookback": "the latest sitting with its runs, each against the best run before it on that stage "
+                                 "in that car; ?game= for a game's latest, ?sitting=ID for another",
                 "/timing": "intervals a person may change",
             },
             "post": {
@@ -844,6 +913,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.state())
         if path == "/api/status":
             return self.answer(200, panel.status())
+        if path == "/api/lookback":
+            game = panel.game(query, required=False) if query.get("game") else None
+            return self.answer(200, panel.lookback(game, query.get("sitting")))
         if path == "/timing":
             return self.answer(200, panel.timing_rows())
         if path == "/api/live":

@@ -471,6 +471,64 @@ function renderProgress() {
     h("span", {}, dot(true), "no offs, or not counted"), h("span", {}, dot(false), "with offs, spins or rolls"),
     set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null));
 }
+function renderLookback() {
+  const box = $("#lookback"), all = ui.doc.lookback || {};
+  const docs = Object.values(all).filter((doc) => doc.sitting && inGame({ game: doc.sitting.game }));
+  const doc = docs.sort((a, b) => b.sitting.start - a.sitting.start)[0];
+  $("#lookback-title").textContent = doc && doc.sitting.open ? "This sitting" : "Last sitting";
+  if (!doc) { put(box, empty("No sitting yet. One opens by itself when a game starts.")); return; }
+  const seat = doc.sitting, totals = doc.totals;
+  const head = h("h3", { text: fmtWhen(seat.start) + ", " + gameName(seat.game) + ", " + fmtSpan(seat.seconds) + " in the seat"
+    + (totals.metres ? ", " + (totals.metres / 1000).toFixed(1) + " km on stage" : "") });
+  if (!doc.runs.length) { put(box, head, empty("No runs in this sitting.")); return; }
+  const cell = (cls, text) => h("td", { class: cls, text: text == null ? "" : text });
+  const share = (value) => Math.round(100 * value) + " %";
+  const gap = (run) => {
+    if (!run.finished) return cell("n", "");
+    if (run.gap_ms == null) return cell("n", "first run");
+    return h("td", { class: "n " + (run.gap_ms < 0 ? "up" : "down"), text: (run.gap_ms < 0 ? "\u2212" : "+")
+      + (Math.abs(run.gap_ms) / 1000).toFixed(3) + " s" + (run.new_best ? ", new best" : "") });
+  };
+  const strip = (run) => {
+    const parts = run.against.sections, reach = Math.max(1, ...parts.map((p) => Math.abs(p.seconds)));
+    const wide = Math.min(16, Math.max(6, Math.floor(420 / parts.length))), tall = 44, mid = tall / 2;
+    const svg = s("svg", { width: parts.length * wide, height: tall, role: "img",
+      "aria-label": "Seconds lost or gained by stretch against run of " + fmtWhen(run.against.at) });
+    svg.append(s("line", { x1: 0, x2: parts.length * wide, y1: mid, y2: mid, stroke: "var(--edge)" }));
+    parts.forEach((p, i) => {
+      const size = Math.max(1, (mid - 2) * Math.abs(p.seconds) / reach);
+      const bar = s("rect", { x: i * wide + 1, width: wide - 2, y: p.seconds > 0 ? mid - size : mid, height: size,
+        fill: p.seconds > 0 ? "var(--bad)" : "var(--good)" });
+      bar.append(s("title", { text: (p.from / 1000).toFixed(1) + " to " + (p.to / 1000).toFixed(1) + " km: "
+        + (p.seconds > 0 ? "+" : "\u2212") + Math.abs(p.seconds).toFixed(1) + " s" }));
+      svg.append(bar);
+    });
+    const worst = parts.reduce((a, b) => (b.seconds > a.seconds ? b : a)), finest = parts.reduce((a, b) => (b.seconds < a.seconds ? b : a));
+    const named = (p) => (p.from / 1000).toFixed(1) + " to " + (p.to / 1000).toFixed(1) + " km, "
+      + (p.seconds > 0 ? "+" : "\u2212") + Math.abs(p.seconds).toFixed(1) + " s";
+    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 10 },
+      h("div", { class: "sections" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
+        + (worst.seconds > 0 ? ". Most lost: " + named(worst) : "") + (finest.seconds < 0 ? ". Most gained: " + named(finest) : "") + "." }))));
+  };
+  const show = (run) => h("button", { class: "del", text: "Trace", onclick: () => {
+    ui.stage = run.stage; ui.car = run.car; ui.trace = run.id; ui.compare = run.against ? run.against.run : undefined;
+    renderProgress();
+    $("#progress").scrollIntoView({ behavior: "smooth", block: "start" });
+  } });
+  put(box, head, h("div", { class: "wrap" }, h("table", {},
+    h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })),
+      ["Time", "Against best before", "Top speed", "Median throttle", "Above 90 %", "Brake applications", "Pauses", "Stops"]
+        .map((t) => h("th", { class: "n", text: t })), h("th", {})),
+    doc.runs.map((run) => {
+      const t = run.trace;
+      return [h("tr", {}, cell("t", fmtWhen(run.at)), cell("", run.car_name), cell("", run.stage_name),
+        cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"), gap(run),
+        cell("n", t ? Math.round(t.top_kmh) + " km/h" : ""), cell("n", t ? share(t.median_throttle) : ""),
+        cell("n", t ? share(t.full_throttle) : ""), cell("n", t ? t.brake_applications : ""),
+        cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), h("td", { class: "act" }, t ? show(run) : null)),
+      run.against && run.against.sections.length ? strip(run) : null];
+    }))));
+}
 const traces = new Map();
 async function traceOf(id) {
   if (!traces.has(id)) traces.set(id, await call("/api/runs/" + id + "/trace"));
@@ -582,13 +640,10 @@ async function renderTrace(set) {
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
       s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: shown.finished ? "finish" : "left" }), here);
   }
-  const full = rows.filter((r) => r[3] > 0.9).length / rows.length, coast = rows.filter((r) => r[3] < 0.05 && r[4] < 0.05).length / rows.length;
-  const median = rows.map((r) => r[3]).sort((a, b) => a - b)[rows.length >> 1];
-  let braking = 0;
-  rows.forEach((r, i) => { if (r[4] > 0.1 && (!i || rows[i - 1][4] <= 0.1)) braking++; });
   const facts = (info.metres / 1000).toFixed(2) + " km, top " + Math.round(info.top_kmh) + " km/h, " + info.pauses + (info.pauses === 1 ? " pause, " : " pauses, ")
-    + info.stops + (info.stops === 1 ? " stop" : " stops") + ". Median throttle " + Math.round(100 * median) + " %, above 90 % for "
-    + Math.round(100 * full) + " % of the distance, coasting for " + Math.round(100 * coast) + " %, " + braking + " brake applications.";
+    + info.stops + (info.stops === 1 ? " stop" : " stops") + ". Median throttle " + Math.round(100 * main.median_throttle) + " %, above 90 % for "
+    + Math.round(100 * main.full_throttle) + " % of the distance, coasting for " + Math.round(100 * main.coasting) + " %, "
+    + main.brake_applications + " brake applications.";
   const readout = h("div", { class: "readout", text: "\u00a0" });
   const at = (event) => {
     const metres = Math.max(0, Math.min(end, (event.clientX - svg.getBoundingClientRect().left - m.l) / (width - m.l - m.r) * end));
@@ -926,6 +981,7 @@ function render() {
   $("#game-filter").hidden = ui.doc.games.length < 2;
   renderSeat();
   renderLamps();
+  renderLookback();
   renderHeat();
   renderProgress();
   renderRuns();

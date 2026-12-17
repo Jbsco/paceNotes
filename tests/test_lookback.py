@@ -1,0 +1,99 @@
+import os
+import sys
+import tempfile
+import time
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import imports  # noqa: E402
+import pace_notes  # noqa: E402
+import recorder  # noqa: E402
+from test_imports import fstring  # noqa: E402
+
+
+def trace(seconds, metres=5000.0, throttle=0.6, slow_after=None):
+    """Rows for each 5 m at an even pace, with the pace of a later part stretched when asked."""
+    rows, clock, step = [], 0.0, seconds / (metres / 5.0)
+    for i in range(int(metres / 5.0) + 1):
+        rows.append([i * 5.0, round(clock, 3), 72.0, throttle, 0.5 if 600 <= i * 5.0 < 650 else 0.0, 0.0, "3", 4000,
+                     float(i), 0.0])
+        clock += step * (slow_after[1] if slow_after and i * 5.0 >= slow_after[0] else 1.0)
+    return rows
+
+
+class Figures(unittest.TestCase):
+    def test_measures(self):
+        got = recorder.measures(trace(100.0, 1000.0, throttle=0.95))
+        self.assertEqual((got["median_throttle"], got["full_throttle"], got["brake_applications"]), (0.95, 1.0, 1))
+        self.assertEqual(got["coasting"], 0.0)
+        self.assertIsNone(recorder.measures([]))
+
+    def test_sections(self):
+        even, late = trace(100.0, 2000.0), trace(100.0, 2000.0, slow_after=(1000.0, 1.5))
+        got = recorder.sections(late, even)
+        self.assertEqual([(part["from"], part["to"]) for part in got], [(0, 500), (500, 1000), (1000, 1500), (1500, 2000)])
+        self.assertEqual([round(part["seconds"], 1) for part in got], [0.0, 0.0, 12.5, 12.5])
+        self.assertEqual([round(part["seconds"], 1) for part in recorder.sections(even, late)], [0.0, 0.0, -12.5, -12.5])
+        self.assertEqual(len(recorder.sections(trace(60.0, 1240.0), even)), 3, "a short last stretch is kept when long enough")
+        self.assertEqual(recorder.sections([], even), [])
+
+
+class Lookbacks(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        save = os.path.join(self.folder.name, "save.sav")
+        with open(save, "wb") as fh:
+            fh.write(fstring("WelesS3HafrenNorthCut2Forward") + fstring("MiniCooperS1275"))
+        config = pace_notes.load_config(os.devnull + ".none")
+        config["steam_logs"] = ""
+        config["games"][0]["save"] = {"kind": "acr-gvas", "path": save}
+        self.panel = pace_notes.Panel(config, pace_notes.Store(":memory:"))
+        self.addCleanup(self.panel.store.db.close)
+        self.panel.steam_cache = (time.time() + 1e9, {})
+        self.panel.importer = imports.Importer(self.panel, config)
+        self.start = 1797400000.0
+
+    def drive(self, offset, seconds, finished=True, slow_after=None):
+        rows = trace(seconds, slow_after=slow_after)
+        return self.panel.record("acr", {
+            "finished": finished, "start": self.start + offset, "time_ms": int(round(rows[-1][1] * 1000)),
+            "metres": rows[-1][0], "pauses": 1, "stops": 2, "top_kmh": 124.0, "trace": rows})
+
+    def test_no_sitting(self):
+        self.assertEqual(self.panel.lookback(), {"sitting": None, "runs": [], "totals": None})
+        self.assertIsNone(self.panel.state()["lookback"]["dr2"]["sitting"])
+
+    def test_runs_against_best_before(self):
+        old = self.drive(-4000, 300.0)
+        seat = self.panel.store.insert("seat", {
+            "game": "acr", "start": self.start, "last_seen": self.start + 1800, "seconds": 1800.0, "source": "watch",
+            "is_open": 0, "who": "watch", "created": self.start})
+        first, second = self.drive(60, 260.0), self.drive(600, 255.0, slow_after=(4000.0, 1.2))
+        left = self.drive(1200, 134.0, finished=False)
+        doc = self.panel.lookback("acr")
+        self.assertEqual((doc["sitting"]["id"], doc["sitting"]["open"]), (seat, False))
+        self.assertEqual([run["id"] for run in doc["runs"]], [first, second, left], "the run before the sitting is left out")
+        one, two, three = doc["runs"]
+        self.assertEqual((one["nth"], one["best_before_ms"], one["gap_ms"], one["new_best"]), (2, 300000, -40000, True))
+        self.assertEqual((one["against"]["run"], len(one["against"]["sections"])), (old, 10))
+        self.assertEqual(two["best_before_ms"], 260000)
+        self.assertTrue(two["new_best"] is False and two["gap_ms"] > 0)
+        lost = [part["seconds"] for part in two["against"]["sections"]]
+        self.assertTrue(all(part < 0 for part in lost[:8]) and all(part > 0 for part in lost[8:]), lost)
+        self.assertAlmostEqual(sum(lost), two["gap_ms"] / 1000, places=1)
+        self.assertEqual((three["finished"], three["gap_ms"], three["new_best"]), (0, None, False))
+        self.assertEqual(three["trace"]["brake_applications"], 1)
+        self.assertEqual(doc["totals"], {"runs": 3, "finished": 2, "new_bests": 1, "metres": 15000.0, "pauses": 3, "stops": 6})
+        self.assertEqual(self.panel.state()["lookback"]["acr"]["runs"][0]["id"], first)
+        self.assertEqual(self.panel.lookback(sitting=seat)["sitting"]["id"], seat)
+        self.assertEqual(self.panel.trace(first)["median_throttle"], 0.6)
+        with self.assertRaises(pace_notes.Problem):
+            self.panel.lookback(sitting=999)
+        self.panel.delete({"table": "runs", "id": first})
+        self.assertNotIn(first, self.panel.traced)
+        self.assertEqual(self.panel.lookback("acr")["runs"][0]["against"]["run"], old)
+
+
+if __name__ == "__main__":
+    unittest.main()
