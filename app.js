@@ -280,6 +280,30 @@ function renderHeat() {
       h("td", { class: "n", text: runs.get(key) || 0 })))) : empty("No dated seat time or runs yet."));
 }
 
+function pulse(runs, name) {
+  const weeks = 16, cell = 8, pitch = 10, days = runsByDay(runs), steps = HEAT.runs.steps;
+  const today = new Date(), first = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  first.setDate(first.getDate() - first.getDay() - (weeks - 1) * 7);
+  const svg = s("svg", { width: weeks * pitch - 2, height: 7 * pitch - 2, role: "img",
+    "aria-label": "Runs in the " + name + " for each day of the last " + weeks + " weeks" });
+  for (let w = 0; w < weeks; w++) {
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(first.getFullYear(), first.getMonth(), first.getDate() + w * 7 + d);
+      if (day > today) continue;
+      const count = days.get(dayKey(day)) || 0;
+      const rect = s("rect", { x: w * pitch, y: d * pitch, width: cell, height: cell, rx: 1.5,
+        fill: "var(--heat-" + steps.filter((step) => count >= step).length + ")" });
+      rect.addEventListener("mousemove", (event) => tip([
+        h("div", {}, h("b", { text: fmtDay(day) })),
+        h("div", { text: count + (count === 1 ? " run" : " runs") + " in the " + name }),
+      ], event.clientX, event.clientY));
+      rect.addEventListener("mouseleave", () => tip(null));
+      svg.append(rect);
+    }
+  }
+  return svg;
+}
+
 function picker(el, options, value, pick) {
   el.hidden = options.length < 2;
   put(el, ...options.map(([key, label]) => h("option", { value: key, selected: key === value, text: label })));
@@ -433,8 +457,10 @@ function renderPlan() {
         h("h3", {}, item.title, item.car ? h("span", { class: "car", text: "  " + cars.get(item.car).name }) : null),
         item.drill ? h("p", { text: item.drill }) : null,
         item.criterion ? h("p", { text: "Move on when: " + item.criterion }) : null,
-        runs.length ? h("p", { text: runs.length + (runs.length === 1 ? " run" : " runs") + (counted.length
-          ? ", " + counted.filter((run) => incidents(run) === 0).length + " of " + counted.length + " counted runs clean" : "") }) : null),
+        item.car ? h("p", { text: (runs.length ? runs.length + (runs.length === 1 ? " run" : " runs") : "No runs yet") + (counted.length
+          ? ", " + counted.filter((run) => incidents(run) === 0).length + " of " + counted.length + " counted runs clean" : "")
+          + (runs.length ? ", last on " + fmtWhen(runs[0].at).replace(/ \d\d:\d\d$/, "") : "") }) : null),
+      item.car ? h("div", { class: "pulse" }, pulse(runs, cars.get(item.car).name)) : h("div", { class: "pulse" }),
       h("div", { class: "tools" },
         at > 0 ? h("button", { type: "button", title: "Move up", text: "\u2191", onclick: move(-1) }) : null,
         at < order.length - 1 ? h("button", { type: "button", title: "Move down", text: "\u2193", onclick: move(1) }) : null,
