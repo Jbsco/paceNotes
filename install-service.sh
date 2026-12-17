@@ -18,6 +18,11 @@ if [ "${1:-}" = remove ]; then
 fi
 
 python3 "$here/pace_notes.py" --check
+if command -v zig >/dev/null 2>&1; then
+  bash "$here/bridge/build.sh" || echo "The bridge did not build. Telemetry of shared memory games stays off."
+else
+  echo "zig not found: the bridge is not built. Telemetry of shared memory games stays off."
+fi
 mkdir -p "$(dirname "$unit")" "$(dirname "$bin")"
 cat > "$unit" <<UNIT
 [Unit]
