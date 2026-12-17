@@ -1,0 +1,233 @@
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pace_notes  # noqa: E402
+
+
+class Times(unittest.TestCase):
+    def test_stage_time_forms(self):
+        for text, ms in (("8:32.088", 512088), ("8:32:088", 512088), ("1:02:03.5", 3723500), ("512.3", 512300),
+                         ("1:02:03:004", 3723004), ("0:59", 59000), (512088, 512088)):
+            self.assertEqual(pace_notes.parse_time_ms(text), ms, text)
+
+    def test_stage_time_refused(self):
+        for text in ("", "abc", "8:61.0", "1:2:3:4:5", "8:32.0:088", "0", None, True, "-5"):
+            with self.assertRaises(pace_notes.Problem, msg=repr(text)):
+                pace_notes.parse_time_ms(text)
+
+    def test_format(self):
+        self.assertEqual(pace_notes.format_ms(512088), "8:32.088")
+        self.assertEqual(pace_notes.format_ms(3723004), "1:02:03.004")
+        self.assertEqual(pace_notes.format_ms(None), "-")
+
+    def test_at(self):
+        self.assertEqual(pace_notes.parse_at("1797400000"), 1797400000.0)
+        self.assertEqual(pace_notes.parse_at(None, now=5.0), 5.0)
+        self.assertEqual(pace_notes.parse_at("2026-12-16T21:00+00:00"), 1797454800.0)
+        with self.assertRaises(pace_notes.Problem):
+            pace_notes.parse_at("yesterday")
+
+
+class Config(unittest.TestCase):
+    def test_example_loads(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        config = pace_notes.load_config(os.path.join(root, "config.example.json"))
+        self.assertEqual([game["id"] for game in config["games"]], ["acr", "dr2"])
+
+    def test_bad_values_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.json")
+            for doc in ({"port": 80}, {"games": []}, {"games": [{"id": "Bad Id", "name": "x"}]},
+                        {"games": [{"id": "a", "name": "x"}, {"id": "a", "name": "y"}]}):
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(doc, fh)
+                with self.assertRaises(ValueError, msg=doc):
+                    pace_notes.load_config(path)
+
+
+def panel():
+    config = pace_notes.load_config(os.devnull + ".none")
+    return pace_notes.Panel(config, pace_notes.Store(":memory:"))
+
+
+class Rows(unittest.TestCase):
+    def setUp(self):
+        self.panel = panel()
+        self.addCleanup(self.panel.store.db.close)
+        self.car = self.panel.add_car({"game": "acr", "name": "Subaru Impreza S3", "drive": "awd"}, "test")
+        self.panel.add_car({"game": "acr", "name": "Fiat 131 Abarth", "drive": "rwd"}, "test")
+        self.panel.add_car({"game": "acr", "name": "Fiat 124 Abarth", "drive": "rwd"}, "test")
+        self.stage = self.panel.add_stage({"game": "acr", "name": "Hafren North", "location": "Wales"}, "test")
+
+    def problem(self, call, *args):
+        with self.assertRaises(pace_notes.Problem) as caught:
+            call(*args)
+        return caught.exception
+
+    def test_resolve(self):
+        self.assertEqual(self.panel.resolve("cars", "acr", "impreza")["id"], self.car["id"])
+        self.assertEqual(self.panel.resolve("cars", "acr", str(self.car["id"]))["id"], self.car["id"])
+        self.assertEqual(self.panel.resolve("cars", "acr", "fiat 131 abarth")["name"], "Fiat 131 Abarth")
+        self.assertEqual(self.problem(self.panel.resolve, "cars", "acr", "fiat").status, 404)
+        self.assertEqual(self.problem(self.panel.resolve, "cars", "acr", "lancia").status, 404)
+        self.assertEqual(self.problem(self.panel.resolve, "cars", "dr2", "impreza").status, 404)
+
+    def test_run_and_twin(self):
+        body = {"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:32.088", "ref": "7:52.308",
+                "position": 13, "abs": "on", "at": "2026-12-16T21:00"}
+        run = self.panel.add_run(dict(body), "test")
+        self.assertEqual((run["time_ms"], run["ref_ms"], run["finished"], run["offs"]), (512088, 472308, 1, None))
+        self.assertEqual(self.problem(self.panel.add_run, dict(body), "test").status, 409)
+        again = self.panel.add_run(dict(body, again=True), "test")
+        self.assertNotEqual(again["id"], run["id"])
+        dnf = self.panel.add_run(dict(body, time="DNF"), "test")
+        self.assertEqual((dnf["finished"], dnf["time_ms"]), (0, None))
+
+    def test_run_refused(self):
+        base = {"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:32.088"}
+        for change in ({"game": "nope"}, {"car": "lancia"}, {"time": "fast"}, {"offs": -1}, {"offs": "two"},
+                       {"gears": "manual"}, {"rally": 99}, {"position": 0}):
+            self.problem(self.panel.add_run, dict(base, **change), "test")
+        self.assertEqual(self.panel.store.one("SELECT count(*) AS n FROM runs")["n"], 0)
+
+    def test_rally_total(self):
+        rally = self.panel.add_rally({"game": "acr", "name": "Wales weekend"}, "test")
+        other = self.panel.add_stage({"game": "acr", "name": "Hafren South"}, "test")
+        base = {"game": "acr", "car": "impreza", "rally": rally["id"]}
+        self.panel.add_run(dict(base, stage=other["id"], time="5:00.000", leg=2, penalty="0:10"), "test")
+        self.panel.add_run(dict(base, stage="north", time="4:00.000", leg=1), "test")
+        self.panel.add_run(dict(base, stage="north", time="dnf", leg=3), "test")
+        doc = self.panel.rally(rally["id"])
+        self.assertEqual([run["leg"] for run in doc["runs"]], [1, 2, 3])
+        self.assertEqual((doc["total_ms"], doc["stages_finished"], doc["stages_not_finished"]), (550000, 2, 1))
+        self.assertEqual(self.problem(self.panel.delete, {"table": "rallies", "id": rally["id"]}).status, 409)
+
+    def test_seat_rows(self):
+        dated = self.panel.add_seat({"game": "acr", "minutes": 30, "at": "2026-12-16T20:00"}, "test")
+        self.assertEqual(dated["seconds"], 1800)
+        total = self.panel.add_seat({"game": "dr2", "minutes": 2598, "undated": True, "source": "steam"}, "test")
+        self.assertEqual((total["start"], total["source"]), (None, "steam"))
+        self.problem(self.panel.add_seat, {"game": "acr", "minutes": 2000}, "test")
+        self.problem(self.panel.add_seat, {"game": "acr", "minutes": 0}, "test")
+        self.problem(self.panel.add_seat, {"game": "acr", "minutes": 30, "at": "2099-01-01T00:00"}, "test")
+
+    def test_change_verdict(self):
+        change = self.panel.add_change({"kind": "rig", "area": "Wheel rotation", "was": "1440", "now": "900"}, "test")
+        self.assertEqual(self.panel.set_verdict(change["id"], {"verdict": "better"})["verdict"], "better")
+        self.assertIsNone(self.panel.set_verdict(change["id"], {"verdict": "none"})["verdict"])
+        self.problem(self.panel.set_verdict, change["id"], {"verdict": "great"})
+        self.problem(self.panel.add_change, {"kind": "setup", "area": "Brake bias", "now": "60", "car": "impreza"}, "t")
+
+    def test_plan_order(self):
+        ids = [self.panel.add_plan({"title": title}, "test")["id"] for title in ("one", "two", "three")]
+        self.panel.set_plan(ids[2], {"pos": 1})
+        self.assertEqual([row["id"] for row in self.panel.listing("plan", {})], [ids[2], ids[0], ids[1]])
+        self.assertEqual(self.panel.set_plan(ids[0], {"status": "active"})["status"], "active")
+
+    def test_delete_guard(self):
+        self.panel.add_run({"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:00"}, "test")
+        self.assertEqual(self.problem(self.panel.delete, {"table": "cars", "id": self.car["id"]}).status, 409)
+        self.assertEqual(self.problem(self.panel.delete, {"table": "nope", "id": 1}).status, 404)
+
+    def test_timing(self):
+        self.assertEqual(self.panel.set_timing({"watch_s": 30})[1]["value"], 30)
+        self.problem(self.panel.set_timing, {"watch_s": 0})
+        self.problem(self.panel.set_timing, {"other": 5})
+
+
+class Watch(unittest.TestCase):
+    def test_sitting(self):
+        store = pace_notes.Store(":memory:")
+        self.addCleanup(store.db.close)
+        games = [{"id": "acr", "name": "A", "processes": ["acr.exe"]},
+                 {"id": "long", "name": "L", "processes": ["a-very-long-program-name.exe"]}]
+        up = set()
+        watcher = pace_notes.Watcher(store, games, {"watch_s": 15, "gap_s": 120}, reader=lambda: set(up))
+        watcher.tick(1000.0)
+        self.assertEqual(store.rows("SELECT * FROM seat"), [])
+        up.add("acr.exe")
+        for now in (1015.0, 1030.0, 1045.0):
+            watcher.tick(now)
+        row = store.one("SELECT * FROM seat")
+        self.assertEqual((row["start"], row["seconds"], row["is_open"]), (1015.0, 30.0, 1))
+        up.clear()
+        watcher.tick(1060.0)
+        up.add("acr.exe")
+        watcher.tick(1105.0)
+        row = store.one("SELECT * FROM seat")
+        self.assertEqual((row["seconds"], row["is_open"]), (30.0, 1), "a short gap joins and adds no time")
+        up.clear()
+        watcher.tick(1300.0)
+        self.assertEqual(store.one("SELECT * FROM seat")["is_open"], 0)
+        up.add("acr.exe")
+        watcher.tick(1315.0)
+        self.assertEqual(store.one("SELECT count(*) AS n FROM seat")["n"], 2)
+        up.add("a-very-long-pro")
+        watcher.tick(1330.0)
+        self.assertEqual(store.one("SELECT count(*) AS n FROM seat WHERE game = 'long'")["n"], 1)
+
+
+class Http(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        config = pace_notes.load_config(os.devnull + ".none")
+        config["port"] = 0
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.server = pace_notes.serve(config, os.path.join(cls.folder.name, "t.db"), None, watch=False)
+        cls.port = cls.server.server_address[1]
+        cls.server.panel.config["port"] = cls.port
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.server.panel.store.db.close()
+        cls.folder.cleanup()
+
+    def ask(self, path, body=None, headers=None):
+        request = urllib.request.Request("http://127.0.0.1:%d%s" % (self.port, path))
+        if body is not None:
+            request.data = json.dumps(body).encode()
+            request.add_header("X-Pace-Notes", "1")
+        for key, value in (headers or {}).items():
+            request.add_header(key, value)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, json.loads(response.read() or b"null") if "json" in response.headers[
+                    "Content-Type"] else response.read()
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, json.loads(error.read())
+
+    def test_round_trip(self):
+        self.assertEqual(self.ask("/api/cars", {"game": "acr", "name": "Mini Cooper S"})[0], 201)
+        self.assertEqual(self.ask("/api/stages", {"game": "acr", "name": "Munster"})[0], 201)
+        status, run = self.ask("/api/runs", {"game": "acr", "car": "mini", "stage": "munster", "time": "6:01.5",
+                                             "who": "script:test"})
+        self.assertEqual((status, run["who"], run["time_ms"]), (201, "script:test", 361500))
+        status, state = self.ask("/api/state")
+        self.assertEqual((status, len(state["runs"])), (200, 1))
+        self.assertTrue(self.ask("/api/state?rev=%d" % state["rev"])[1]["same"])
+        self.assertEqual(self.ask("/api/status")[1]["runs"], 1)
+        self.assertEqual(self.ask("/api/delete", {"table": "runs", "id": run["id"]})[0], 200)
+
+    def test_refusals(self):
+        status, doc = self.ask("/api/runs", {"game": "acr", "car": "none", "stage": "none", "time": "1:00"})
+        self.assertEqual(status, 404)
+        self.assertTrue(doc["error"] and doc["fix"])
+        self.assertEqual(self.ask("/api/cars", {"game": "acr", "name": "x"}, {"X-Pace-Notes": "0"})[0], 403)
+        self.assertEqual(self.ask("/api/cars", {"game": "acr", "name": "x"}, {"Origin": "http://other.example"})[0], 403)
+        self.assertEqual(self.ask("/api/state", headers={"Host": "other.example"})[0], 403)
+        self.assertEqual(self.ask("/api/nothing")[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
