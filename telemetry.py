@@ -1,0 +1,286 @@
+"""Telemetry listeners, capture files and the shared memory bridge starter."""
+import collections
+import glob
+import gzip
+import json
+import os
+import re
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+KINDS = ("udp", "ac-shm")
+HEADER = b"PNCAP1\n"
+FRAME = struct.Struct("<dH")
+
+
+class Capture:
+    """One game's datagrams in gzip files, with a new file after each pause in traffic."""
+
+    def __init__(self, folder, game, keep_mb=2000, idle_s=10.0):
+        self.folder, self.game, self.keep_mb, self.idle_s = folder, game, keep_mb, idle_s
+        self.file, self.path, self.last, self.lock = None, None, 0.0, threading.Lock()
+        self.flushed = 0.0
+
+    def write(self, now, data):
+        with self.lock:
+            if self.file is None:
+                os.makedirs(self.folder, mode=0o700, exist_ok=True)
+                stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+                self.path = os.path.join(self.folder, "%s-%s.pncap.gz" % (self.game, stamp))
+                self.file = gzip.open(self.path, "wb", compresslevel=1)
+                self.file.write(HEADER)
+            self.file.write(FRAME.pack(now, len(data)) + data)
+            self.last = now
+            if now - self.flushed > 5.0:
+                self.file.flush()
+                self.flushed = now
+
+    def rest(self, now):
+        """Closes the open file once traffic has stopped, then removes the oldest files above the size kept."""
+        with self.lock:
+            if self.file is None or now - self.last < self.idle_s:
+                return
+            self.file.close()
+            self.file = None
+        files = sorted(glob.glob(os.path.join(self.folder, "*.pncap.gz")), key=os.path.getmtime)
+        total = sum(os.path.getsize(path) for path in files)
+        while files and total > self.keep_mb * 1e6:
+            total -= os.path.getsize(files[0])
+            os.remove(files.pop(0))
+
+
+def read_capture(path):
+    """Yields (time, datagram) from a capture file."""
+    with gzip.open(path, "rb") as fh:
+        if fh.read(len(HEADER)) != HEADER:
+            raise ValueError("%s is not a capture file" % path)
+        while True:
+            head = fh.read(FRAME.size)
+            if len(head) < FRAME.size:
+                return
+            at, size = FRAME.unpack(head)
+            yield at, fh.read(size)
+
+
+class Listener(threading.Thread):
+    """Receives one game's datagrams on a loopback port."""
+
+    def __init__(self, game, port, capture=None):
+        super().__init__(daemon=True)
+        self.game, self.port, self.capture = game, port, capture
+        self.packets = self.bytes = 0
+        self.last = None
+        self.recent = collections.deque(maxlen=4096)
+        self.fault = None
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.settimeout(1.0)
+        try:
+            self.sock.bind(("127.0.0.1", port))
+            self.port = self.sock.getsockname()[1]
+        except OSError as error:
+            self.fault = "port %d: %s" % (port, error.strerror or error)
+
+    def run(self):
+        while self.fault is None:
+            try:
+                data, _ = self.sock.recvfrom(65535)
+            except socket.timeout:
+                if self.capture:
+                    self.capture.rest(time.time())
+                continue
+            except OSError:
+                return
+            now = time.time()
+            self.packets += 1
+            self.bytes += len(data)
+            self.last = now
+            self.recent.append(now)
+            if self.capture:
+                self.capture.write(now, data)
+
+    def stats(self, now):
+        rate = sum(1 for at in tuple(self.recent) if at >= now - 2.0) / 2.0
+        return {"port": self.port, "packets": self.packets, "bytes": self.bytes, "last": self.last,
+                "rate": rate, "fault": self.fault,
+                "capture": os.path.basename(self.capture.path) if self.capture and self.capture.path else None}
+
+
+def find_process(names):
+    """Process id of the first running program whose name is one of names, lower case, or None."""
+    wanted = {name.lower() for name in names}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % pid, "rb") as fh:
+                first = fh.read(4096).split(b"\0")[0].decode("utf-8", "replace")
+        except OSError:
+            continue
+        if first and re.split(r"[\\/]", first)[-1].lower() in wanted:
+            return int(pid)
+    return None
+
+
+def read_environ(pid):
+    with open("/proc/%d/environ" % pid, "rb") as fh:
+        pairs = (item.split(b"=", 1) for item in fh.read().split(b"\0") if b"=" in item)
+        return {key.decode("utf-8", "replace"): value.decode("utf-8", "replace") for key, value in pairs}
+
+
+def bridge_commands(pid, exe, args, environ=read_environ, readlink=os.readlink, exists=os.path.exists):
+    """Ways to start the bridge in a game's Wine server as (label, command, environment), most likely first."""
+    env = environ(pid)
+    folder = os.path.dirname(readlink("/proc/%d/exe" % pid))
+    wine = next((path for path in (os.path.join(folder, name) for name in ("wine64", "wine")) if exists(path)), None)
+    ways = []
+    if wine:
+        try:
+            apart = readlink("/proc/%d/ns/mnt" % pid) != readlink("/proc/self/ns/mnt")
+        except OSError:
+            apart = False
+        if apart:
+            ways.append(("inside the game's container", ["nsenter", "-t", str(pid), "-U", "-m", "--preserve-credentials",
+                                                          "--", wine, exe] + args, env))
+        ways.append(("with the game's Wine", [wine, exe] + args, env))
+        proton = os.path.join(os.path.dirname(os.path.dirname(folder)), "proton")
+        if exists(proton) and env.get("STEAM_COMPAT_DATA_PATH"):
+            keep = {key: value for key, value in os.environ.items()}
+            keep.update({key: env[key] for key in ("STEAM_COMPAT_DATA_PATH", "STEAM_COMPAT_CLIENT_INSTALL_PATH")
+                         if key in env})
+            ways.append(("with proton run", [proton, "run", exe] + args, keep))
+    return ways
+
+
+class Bridge:
+    """Starts the shared memory bridge while its game runs, and stops it after."""
+
+    def __init__(self, game, names, exe, port, state, find=find_process, commands=bridge_commands,
+                 spawn=subprocess.Popen, wait_s=10.0, retry_s=60.0):
+        self.game, self.names, self.exe, self.port, self.state = game, names, exe, port, state
+        self.find, self.commands, self.spawn, self.wait_s, self.retry_s = find, commands, spawn, wait_s, retry_s
+        self.child = None
+        self.way = self.started = self.pid = None
+        self.tried, self.rest_until, self.status = [], 0.0, "waiting for the game"
+        self.remember = os.path.join(state, "bridge-%s.json" % game) if state else None
+
+    def log(self, text):
+        if not self.state:
+            return
+        os.makedirs(self.state, mode=0o700, exist_ok=True)
+        with open(os.path.join(self.state, "bridge.log"), "a", encoding="utf-8") as fh:
+            fh.write("%s %s: %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), self.game, text))
+
+    def stop(self):
+        if self.child and self.child.poll() is None:
+            self.child.terminate()
+        self.child = None
+
+    def tick(self, now, last_packet):
+        if not os.path.exists(self.exe):
+            self.status = "bridge program is not built"
+            return
+        pid = self.find(self.names)
+        if pid is None:
+            if self.child:
+                self.log("game ended, bridge stopped")
+            self.stop()
+            self.pid, self.tried, self.rest_until, self.status = None, [], 0.0, "waiting for the game"
+            return
+        if pid != self.pid:
+            self.stop()
+            self.pid, self.tried, self.rest_until = pid, [], 0.0
+        flowing = last_packet is not None and now - last_packet < 5.0
+        if self.child and self.child.poll() is None:
+            if flowing:
+                if not self.status.startswith("running"):
+                    self.log("pages arrive %s" % self.way)
+                    if self.remember:
+                        with open(self.remember, "w", encoding="utf-8") as fh:
+                            json.dump({"way": self.way}, fh)
+                self.status = "running " + self.way
+                return
+            if now - self.started < self.wait_s:
+                return
+            self.log("no pages after %.0f s %s" % (self.wait_s, self.way))
+            self.stop()
+        elif self.child:
+            self.log("bridge ended %s with status %s" % (self.way, self.child.poll()))
+            self.child = None
+        if now < self.rest_until:
+            return
+        try:
+            ways = self.commands(pid, self.exe, ["127.0.0.1", str(self.port)])
+        except OSError as error:
+            self.status = "cannot read the game's process: %s" % (error.strerror or error)
+            return
+        first = None
+        if self.remember and os.path.exists(self.remember):
+            try:
+                with open(self.remember, encoding="utf-8") as fh:
+                    first = json.load(fh).get("way")
+            except (OSError, ValueError):
+                first = None
+        ways.sort(key=lambda way: way[0] != first)
+        left = [way for way in ways if way[0] not in self.tried]
+        if not left:
+            self.tried, self.rest_until = [], now + self.retry_s
+            self.status = "bridge could not reach the game; see bridge.log"
+            return
+        label, command, env = left[0]
+        self.tried.append(label)
+        try:
+            log = open(os.path.join(self.state, "bridge.log"), "a") if self.state else subprocess.DEVNULL
+            self.child = self.spawn(command, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                    cwd=os.path.dirname(self.exe))
+        except OSError as error:
+            self.log("could not start %s: %s" % (label, error.strerror or error))
+            return
+        self.way, self.started, self.status = label, now, "starting " + label
+        self.log("started %s" % label)
+
+
+class Telemetry:
+    """Every game's listener and bridge."""
+
+    def __init__(self, config, state, checkout):
+        options = config.get("telemetry") or {}
+        folder = os.path.join(state, "captures") if state else None
+        self.listeners, self.bridges = {}, {}
+        for game in config["games"]:
+            want = game.get("telemetry")
+            if not want:
+                continue
+            capture = Capture(folder, game["id"], options.get("keep_mb", 2000)) if folder and options.get("capture") else None
+            self.listeners[game["id"]] = Listener(game["id"], want["port"], capture)
+            if want.get("kind") == "ac-shm":
+                exe = os.path.expanduser(options.get("bridge") or os.path.join(checkout, "bridge", "build",
+                                                                               "pace-notes-bridge.exe"))
+                self.bridges[game["id"]] = Bridge(game["id"], game.get("processes", []), exe,
+                                                  self.listeners[game["id"]].port, state)
+
+    def start(self):
+        for listener in self.listeners.values():
+            listener.start()
+        if self.bridges:
+            threading.Thread(target=self.watch, daemon=True).start()
+
+    def watch(self):
+        while True:
+            for game, bridge in self.bridges.items():
+                try:
+                    bridge.tick(time.time(), self.listeners[game].last)
+                except Exception as error:
+                    print("bridge %s: %s" % (game, error), file=sys.stderr)
+            time.sleep(2.0)
+
+    def stats(self):
+        now = time.time()
+        found = {}
+        for game, listener in self.listeners.items():
+            found[game] = listener.stats(now)
+            found[game]["bridge"] = self.bridges[game].status if game in self.bridges else None
+        return found
