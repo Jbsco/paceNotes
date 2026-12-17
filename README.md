@@ -26,7 +26,7 @@ Open <http://127.0.0.1:8772/>.
 
 ## Use
 
-On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same.
+On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same. Each plan step that names a car shows a small calendar of that car's runs by day.
 
 From a terminal:
 
