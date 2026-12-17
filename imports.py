@@ -147,6 +147,62 @@ def acr_selection(data):
     return found
 
 
+WEEKEND_RESULTS = b"RaceEventRallyWeekendResultsComponent\x00"
+WEEKEND_SETTINGS = b"RaceEventRaceSettingsRallyWeekendComponent\x00"
+PLAYER = "LOCAL_PLAYER"
+
+
+def acr_weekend(data):
+    """Every driver's stage times of a rally weekend kept in an Assetto Corsa Rally save, or None."""
+    at, size = data.find(WEEKEND_RESULTS), len(data)
+    if at < 0:
+        return None
+
+    def text(off):
+        n = struct.unpack_from("<i", data, off)[0]
+        if not 1 <= n <= 200 or off + 4 + n > size or data[off + 4 + n - 1] != 0:
+            raise ValueError("no text at %d" % off)
+        return data[off + 4:off + 4 + n - 1].decode("ascii", "replace"), off + 4 + n
+
+    drivers = []
+    try:
+        off = at + len(WEEKEND_RESULTS)
+        people = struct.unpack_from("<ii", data, off)[1]
+        off += 8
+        if not 1 <= people <= 500:
+            return None
+        for _ in range(people):
+            name, off = text(off)
+            count = struct.unpack_from("<i", data, off)[0]
+            off += 4
+            if not 0 <= count <= 100:
+                return None
+            stages = []
+            for _ in range(count):
+                off = text(off)[1] + 12
+                car, off = text(off)
+                marks = struct.unpack_from("<i", data, off)[0]
+                off += 4
+                if not 1 <= marks <= 64:
+                    return None
+                clock = [struct.unpack_from("<iff", data, off + 12 * k)[1] for k in range(marks)]
+                off += 12 * marks
+                penalty = struct.unpack_from("<f", data, off)[0]
+                off += 12
+                stages.append({"car": car, "time_ms": int(round(clock[-1] * 1000)),
+                               "splits_ms": [int(round(value * 1000)) for value in clock[1:-1]],
+                               "penalty_ms": int(round(penalty * 1000)) if 0 < penalty < 36000 else 0})
+            drivers.append({"name": name, "stages": stages})
+    except (ValueError, struct.error):
+        return None
+    name, settings = None, data.find(WEEKEND_SETTINGS)
+    if settings >= 0:
+        found = re.search(rb"[\x05-\x40]\x00\x00\x00((?!RaceEvent)[A-Za-z0-9]*Weekend[A-Za-z0-9]*)\x00",
+                          data[settings + len(WEEKEND_SETTINGS):settings + 4096])
+        name = found.group(1).decode("ascii") if found else None
+    return {"name": name, "drivers": drivers}
+
+
 class Importer:
     """Imports past sittings and saved stage records for each game whose config names a source."""
 
@@ -231,7 +287,8 @@ class Importer:
             if self.save_stamp.get(game["id"]) == stamp:
                 continue
             with open(path, "rb") as fh:
-                records = acr_records(fh.read())
+                data = fh.read()
+            records, weekend = acr_records(data), acr_weekend(data)
             self.save_stamp[game["id"]] = stamp
             self.status[game["id"]] = "%d records in the save" % len(records)
             for record in records:
@@ -257,7 +314,46 @@ class Importer:
                                       "note": "From the save, event %s." % record["event"] if record["event"] else None,
                                       "who": "import", "created": now})
                 added += 1
+            if weekend:
+                self.weekend(game["id"], weekend, now)
         return added
+
+    def weekend(self, game, found, now):
+        """Puts the player's stages of a rally weekend in one rally, each with its leg, penalty, place and field."""
+        store = self.panel.store
+
+        def whole(stage):
+            return stage["time_ms"] + stage["penalty_ms"]
+
+        me = next((driver for driver in found["drivers"] if driver["name"] == PLAYER), None)
+        rally, done = None, 0
+        for leg, stage in enumerate(me["stages"] if me else [], 1):
+            run = store.one("SELECT * FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 AND at > ? "
+                            "ORDER BY at DESC", (game, stage["time_ms"], now - 86400))
+            if not run or (leg > 1 and rally is None):
+                break
+            if leg == 1:
+                rally = run["rally"] or store.insert("rallies", {
+                    "at": run["at"], "game": game, "name": words(found["name"]) if found["name"] else "Rally weekend",
+                    "car": run["car"], "who": "import", "created": now})
+            times = sorted(whole(driver["stages"][leg - 1]) for driver in found["drivers"]
+                           if len(driver["stages"]) >= leg)
+            if run["rally"] is None:
+                store.write("UPDATE runs SET rally = ?, leg = ?, penalty_ms = ? WHERE id = ?",
+                            (rally, leg, stage["penalty_ms"] or None, run["id"]))
+            if run["rally"] in (None, rally) and run["position"] is None:
+                store.write("UPDATE runs SET position = ?, field = ? WHERE id = ?",
+                            (times.index(whole(stage)) + 1, len(times), run["id"]))
+            done = leg
+        if rally and done:
+            totals = sorted(sum(whole(stage) for stage in driver["stages"][:done]) for driver in found["drivers"]
+                            if len(driver["stages"]) >= done)
+            place = totals.index(sum(whole(stage) for stage in me["stages"][:done])) + 1
+            row = store.one("SELECT position, field, legs FROM rallies WHERE id = ?", (rally,))
+            if (row["position"], row["field"], row["legs"]) != (place, len(totals), done):
+                store.write("UPDATE rallies SET position = ?, field = ?, legs = ? WHERE id = ?",
+                            (place, len(totals), done, rally))
+        return done
 
     def selection(self, game_id):
         """Car and stage rows of the event last chosen in a game's save, added when new, or None."""

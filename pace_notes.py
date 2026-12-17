@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS cars(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name
 CREATE TABLE IF NOT EXISTS stages(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, location TEXT,
   km REAL, surface TEXT, note TEXT, who TEXT, created REAL, UNIQUE(game, name));
 CREATE TABLE IF NOT EXISTS rallies(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, name TEXT NOT NULL,
-  car INTEGER, note TEXT, who TEXT, created REAL);
+  car INTEGER, note TEXT, who TEXT, created REAL, position INTEGER, field INTEGER, legs INTEGER);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, car INTEGER NOT NULL,
   stage INTEGER NOT NULL, time_ms INTEGER, finished INTEGER NOT NULL, position INTEGER, field INTEGER,
   ref_ms INTEGER, offs INTEGER, spins INTEGER, rolls INTEGER, abs TEXT, tcs TEXT, gears TEXT, conditions TEXT,
@@ -262,10 +262,12 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
-        for table, column in (("cars", "code"), ("stages", "code"), ("runs", "splits"), ("runs", "source"),
-                              ("runs", "ext"), ("seat", "ext")):
+        for table, column, kind in (("cars", "code", "TEXT"), ("stages", "code", "TEXT"), ("runs", "splits", "TEXT"),
+                                    ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
+                                    ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
+                                    ("rallies", "legs", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
-                self.db.execute("ALTER TABLE %s ADD COLUMN %s TEXT" % (table, column))
+                self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
         if path != ":memory:":
             os.chmod(path, 0o600)
