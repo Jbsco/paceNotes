@@ -42,6 +42,15 @@ class Acr(unittest.TestCase):
         self.assertEqual((r["gear"], r["rpm"], r["status"], r["stage_time"]), ("3", 5200, "live", 61.234))
         self.assertAlmostEqual(r["speed_kmh"], 101.5, places=3)
 
+    def test_clock_text(self):
+        physics = struct.pack("<ifffiiff", 10, 0.5, 0.0, 30.0, 4, 5200, -0.2, 101.5) + b"\0" * 64
+        graphics = bytearray(400)
+        graphics[12:12 + 18] = "02:14.017".encode("utf-16-le")
+        struct.pack_into("<f", graphics, 156, 2100.0)
+        r = decode.acr(page(b"p", physics), page(b"g", bytes(graphics)))
+        self.assertAlmostEqual(r["stage_time"], 134.017, places=3)
+        self.assertIsNone(r["status"], "a status field left at zero is not read as off")
+
     def test_refuses(self):
         physics = struct.pack("<ifffiiff", 10, 3.0, 0.0, 30.0, 4, 5200, 0.0, 50.0) + b"\0" * 64
         self.assertIsNone(decode.acr(page(b"p", physics), None))

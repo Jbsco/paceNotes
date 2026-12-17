@@ -1,4 +1,5 @@
 """Decoders of a few telemetry fields for the live strip, each range checked."""
+import re
 import struct
 
 GEARS_DR2 = {-1: "R", 0: "N"}
@@ -43,8 +44,11 @@ def acr(physics, graphics):
         status, = struct.unpack_from("<i", g, 4)
         current_ms, = struct.unpack_from("<i", g, 140)
         distance, = struct.unpack_from("<f", g, 156)
-        reading["status"] = {0: "off", 1: "replay", 2: "live", 3: "pause"}.get(status)
-        if 0 <= current_ms <= 36000 * 1000:
+        reading["status"] = {1: "replay", 2: "live", 3: "pause"}.get(status)
+        clock = re.fullmatch(r"(\d+):(\d\d)\.(\d{3})", g[12:42].decode("utf-16-le", "replace").split("\x00")[0])
+        if clock:
+            reading["stage_time"] = int(clock.group(1)) * 60 + int(clock.group(2)) + int(clock.group(3)) / 1000
+        elif 0 < current_ms <= 36000 * 1000:
             reading["stage_time"] = current_ms / 1000.0
         if 0 <= distance < 1e6:
             reading["distance"] = distance
