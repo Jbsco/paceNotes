@@ -228,6 +228,10 @@ class Http(unittest.TestCase):
         self.assertEqual(self.ask("/api/state", headers={"Host": "other.example"})[0], 403)
         self.assertEqual(self.ask("/api/nothing")[0], 404)
 
+    def test_page_files(self):
+        for path in ("/", "/app.js", "/app.css", "/api", "/timing"):
+            self.assertEqual(self.ask(path)[0], 200, path)
+
 
 if __name__ == "__main__":
     unittest.main()
