@@ -1,4 +1,5 @@
 """Follows a game's stage clock through start, pauses and finish, and keeps a trace of each run."""
+import bisect
 import json
 import math
 import zlib
@@ -7,6 +8,7 @@ HOLD_S = 1.5
 SAMPLE_M = 5.0
 STOP_KMH = 3.0
 STOP_S = 3.0
+SECTION_M = 500.0
 
 
 class Follower:
@@ -93,6 +95,46 @@ class Follower:
                                  round(reading["throttle"], 3), round(reading["brake"], 3),
                                  round(reading["steer"], 3), reading["gear"], int(reading["rpm"])]
                                 + ([round(position[0], 1), round(position[2], 1)] if position else []))
+
+
+def measures(trace):
+    """Throttle and brake use of a trace, as shares of its rows."""
+    if not trace:
+        return None
+    count, throttle = len(trace), sorted(row[3] for row in trace)
+    return {"median_throttle": throttle[count // 2],
+            "full_throttle": sum(1 for row in trace if row[3] > 0.9) / count,
+            "coasting": sum(1 for row in trace if row[3] < 0.05 and row[4] < 0.05) / count,
+            "brake_applications": sum(1 for i, row in enumerate(trace)
+                                      if row[4] > 0.1 and (i == 0 or trace[i - 1][4] <= 0.1))}
+
+
+def clock_at(trace, marks, metres):
+    """A trace's clock at a distance, on a straight line between its two nearest rows."""
+    hi = bisect.bisect_right(marks, metres)
+    if hi <= 0:
+        return trace[0][1]
+    if hi >= len(trace):
+        return trace[-1][1]
+    a, b = trace[hi - 1], trace[hi]
+    return a[1] + (b[1] - a[1]) * (metres - a[0]) / ((b[0] - a[0]) or 1.0)
+
+
+def sections(trace, other, size=SECTION_M):
+    """Seconds lost (above zero) or gained against another trace, for each stretch of the distance both cover."""
+    if not trace or not other:
+        return []
+    marks, theirs = [row[0] for row in trace], [row[0] for row in other]
+    end, out, start = min(marks[-1], theirs[-1]), [], 0.0
+    while start < end:
+        stop = min(start + size, end)
+        if stop - start < size / 5 and out:
+            break
+        mine = clock_at(trace, marks, stop) - clock_at(trace, marks, start)
+        ref = clock_at(other, theirs, stop) - clock_at(other, theirs, start)
+        out.append({"from": round(start), "to": round(stop), "seconds": round(mine - ref, 3)})
+        start = stop
+    return out
 
 
 def pack(trace):
