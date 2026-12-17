@@ -16,6 +16,7 @@ HELP = """pace-notes: command line client of the Pace Notes panel. It asks the r
           [--penalty TIME] [--note TEXT] [--again]
                                           record one stage run; TIME is the stage time, or dnf
   runs [--game G] [--limit N]
+  lookback [--game G] [--sitting ID]      a sitting's runs, each against the best run before it
   seat add GAME MINUTES [--at TIME | --undated] [--source manual|steam] [--note TEXT]
                                           record seat time the watch did not see
   seat [--game G] [--limit N]
@@ -208,6 +209,51 @@ def cmd_runs(args):
     show(args, doc, text)
 
 
+def cmd_lookback(args):
+    query = "&".join("%s=%s" % pair for pair in (("game", args.game), ("sitting", args.sitting)) if pair[1])
+    doc = call("/api/lookback" + ("?" + query if query else ""))
+
+    def gap(run):
+        if not run["finished"]:
+            return "dnf"
+        if run["gap_ms"] is None:
+            return "first run"
+        return "%+.3f s%s" % (run["gap_ms"] / 1000, ", new best" if run["new_best"] else "")
+
+    def text(doc):
+        seat = doc["sitting"]
+        if not seat:
+            print("no sitting with a start time yet")
+            return
+        print("sitting %d  %s  %s  %s in the seat%s" % (seat["id"], seat["game"], when(seat["start"]),
+                                                      span(seat["seconds"]), "  open" if seat["open"] else ""))
+        if not doc["runs"]:
+            print("no runs in this sitting")
+            return
+
+        def figure(run, key, form):
+            return "-" if not run["trace"] else form % run["trace"][key]
+
+        table(doc["runs"], [
+            ("RUN", lambda r: r["id"]), ("WHEN", lambda r: time.strftime("%H:%M", time.localtime(r["at"]))),
+            ("CAR", lambda r: r["car_name"]), ("STAGE", lambda r: r["stage_name"]),
+            ("TIME", lambda r: pace_notes.format_ms(r["time_ms"]) if r["finished"] else "dnf"),
+            ("TO BEST BEFORE", gap), ("TOP KM/H", lambda r: figure(r, "top_kmh", "%.0f")),
+            ("MEDIAN THROTTLE", lambda r: "-" if not r["trace"] else "%.0f %%" % (100 * r["trace"]["median_throttle"])),
+            ("ABOVE 90 %", lambda r: "-" if not r["trace"] else "%.0f %%" % (100 * r["trace"]["full_throttle"])),
+            ("BRAKES", lambda r: figure(r, "brake_applications", "%d")),
+            ("PAUSES", lambda r: figure(r, "pauses", "%d")), ("STOPS", lambda r: figure(r, "stops", "%d"))])
+        for run in doc["runs"]:
+            against = run["against"]
+            if not against or not against["sections"]:
+                continue
+            print("run %d against run %d (%s), seconds lost (+) or gained (-) by stretch:" % (
+                run["id"], against["run"], pace_notes.format_ms(against["time_ms"])))
+            print("  " + "  ".join("%.1f-%.1f km %+.1f" % (s["from"] / 1000, s["to"] / 1000, s["seconds"])
+                                   for s in against["sections"]))
+    show(args, doc, text)
+
+
 def cmd_seat_add(args):
     show(args, call("/api/seat", given(args, "game", "minutes", "at", "undated", "source", "note")), said("seat row"))
 
@@ -353,7 +399,8 @@ def build():
     for name, run, options in (("status", cmd_status, ()), ("games", cmd_games, ()), ("cars", cmd_cars, ("game",)),
                                ("stages", cmd_stages, ("game",)), ("runs", cmd_runs, ("game", "limit")),
                                ("changes", cmd_changes, ("kind", "limit")), ("notes", cmd_notes, ("kind", "limit")),
-                               ("rallies", cmd_rallies, ()), ("init", cmd_init, ())):
+                               ("rallies", cmd_rallies, ()), ("init", cmd_init, ()),
+                               ("lookback", cmd_lookback, ("game", "sitting"))):
         leaf(top, name, run, options=options)
     leaf(branch("car"), "add", cmd_car_add, ("game", "name"), ("drive", "class", "note"))
     leaf(branch("stage"), "add", cmd_stage_add, ("game", "name"), ("location", "km", "surface", "note"))
