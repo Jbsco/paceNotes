@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS cars(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name
 CREATE TABLE IF NOT EXISTS stages(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, location TEXT,
   km REAL, surface TEXT, note TEXT, who TEXT, created REAL, UNIQUE(game, name));
 CREATE TABLE IF NOT EXISTS rallies(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, name TEXT NOT NULL,
-  car INTEGER, note TEXT, who TEXT, created REAL);
+  car INTEGER, note TEXT, who TEXT, created REAL, position INTEGER, field INTEGER, legs INTEGER);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, car INTEGER NOT NULL,
   stage INTEGER NOT NULL, time_ms INTEGER, finished INTEGER NOT NULL, position INTEGER, field INTEGER,
   ref_ms INTEGER, offs INTEGER, spins INTEGER, rolls INTEGER, abs TEXT, tcs TEXT, gears TEXT, conditions TEXT,
@@ -262,10 +262,12 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
-        for table, column in (("cars", "code"), ("stages", "code"), ("runs", "splits"), ("runs", "source"),
-                              ("runs", "ext"), ("seat", "ext")):
+        for table, column, kind in (("cars", "code", "TEXT"), ("stages", "code", "TEXT"), ("runs", "splits", "TEXT"),
+                                    ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
+                                    ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
+                                    ("rallies", "legs", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
-                self.db.execute("ALTER TABLE %s ADD COLUMN %s TEXT" % (table, column))
+                self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
         if path != ":memory:":
             os.chmod(path, 0o600)
@@ -516,6 +518,26 @@ class Panel:
             "now": clean(body, "now", 120, True), "why": clean(body, "why", 400), "who": who,
             "created": time.time()})
         return self.row("changes", ident)
+
+    def set_run_rally(self, ident, body):
+        """Puts a logged run in a rally as a leg, or takes it out with rally none."""
+        run = self.row("runs", ident)
+        given = body.get("rally")
+        if given in (None, "") or str(given).strip().lower() == "none":
+            self.store.write("UPDATE runs SET rally = NULL, leg = NULL, penalty_ms = NULL WHERE id = ?", (run["id"],))
+            return self.row("runs", run["id"])
+        rally = self.row("rallies", given)
+        if rally["game"] != run["game"]:
+            raise Problem("rally %d belongs to game %s" % (rally["id"], rally["game"]),
+                          "give a rally of game %s" % run["game"])
+        leg = count(body, "leg", 1, 999)
+        if leg is None:
+            last = self.store.one("SELECT max(leg) AS leg FROM runs WHERE rally = ? AND id != ?", (rally["id"], run["id"]))
+            leg = (last["leg"] or 0) + 1
+        penalty = parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None
+        self.store.write("UPDATE runs SET rally = ?, leg = ?, penalty_ms = ? WHERE id = ?",
+                         (rally["id"], leg, penalty, run["id"]))
+        return self.row("runs", run["id"])
 
     def set_verdict(self, ident, body):
         row = self.row("changes", ident)
@@ -842,6 +864,8 @@ class Panel:
                              "(%s), note" % "/".join(SEAT_SOURCES),
                 "/api/changes": "kind (%s), area, now; optional was, game, car, why, at" % "/".join(CHANGE_KINDS),
                 "/api/changes/ID/verdict": "verdict (%s, or none to clear); optional note" % "/".join(VERDICTS),
+                "/api/runs/ID/rally": "rally (an id, or none to take the run out); optional leg (next one when left "
+                                      "out), penalty",
                 "/api/plan": "title; optional game, car, drill, criterion, status (%s)" % "/".join(STATUSES),
                 "/api/plan/ID": "status and, or, pos (1 is first)",
                 "/api/notes": "text; optional kind (%s), game, car, stage, at" % "/".join(NOTE_KINDS),
@@ -961,6 +985,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.set_timing(body))
         if len(parts) == 5 and parts[:3] == ["", "api", "changes"] and parts[4] == "verdict":
             return self.answer(200, panel.set_verdict(parts[3], body))
+        if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "rally":
+            return self.answer(200, panel.set_run_rally(parts[3], body))
         if len(parts) == 4 and parts[:3] == ["", "api", "plan"]:
             return self.answer(200, panel.set_plan(parts[3], body))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)

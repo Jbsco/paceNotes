@@ -15,6 +15,8 @@ HELP = """pace-notes: command line client of the Pace Notes panel. It asks the r
           [--conditions TEXT] [--difficulty TEXT] [--focus TEXT] [--rally ID] [--leg N]
           [--penalty TIME] [--note TEXT] [--again]
                                           record one stage run; TIME is the stage time, or dnf
+  run rally ID RALLY|none [--leg N] [--penalty TIME]
+                                          put a logged run in a rally as a leg, or take it out
   runs [--game G] [--limit N]
   lookback [--game G] [--sitting ID]      a sitting's runs, each against the best run before it
   seat add GAME MINUTES [--at TIME | --undated] [--source manual|steam] [--note TEXT]
@@ -272,6 +274,12 @@ def cmd_change_add(args):
     show(args, call("/api/changes", body), said("change"))
 
 
+def cmd_run_rally(args):
+    body = given(args, "rally", "leg", "penalty")
+    show(args, call("/api/runs/%d/rally" % args.id, body), lambda row: print(
+        "run %d: %s" % (row["id"], "in no rally" if row["rally"] is None else "rally %d, leg %d" % (row["rally"], row["leg"]))))
+
+
 def cmd_change_verdict(args):
     body = given(args, "verdict", "note")
     show(args, call("/api/changes/%d/verdict" % args.id, body), lambda row: print("change %d: %s" % (
@@ -404,9 +412,11 @@ def build():
         leaf(top, name, run, options=options)
     leaf(branch("car"), "add", cmd_car_add, ("game", "name"), ("drive", "class", "note"))
     leaf(branch("stage"), "add", cmd_stage_add, ("game", "name"), ("location", "km", "surface", "note"))
-    leaf(branch("run"), "add", cmd_run_add, ("game", "car", "stage", "time"),
+    run = branch("run")
+    leaf(run, "add", cmd_run_add, ("game", "car", "stage", "time"),
          ("at", "pos", "field", "ref", "offs", "spins", "rolls", "abs", "tcs", "gears", "conditions", "difficulty",
           "focus", "rally", "leg", "penalty", "note"), ("again",))
+    leaf(run, "rally", cmd_run_rally, (whole, "rally"), ("leg", "penalty"))
     leaf(branch("seat", cmd_seat, ("game", "limit")), "add", cmd_seat_add, ("game", "minutes"),
          ("at", "source", "note"), ("undated",))
     change = branch("change")

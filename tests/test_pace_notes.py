@@ -111,6 +111,22 @@ class Rows(unittest.TestCase):
         self.assertEqual((doc["total_ms"], doc["stages_finished"], doc["stages_not_finished"]), (550000, 2, 1))
         self.assertEqual(self.problem(self.panel.delete, {"table": "rallies", "id": rally["id"]}).status, 409)
 
+    def test_logged_run_joins_rally(self):
+        rally = self.panel.add_rally({"game": "acr", "name": "Wales weekend"}, "test")
+        base = {"game": "acr", "car": "impreza", "stage": "hafren"}
+        first = self.panel.add_run(dict(base, time="4:00.000"), "test")["id"]
+        second = self.panel.add_run(dict(base, time="4:10.000"), "test")["id"]
+        self.assertEqual(self.panel.set_run_rally(first, {"rally": rally["id"]})["leg"], 1)
+        got = self.panel.set_run_rally(second, {"rally": rally["id"], "penalty": "0:10"})
+        self.assertEqual((got["rally"], got["leg"], got["penalty_ms"]), (rally["id"], 2, 10000))
+        self.assertEqual(self.panel.rally(rally["id"])["total_ms"], 500000)
+        self.assertEqual(self.panel.set_run_rally(second, {"rally": rally["id"], "leg": 5})["leg"], 5)
+        out = self.panel.set_run_rally(first, {"rally": "none"})
+        self.assertEqual((out["rally"], out["leg"], out["penalty_ms"]), (None, None, None))
+        other = self.panel.add_rally({"game": "dr2", "name": "Other"}, "test")
+        self.assertIn("belongs to game", self.problem(self.panel.set_run_rally, first, {"rally": other["id"]}).error)
+        self.assertEqual(self.problem(self.panel.set_run_rally, 999, {"rally": rally["id"]}).status, 404)
+
     def test_seat_rows(self):
         dated = self.panel.add_seat({"game": "acr", "minutes": 30, "at": "2026-12-16T20:00"}, "test")
         self.assertEqual(dated["seconds"], 1800)

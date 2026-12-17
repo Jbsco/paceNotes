@@ -42,6 +42,7 @@ From a terminal:
     pace-notes run add acr impreza hafren 4:12.300 --offs 1 --focus "exits"
     pace-notes run add acr impreza hafren dnf --at 2026-01-31T18:30
     pace-notes change add rig "Wheel rotation" 900 --was 1440 --why "overcorrection"
+    pace-notes run rally 12 1 --leg 2
     pace-notes rally show 1
 
 `pace-notes --help` lists every form. `--json` gives one JSON document. Errors read `error: <what>. fix: <what to do>`. Exit codes are 0 for success, 2 for no answer, 3 for a refusal and 4 for not found. `GET /api` describes the HTTP API.
@@ -81,6 +82,7 @@ Every 60 s by default, the service reads two kinds of file and adds new rows. Ea
 
 - Steam's process log (`steam_logs` in config) records a start and an end for each game session. Each session that no seat row of its game overlaps becomes a dated sitting. One undated row per game keeps play time that Steam counts and no dated row covers, so totals match Steam's.
 - Assetto Corsa Rally's save (`save` of game `acr`) keeps stage records with split times and a date. Each new record becomes a run, and its car and stage are added when new. Records from a challenge event name that event in their note.
+- That save also keeps every driver's stage times while a rally weekend is under way. The player's stages go in one rally as its legs, each with its place on that stage, and the rally shows its place after its latest leg.
 
 ## Config and data
 

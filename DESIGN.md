@@ -23,3 +23,11 @@ Each run is set against the best finished run before it on that stage in that ca
 A run belongs to a sitting when it starts between two minutes before that sitting's start and two minutes after its end.
 
 We compute figures from a trace on its first read and keep them in memory, since a stored trace does not change.
+
+## D14. Rally weekends from the save (2026-12-17)
+
+While a rally weekend is under way, Assetto Corsa Rally's save keeps every driver's stage times. On each save write, the importer reads them. It matches each of the player's stages to a logged run by its time and puts those runs in one rally, in leg order. That rally is created when the first stage finds its run.
+
+Beside each stage time the save keeps a time penalty in seconds. Each leg gets that penalty and its place among all drivers on that stage. The rally gets its place by summed times after its latest leg. Places and totals count penalties.
+
+`POST /api/runs/ID/rally` puts any logged run in a rally, or takes it out, so a run keeps its trace and splits when it moves. A run put in another rally by hand stays there, and a place entered by hand stays.
