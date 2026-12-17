@@ -797,23 +797,36 @@ function renderRallies() {
     const legs = ui.doc.runs.filter((run) => run.rally === rally.id)
       .sort((a, b) => (a.leg == null) - (b.leg == null) || a.leg - b.leg || a.at - b.at);
     let sum = 0;
+    const loose = ui.doc.runs.filter((run) => run.game === rally.game && run.rally == null).slice(0, 20);
+    const pick = h("select", { "aria-label": "Put a logged run in this rally", hidden: !loose.length },
+      h("option", { value: "", text: "Add a logged run" }),
+      loose.map((run) => h("option", { value: run.id, text: fmtWhen(run.at) + ", " + stages.get(run.stage).name + ", "
+        + (run.finished ? fmtMs(run.time_ms) : "did not finish") })));
+    const move = async (run, to) => {
+      try {
+        await call("/api/runs/" + run + "/rally", { rally: to });
+        await load(true);
+      } catch (error) { fault(error.message); }
+    };
+    pick.onchange = () => { if (pick.value) move(pick.value, rally.id); };
     const done = legs.filter((run) => run.finished);
     const total = done.reduce((t, run) => t + run.time_ms + (run.penalty_ms || 0), 0);
     return h("div", { class: "rally" },
       h("header", {}, h("h3", { text: rally.name }),
         h("span", { text: [gameName(rally.game), rally.car && cars.get(rally.car).name, fmtWhen(rally.at)].filter(Boolean).join(", ") }),
         h("span", { class: "total", text: done.length ? "Total " + fmtMs(total) : "" }),
-        h("button", { type: "button", text: "Add a stage run", onclick: () => formRun(rally) }), delButton("rallies", rally.id)),
+        h("button", { type: "button", text: "Add a stage run", onclick: () => formRun(rally) }), pick, delButton("rallies", rally.id)),
       rally.note ? h("p", { class: "empty", text: rally.note }) : null,
       legs.length ? h("div", { class: "wrap" }, h("table", {},
         h("tr", {}, h("th", { class: "n", text: "Leg" }), h("th", { text: "Stage" }), h("th", { class: "n", text: "Time" }),
-          h("th", { class: "n", text: "Penalty" }), h("th", { class: "n", text: "Running total" }), h("th", { text: "Note" })),
+          h("th", { class: "n", text: "Penalty" }), h("th", { class: "n", text: "Running total" }), h("th", { text: "Note" }), h("th", {})),
         legs.map((run) => {
           if (run.finished) sum += run.time_ms + (run.penalty_ms || 0);
           return h("tr", {}, h("td", { class: "n", text: run.leg || "" }), h("td", { text: stages.get(run.stage).name }),
             h("td", { class: "n", text: run.finished ? fmtMs(run.time_ms) : "did not finish" }),
             h("td", { class: "n", text: fmtMs(run.penalty_ms) }), h("td", { class: "n", text: run.finished ? fmtMs(sum) : "" }),
-            h("td", { class: "long", text: run.note || "" }));
+            h("td", { class: "long", text: run.note || "" }),
+            h("td", { class: "act" }, h("button", { class: "quiet", type: "button", text: "Take out", onclick: () => move(run.id, "none") })));
         }))) : empty("No stage runs in this rally yet."));
   }));
 }
