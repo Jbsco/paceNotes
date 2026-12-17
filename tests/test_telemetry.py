@@ -115,6 +115,20 @@ class Bridges(unittest.TestCase):
         self.bridge = telemetry.Bridge("acr", ["acr.exe"], self.exe, 20778, self.folder.name,
                                        find=lambda names: self.pid, commands=ways, spawn=spawn)
 
+    def test_way_that_worked_starts_again(self):
+        self.pid = 4242
+        self.bridge.tick(100.0, None)
+        self.bridge.tick(111.0, None)
+        self.assertEqual(self.spawned[-1][0], "two")
+        self.bridge.tick(113.0, 112.5)
+        self.assertEqual(self.bridge.status, "running two")
+        for at in (1013.0, 1915.0):
+            self.bridge.child.code = 0
+            self.bridge.tick(at, at - 900)
+            self.assertEqual(self.spawned[-1][0], "two", "a bridge that left after a quiet time starts the same way")
+            self.bridge.tick(at + 2, at + 1.5)
+            self.assertEqual(self.bridge.status, "running two")
+
     def test_waits_then_tries_each_way(self):
         self.bridge.tick(100.0, None)
         self.assertEqual((self.spawned, self.bridge.status), ([], "waiting for the game"))

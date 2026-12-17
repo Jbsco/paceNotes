@@ -212,6 +212,7 @@ class Bridge:
         if self.child and self.child.poll() is None:
             if flowing:
                 if not self.status.startswith("running"):
+                    self.tried = []
                     self.log("pages arrive %s" % self.way)
                     if self.remember:
                         with open(self.remember, "w", encoding="utf-8") as fh:
