@@ -517,6 +517,26 @@ class Panel:
             "created": time.time()})
         return self.row("changes", ident)
 
+    def set_run_rally(self, ident, body):
+        """Puts a logged run in a rally as a leg, or takes it out with rally none."""
+        run = self.row("runs", ident)
+        given = body.get("rally")
+        if given in (None, "") or str(given).strip().lower() == "none":
+            self.store.write("UPDATE runs SET rally = NULL, leg = NULL, penalty_ms = NULL WHERE id = ?", (run["id"],))
+            return self.row("runs", run["id"])
+        rally = self.row("rallies", given)
+        if rally["game"] != run["game"]:
+            raise Problem("rally %d belongs to game %s" % (rally["id"], rally["game"]),
+                          "give a rally of game %s" % run["game"])
+        leg = count(body, "leg", 1, 999)
+        if leg is None:
+            last = self.store.one("SELECT max(leg) AS leg FROM runs WHERE rally = ? AND id != ?", (rally["id"], run["id"]))
+            leg = (last["leg"] or 0) + 1
+        penalty = parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None
+        self.store.write("UPDATE runs SET rally = ?, leg = ?, penalty_ms = ? WHERE id = ?",
+                         (rally["id"], leg, penalty, run["id"]))
+        return self.row("runs", run["id"])
+
     def set_verdict(self, ident, body):
         row = self.row("changes", ident)
         verdict = choice(body, "verdict", VERDICTS + ("none",), True)
@@ -842,6 +862,8 @@ class Panel:
                              "(%s), note" % "/".join(SEAT_SOURCES),
                 "/api/changes": "kind (%s), area, now; optional was, game, car, why, at" % "/".join(CHANGE_KINDS),
                 "/api/changes/ID/verdict": "verdict (%s, or none to clear); optional note" % "/".join(VERDICTS),
+                "/api/runs/ID/rally": "rally (an id, or none to take the run out); optional leg (next one when left "
+                                      "out), penalty",
                 "/api/plan": "title; optional game, car, drill, criterion, status (%s)" % "/".join(STATUSES),
                 "/api/plan/ID": "status and, or, pos (1 is first)",
                 "/api/notes": "text; optional kind (%s), game, car, stage, at" % "/".join(NOTE_KINDS),
@@ -961,6 +983,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.set_timing(body))
         if len(parts) == 5 and parts[:3] == ["", "api", "changes"] and parts[4] == "verdict":
             return self.answer(200, panel.set_verdict(parts[3], body))
+        if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "rally":
+            return self.answer(200, panel.set_run_rally(parts[3], body))
         if len(parts) == 4 and parts[:3] == ["", "api", "plan"]:
             return self.answer(200, panel.set_plan(parts[3], body))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
