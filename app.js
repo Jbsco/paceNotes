@@ -226,7 +226,62 @@ function renderLamps() {
   $("#lamp-steam").textContent = steam.join(", ") || "nothing";
   renderTelemetry();
 }
+const live = { timer: null, quiet: 0, built: false };
+function buildLive() {
+  const gauge = (cls, unit) => h("div", { class: "live-cell " + cls }, h("b", {}), h("span", { text: unit }));
+  const bar = (cls, unit) => h("div", { class: "live-cell " + cls }, h("div", { class: "lbar" }, h("i", {})), h("span", { text: unit }));
+  put($("#live"),
+    h("div", { class: "live-cell live-id" }, h("b", {}), h("span", {})),
+    gauge("live-gear", "gear"), gauge("live-speed", "km/h"), bar("live-rpm", "rpm"),
+    h("div", { class: "live-cell live-pedals" }, h("div", { class: "lped" }, h("i", { class: "thr" })),
+      h("div", { class: "lped" }, h("i", { class: "brk" })), h("span", { text: "throttle, brake" })),
+    gauge("live-clock", "stage time"), bar("live-progress", "of stage"));
+  live.built = true;
+}
+function liveText(sel, value) { $(sel + " b").textContent = value; }
+function renderLive(doc) {
+  const el = $("#live"), found = Object.entries(doc).filter(([game]) => inGame({ game }));
+  if (!found.length) { el.hidden = true; return false; }
+  if (!live.built) buildLive();
+  const [game, item] = found[0], r = item.reading;
+  el.hidden = false;
+  el.classList.toggle("raw", !r);
+  liveText(".live-id", gameName(game));
+  $(".live-id span").textContent = r ? (r.status && r.status !== "live" ? r.status : "live") : "receiving, not decoded";
+  if (!r) return true;
+  liveText(".live-gear", r.gear);
+  liveText(".live-speed", String(Math.max(0, Math.round(r.speed_kmh))).padStart(3, "\u2007"));
+  const top = r.max_rpm || 9000;
+  $(".live-rpm i").style.width = Math.min(100, 100 * r.rpm / top).toFixed(1) + "%";
+  $(".live-rpm span").textContent = String(Math.round(r.rpm)).padStart(5, "\u2007") + " rpm";
+  $(".live-pedals .thr").style.height = Math.round(100 * Math.min(1, Math.max(0, r.throttle))) + "%";
+  $(".live-pedals .brk").style.height = Math.round(100 * Math.min(1, Math.max(0, r.brake))) + "%";
+  liveText(".live-clock", r.stage_time == null ? "\u2013" : fmtMs(Math.round(r.stage_time * 1000)).replace(/\d$/, ""));
+  const cell = $(".live-progress");
+  cell.hidden = r.progress == null;
+  if (r.progress != null) {
+    $(".live-progress i").style.width = (100 * r.progress).toFixed(1) + "%";
+    $(".live-progress span").textContent = Math.round(100 * r.progress) + " % of stage";
+  }
+  return true;
+}
+async function livePoll() {
+  live.timer = null;
+  if (document.hidden) return;
+  try {
+    const shown = renderLive(await call("/api/live"));
+    live.quiet = shown ? 0 : live.quiet || Date.now();
+    if (shown || Date.now() - live.quiet < 3000) live.timer = setTimeout(livePoll, ui.doc.timing.live_ms || 100);
+  } catch (error) {
+    live.timer = setTimeout(livePoll, 1000);
+  }
+}
+function liveCheck() {
+  const wanted = Object.values(ui.doc.telemetry || {}).some((t) => t.last != null && serverNow() - t.last < 3);
+  if (wanted && !live.timer) livePoll();
+}
 function renderTelemetry() {
+  liveCheck();
   const parts = ui.doc.games.filter((g) => inGame({ game: g.id }) && ui.doc.telemetry[g.id]).map((g) => {
     const t = ui.doc.telemetry[g.id];
     if (t.fault) return g.name + ": " + t.fault;
