@@ -341,12 +341,11 @@ class Panel:
             return None
         rows = self.store.rows("SELECT * FROM %s WHERE game = ? ORDER BY name" % table, (game,))
         text = str(ref).strip()
-        if text.isdigit():
-            found = [row for row in rows if row["id"] == int(text)]
-        else:
+        found = [row for row in rows if row["id"] == int(text)] if text.isdigit() else []
+        if not found:
             found = [row for row in rows if row["name"].lower() == text.lower()]
-            if not found:
-                found = [row for row in rows if text.lower() in row["name"].lower()]
+        if not found:
+            found = [row for row in rows if text.lower() in row["name"].lower()]
         if len(found) == 1:
             return found[0]
         listed = ", ".join("%d %s" % (row["id"], row["name"]) for row in (found or rows)[:12]) or "none yet"
