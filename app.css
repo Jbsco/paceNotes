@@ -110,6 +110,12 @@ summary{cursor:pointer;color:var(--text-secondary);font-size:13px}
 .empty{color:var(--text-secondary);margin:4px 0}
 .empty code{font-family:"Hack","DejaVu Sans Mono",monospace;font-size:13px}
 
+#trace{margin-top:10px}
+.trace-head{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+.trace-head select{font-weight:400}
+.trace-body{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:flex-start}
+.trace-body svg{display:block;flex:none}
+.readout{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.45em;font-size:13px;color:var(--text-primary)}
 .wrap,#heat{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 #runs td:nth-child(2),#runs td:nth-child(3){white-space:nowrap}
 table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
