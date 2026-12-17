@@ -62,3 +62,12 @@ Telemetry reaches Pace Notes as UDP datagrams on the loopback address. DiRT Rall
 Pace Notes counts datagrams and keeps each one unchanged in gzip files under its state folder, up to a size limit. Decoders are written against kept captures, where each field can be checked against what was driven.
 
 Under Wine or Proton, the bridge must join its game's own Wine server. Pace Notes reads the game's process for its Wine program and environment, and starts the bridge with those, inside the game's container when it has one. It tries each way in turn and remembers the one that worked.
+
+## D10. Imports from files that games and Steam keep (2026-12-17)
+
+Steam's process log and a game's save already record past sittings and stage results. The service reads them on a timer and adds rows, so less is typed.
+
+- Each imported row names its source and keeps a key to its origin. Deleting such a row keeps its key, so no later import brings it back.
+- Logged sessions become sittings only where no seat row of their game overlaps them, so the watch and the log never count one sitting twice.
+- Saved stage records are found by a pattern of fields, each one checked: rows numbered in order, rising times, steps that match, two zeros and a plausible date. Candidates that fail a check are skipped.
+- Imports never edit or remove a row entered on the page or through the API.
