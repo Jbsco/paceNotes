@@ -406,6 +406,7 @@ function renderProgress() {
       run.finished && run.ref_ms ? h("div", { text: gapText(run) + " to reference" }) : null,
       h("div", { text: hit == null ? "Offs not counted" : (run.offs || 0) + " offs, " + (run.spins || 0) + " spins, " + (run.rolls || 0) + " rolls" }),
       run.focus ? h("div", { text: "Focus: " + run.focus }) : null,
+      run.splits && JSON.parse(run.splits).length ? h("div", { text: "Splits " + JSON.parse(run.splits).map(fmtMs).join(", ") }) : null,
     ], event.clientX, event.clientY);
   });
   svg.addEventListener("mouseleave", () => { ring.setAttribute("visibility", "hidden"); tip(null); });
@@ -441,7 +442,7 @@ function renderRuns() {
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
-      cell("long", [run.focus, run.note].filter(Boolean).join(". ")),
+      cell("long", [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ")),
       h("td", { class: "act" }, delButton("runs", run.id)))),
     all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
