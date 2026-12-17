@@ -137,6 +137,11 @@ class Rows(unittest.TestCase):
         self.panel.add_run({"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:00"}, "test")
         self.assertEqual(self.problem(self.panel.delete, {"table": "cars", "id": self.car["id"]}).status, 409)
         self.assertEqual(self.problem(self.panel.delete, {"table": "nope", "id": 1}).status, 404)
+        fiat = self.panel.resolve("cars", "acr", "131")
+        step = self.panel.add_plan({"title": "Gears", "game": "acr", "car": "131"}, "test")
+        self.assertEqual(self.problem(self.panel.delete, {"table": "cars", "id": fiat["id"]}).status, 409)
+        self.panel.delete({"table": "plan", "id": step["id"]})
+        self.assertEqual(self.panel.delete({"table": "cars", "id": fiat["id"]})["name"], "Fiat 131 Abarth")
 
     def test_timing(self):
         self.assertEqual(self.panel.set_timing({"watch_s": 30})[1]["value"], 30)

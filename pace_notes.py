@@ -535,11 +535,13 @@ class Panel:
         if table not in TABLES:
             raise Problem("table %r is not known" % table, "use one of: %s" % ", ".join(TABLES), 404)
         row = self.row(table, body.get("id"))
-        users = {"cars": ("runs", "car"), "stages": ("runs", "stage"), "rallies": ("runs", "rally")}.get(table)
-        if users:
-            used = self.store.one("SELECT count(*) AS n FROM %s WHERE %s = ?" % users, (row["id"],))["n"]
+        users = {"cars": ("runs", "plan", "changes", "notes", "rallies"), "stages": ("runs", "notes"),
+                 "rallies": ("runs",)}.get(table, ())
+        for other in users:
+            column = table[:-1] if table != "rallies" else "rally"
+            used = self.store.one("SELECT count(*) AS n FROM %s WHERE %s = ?" % (other, column), (row["id"],))["n"]
             if used:
-                raise Problem("%d runs use this row" % used, "delete those runs first", 409)
+                raise Problem("%d rows of %s name this row" % (used, other), "delete those rows first", 409)
         if table == "seat" and row["is_open"]:
             raise Problem("this sitting is still open", "close the game first")
         self.store.write("DELETE FROM %s WHERE id = ?" % table, (row["id"],))
