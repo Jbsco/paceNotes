@@ -76,7 +76,7 @@ class Listener(threading.Thread):
     def __init__(self, game, port, capture=None, heard=None):
         super().__init__(daemon=True)
         self.game, self.port, self.capture, self.heard = game, port, capture, heard
-        self.packets = self.bytes = 0
+        self.packets = self.bytes = self.faults = 0
         self.last = None
         self.recent = collections.deque(maxlen=4096)
         self.latest = {}
@@ -108,7 +108,12 @@ class Listener(threading.Thread):
             if self.capture:
                 self.capture.write(now, data)
             if self.heard:
-                self.heard(self.game, now, data)
+                try:
+                    self.heard(self.game, now, data)
+                except Exception as error:
+                    self.faults += 1
+                    if self.faults <= 5:
+                        print("telemetry %s: %s: %s" % (self.game, type(error).__name__, error), file=sys.stderr)
 
     def stats(self, now):
         rate = sum(1 for at in tuple(self.recent) if at >= now - 2.0) / 2.0
