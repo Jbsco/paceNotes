@@ -1,8 +1,11 @@
 {
   "port": 8772,
   "games": [
-    {"id": "acr", "name": "Assetto Corsa Rally", "processes": ["acr.exe"], "steam_app": "3917090"},
-    {"id": "dr2", "name": "DiRT Rally 2.0", "processes": ["dirtrally2.exe"], "steam_app": "690790"}
+    {"id": "acr", "name": "Assetto Corsa Rally", "processes": ["acr.exe"], "steam_app": "3917090",
+     "telemetry": {"kind": "ac-shm", "port": 20778}},
+    {"id": "dr2", "name": "DiRT Rally 2.0", "processes": ["dirtrally2.exe"], "steam_app": "690790",
+     "telemetry": {"kind": "udp", "port": 20777}}
   ],
-  "steam_localconfig": "~/.local/share/Steam/userdata/*/config/localconfig.vdf"
+  "steam_localconfig": "~/.local/share/Steam/userdata/*/config/localconfig.vdf",
+  "telemetry": {"capture": true, "keep_mb": 2000, "bridge": ""}
 }

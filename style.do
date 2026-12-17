@@ -4,7 +4,7 @@ exec >&2
 FAIL=0
 
 echo "== 1/3  Sources parse"
-for f in pace_notes.py pace-notes tools/prose_check.py tests/*.py; do
+for f in pace_notes.py telemetry.py pace-notes tools/prose_check.py tests/*.py; do
     python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])" "$f" || FAIL=1
 done
 if command -v node >/dev/null 2>&1; then
@@ -12,7 +12,7 @@ if command -v node >/dev/null 2>&1; then
 else
     echo "  node not found - app.js not checked"
 fi
-for f in install-service.sh style.do test.do verify.do; do
+for f in install-service.sh bridge/build.sh style.do test.do verify.do; do
     bash -n "$f" || FAIL=1
 done
 
