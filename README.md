@@ -61,7 +61,7 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 
 For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. Car and stage come from the event last chosen in the game's save. `POST /api/replay` reads a kept capture again.
 
-Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID/trace`. The page draws it under a stage's chart: speed, pedals, steering and gear by distance, a map of its path, and time gained or lost against another run of that stage.
+Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID/trace`. The page draws it under a stage's chart: speed, pedals, steering and gear by distance, a map of its path, and time gained or lost against another run of that stage. A click on a run in that chart shows its trace, and so does the Trace button on a run's row.
 
 A section at the top of the page looks back at the latest sitting. Each run is set against the best run before it on that stage in that car, with throttle and brake figures and time lost or gained for each 500 m stretch. `pace-notes lookback` prints it.
 

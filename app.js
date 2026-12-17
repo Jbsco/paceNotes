@@ -446,13 +446,31 @@ function renderProgress() {
       svg.append(s("circle", { cx: x(i), cy: y(run.time_ms), r: 5.5, fill: "var(--series-1)", stroke: "var(--surface-2)", "stroke-width": 2 }));
     }
   });
+  const traced = ui.doc.traced || {}, open = !$("#trace").hidden;
+  set.forEach((run, i) => {
+    const shown = open && run.id === ui.trace, other = open && run.id === ui.compare;
+    if (shown || other) svg.append(s("circle", { cx: x(i), cy: run.finished ? y(run.time_ms) : m.t + 8, r: 9.5, fill: "none",
+      stroke: shown ? "var(--series-1)" : "var(--text-muted)", "stroke-width": 2, "stroke-dasharray": shown ? null : "3 3" }));
+  });
   svg.append(ring, s("text", { x: m.l, y: height - 8, text: fmtWhen(set[0].at) }));
   if (set.length > 1) svg.append(s("text", { x: width - m.r, y: height - 8, "text-anchor": "end", text: fmtWhen(set[set.length - 1].at) }));
-  svg.addEventListener("mousemove", (event) => {
+  const nearest = (event) => {
     const at = event.clientX - svg.getBoundingClientRect().left;
     let i = 0;
     set.forEach((run, k) => { if (Math.abs(x(k) - at) < Math.abs(x(i) - at)) i = k; });
-    const run = set[i], hit = incidents(run);
+    return i;
+  };
+  svg.addEventListener("click", (event) => {
+    const run = set[nearest(event)];
+    if (!traced[run.id] || run.id === ui.trace) return;
+    ui.trace = run.id;
+    ui.compare = undefined;
+    tip(null);
+    renderProgress();
+  });
+  svg.addEventListener("mousemove", (event) => {
+    const i = nearest(event), run = set[i], hit = incidents(run);
+    svg.style.cursor = traced[run.id] && run.id !== ui.trace ? "pointer" : "default";
     ring.setAttribute("cx", x(i));
     ring.setAttribute("cy", run.finished ? y(run.time_ms) : m.t + 8);
     ring.setAttribute("visibility", "visible");
@@ -464,12 +482,28 @@ function renderProgress() {
       h("div", { text: hit == null ? "Offs not counted" : (run.offs || 0) + " offs, " + (run.spins || 0) + " spins, " + (run.rolls || 0) + " rolls" }),
       run.focus ? h("div", { text: "Focus: " + run.focus }) : null,
       run.splits && JSON.parse(run.splits).length ? h("div", { text: "Splits " + JSON.parse(run.splits).map(fmtMs).join(", ") }) : null,
+      traced[run.id] ? h("div", { text: run.id === ui.trace && open ? "Its trace is shown below" : "Click to show its trace" }) : null,
     ], event.clientX, event.clientY);
   });
   svg.addEventListener("mouseleave", () => { ring.setAttribute("visibility", "hidden"); tip(null); });
   put(box, head, svg, h("div", { class: "heat-legend" },
     h("span", {}, dot(true), "no offs, or not counted"), h("span", {}, dot(false), "with offs, spins or rolls"),
-    set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null));
+    set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null,
+    open ? h("span", {}, ringed(true), "trace shown below") : null,
+    open && ui.compare ? h("span", {}, ringed(false), "compared with it") : null));
+}
+function ringed(shown) {
+  return s("svg", { width: 20, height: 20, "aria-hidden": "true" },
+    s("circle", { cx: 10, cy: 10, r: 3.5, fill: "var(--series-1)" }),
+    s("circle", { cx: 10, cy: 10, r: 8, fill: "none", stroke: shown ? "var(--series-1)" : "var(--text-muted)",
+      "stroke-width": 2, "stroke-dasharray": shown ? null : "3 3" }));
+}
+function traceButton(run, against) {
+  return h("button", { class: "quiet", type: "button", text: "Trace", onclick: () => {
+    ui.stage = run.stage; ui.car = run.car; ui.trace = run.id; ui.compare = against || undefined;
+    renderProgress();
+    $("#progress").scrollIntoView({ behavior: "smooth", block: "start" });
+  } });
 }
 function renderLookback() {
   const box = $("#lookback"), all = ui.doc.lookback || {};
@@ -510,11 +544,6 @@ function renderLookback() {
       h("div", { class: "sections" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
         + (worst.seconds > 0 ? ". Most lost: " + named(worst) : "") + (finest.seconds < 0 ? ". Most gained: " + named(finest) : "") + "." }))));
   };
-  const show = (run) => h("button", { class: "del", text: "Trace", onclick: () => {
-    ui.stage = run.stage; ui.car = run.car; ui.trace = run.id; ui.compare = run.against ? run.against.run : undefined;
-    renderProgress();
-    $("#progress").scrollIntoView({ behavior: "smooth", block: "start" });
-  } });
   put(box, head, h("div", { class: "wrap" }, h("table", {},
     h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })),
       ["Time", "Against best before", "Top speed", "Median throttle", "Above 90 %", "Brake applications", "Pauses", "Stops"]
@@ -525,7 +554,7 @@ function renderLookback() {
         cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"), gap(run),
         cell("n", t ? Math.round(t.top_kmh) + " km/h" : ""), cell("n", t ? share(t.median_throttle) : ""),
         cell("n", t ? share(t.full_throttle) : ""), cell("n", t ? t.brake_applications : ""),
-        cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), h("td", { class: "act" }, t ? show(run) : null)),
+        cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), h("td", { class: "act" }, t ? traceButton(run, run.against && run.against.run) : null)),
       run.against && run.against.sections.length ? strip(run) : null];
     }))));
 }
@@ -560,8 +589,8 @@ async function renderTrace(set) {
     others.map((run) => h("option", { value: run.id, selected: run.id === ui.compare, text: "Against " + label(run) })));
   pickA.hidden = runs.length < 2;
   pickB.hidden = !others.length;
-  pickA.onchange = () => { ui.trace = Number(pickA.value); ui.compare = undefined; renderTrace(set); };
-  pickB.onchange = () => { ui.compare = Number(pickB.value); renderTrace(set); };
+  pickA.onchange = () => { ui.trace = Number(pickA.value); ui.compare = undefined; renderProgress(); };
+  pickB.onchange = () => { ui.compare = Number(pickB.value); renderProgress(); };
   let main, other = null;
   try {
     main = await traceOf(ui.trace);
@@ -695,7 +724,7 @@ function renderRuns() {
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
       cell("long", [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ")),
-      h("td", { class: "act" }, delButton("runs", run.id)))),
+      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, delButton("runs", run.id)))),
     all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
 }
