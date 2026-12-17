@@ -50,7 +50,7 @@ Earlier sittings come from Steam's process log, as Imports describes. Other time
 
 ## Telemetry
 
-Each game with a `telemetry` entry in config gets a listener on a loopback UDP port. It counts each datagram and keeps it unchanged in gzip files under `~/.local/state/pace-notes/captures`, up to `keep_mb` in all. Decoders come later, written against these captures.
+Each game with a `telemetry` entry in config gets a listener on a loopback UDP port. It counts each datagram and keeps it unchanged in gzip files under `~/.local/state/pace-notes/captures`, up to `keep_mb` in all.
 
 - DiRT Rally 2.0 sends UDP itself. Set `udp enabled="true" extradata="3"` with ip `127.0.0.1` and port `20777` in its `hardware_settings_config.xml`.
 - Assetto Corsa titles publish shared memory pages. `bridge/shm_bridge.c` is a small Windows program that sends each page unchanged to port `20778`. `bridge/build.sh` builds it with zig, and `install-service.sh` calls that build.
