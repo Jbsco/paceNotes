@@ -1,0 +1,243 @@
+"""Imports past sittings from Steam's process log and stage records from game saves."""
+import datetime
+import glob
+import json
+import os
+import re
+import struct
+import threading
+import time
+
+STEAM_LOG = re.compile(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] AppID (\d+) (adding|no longer tracking) PID (\d+)")
+STAGE_ID = re.compile(r"([A-Z][A-Za-z]+?)S(\d+)([A-Z][A-Za-z]*?)(Full|Short\d*|Cut\d*)(Forward|Reverse)")
+PLACES = {"Weles": "Wales", "MonteCarlo": "Monte Carlo"}
+TICKS_1970 = 621355968000000000
+
+
+def steam_sessions(paths, apps):
+    """Closed sessions of the given Steam app ids as (app, start, end), oldest first."""
+    events = []
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    m = STEAM_LOG.match(line)
+                    if m and m.group(2) in apps:
+                        at = time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
+                        events.append((at, m.group(2), m.group(3) == "adding", m.group(4)))
+        except OSError:
+            continue
+    events.sort(key=lambda e: e[0])
+    sessions, live, started = [], {}, {}
+    for at, app, adding, pid in events:
+        pids = live.setdefault(app, set())
+        if adding:
+            if not pids:
+                started[app] = at
+            pids.add(pid)
+        elif pid in pids:
+            pids.discard(pid)
+            if not pids:
+                sessions.append((app, started.pop(app), at))
+    seen, unique = set(), []
+    for item in sessions:
+        if item not in seen:
+            seen.add(item)
+            unique.append(item)
+    return unique
+
+
+def words(code):
+    """Spaced words from a code such as Fiat131Abarth or HafrenNorth."""
+    text = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", code)
+    text = re.sub(r"(?<=\d)(?=[A-Z][a-z])", " ", text)
+    return re.sub(r"(?<=[a-z]{2})(?=\d)", " ", text)
+
+
+def stage_name(code):
+    """Display name and place of a stage code such as WelesS3HafrenNorthFullForward, or None."""
+    m = STAGE_ID.fullmatch(code)
+    if not m:
+        return None
+    place, _, name, length, way = m.groups()
+    length = re.sub(r"(\D+)(\d+)", r"\1 \2", length).lower()
+    return "%s (%s, %s)" % (words(name), length, way.lower()), PLACES.get(place, words(place))
+
+
+def acr_records(data):
+    """Stage records of an Assetto Corsa Rally save, each checked field by field."""
+    found, size, at = [], len(data), 0
+
+    def fstring(off):
+        if off + 4 > size:
+            return None, off
+        n = struct.unpack_from("<i", data, off)[0]
+        if not 2 <= n <= 128 or off + 4 + n > size or data[off + 4 + n - 1] != 0:
+            return None, off
+        raw = data[off + 4:off + 4 + n - 1]
+        if not re.fullmatch(rb"[A-Za-z0-9_]+", raw):
+            return None, off
+        return raw.decode("ascii"), off + 4 + n
+
+    while at < size - 8:
+        stage, off = fstring(at)
+        if stage is None or not STAGE_ID.fullmatch(stage):
+            at += 1
+            continue
+        try:
+            off += 8
+            car, off = fstring(off)
+            if car is None:
+                raise ValueError
+            n = struct.unpack_from("<i", data, off)[0]
+            off += 4
+            if not 2 <= n <= 64:
+                raise ValueError
+            rows = []
+            for k in range(n):
+                index, total, step = struct.unpack_from("<iff", data, off)
+                off += 12
+                rows.append((index, total, step))
+            off += 4
+            zero_a, zero_b, ticks = struct.unpack_from("<iiq", data, off)
+            off += 16
+            if [row[0] for row in rows] != list(range(n)) or rows[0][1:] != (0.0, 0.0):
+                raise ValueError
+            totals = [row[1] for row in rows]
+            if any(b <= a for a, b in zip(totals, totals[1:])):
+                raise ValueError
+            if any(abs((rows[k][1] - rows[k - 1][1]) - rows[k][2]) > 0.01 for k in range(1, n)):
+                raise ValueError
+            when = (ticks - TICKS_1970) / 1e7
+            if (zero_a, zero_b) != (0, 0) or not 1577836800 <= when <= 4102444800:
+                raise ValueError
+        except (ValueError, struct.error):
+            at += 1
+            continue
+        before = re.findall(rb"([A-Za-z0-9]+_Event_[0-9]+)\x00", data[max(0, at - 48):at])
+        found.append({"stage": stage, "car": car, "at": when, "time_ms": int(round(totals[-1] * 1000)),
+                      "splits_ms": [int(round(t * 1000)) for t in totals[1:-1]],
+                      "event": before[-1].decode("ascii") if before else None})
+        at = off
+    return found
+
+
+class Importer:
+    """Imports past sittings and saved stage records for each game whose config names a source."""
+
+    def __init__(self, panel, config):
+        self.panel, self.config = panel, config
+        self.save_stamp = {}
+        self.status = {}
+
+    def steam_logs(self):
+        pattern = os.path.expanduser(self.config.get("steam_logs") or "")
+        return sorted(glob.glob(pattern)) if pattern else []
+
+    def sittings(self, now):
+        """Adds each logged session that no seat row of its game overlaps. Returns how many were added."""
+        store = self.panel.store
+        apps = {str(g["steam_app"]): g["id"] for g in self.config["games"] if g.get("steam_app")}
+        added = 0
+        for app, start, end in steam_sessions(self.steam_logs(), apps):
+            game = apps[app]
+            ext = "steam-log:%s:%d" % (game, start)
+            if end - start < 60 or end > now or store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", (ext,)):
+                continue
+            clash = store.one(
+                "SELECT id FROM seat WHERE game = ? AND start IS NOT NULL AND start < ? AND "
+                "coalesce(last_seen, start + seconds) > ?", (game, end, start))
+            if clash:
+                continue
+            store.insert("seat", {"game": game, "start": start, "last_seen": end, "seconds": end - start,
+                                  "source": "steam-log", "is_open": 0, "ext": ext, "who": "import", "created": now})
+            added += 1
+        return added
+
+    def remainders(self, now):
+        """Keeps one undated row per game for play time that Steam counts and no dated row covers."""
+        store = self.panel.store
+        steam = self.panel.steam()
+        for game in self.config["games"]:
+            count = steam.get(game["id"])
+            if not count:
+                continue
+            dated = store.one("SELECT coalesce(sum(seconds), 0) AS s FROM seat WHERE game = ? AND start IS NOT NULL "
+                              "AND source != 'steam-rest'", (game["id"],))["s"]
+            rest = max(0.0, count["minutes"] * 60 - dated)
+            row = store.one("SELECT * FROM seat WHERE game = ? AND source = 'steam-rest'", (game["id"],))
+            if row is None and rest >= 60:
+                store.insert("seat", {"game": game["id"], "start": None, "last_seen": None, "seconds": rest,
+                                      "source": "steam-rest", "is_open": 0, "who": "import", "created": now})
+            elif row is not None and abs(row["seconds"] - rest) >= 60:
+                store.write("UPDATE seat SET seconds = ? WHERE id = ?", (rest, row["id"]))
+
+    def named(self, table, game, code, display, extra):
+        """The car or stage row for a game's code, matched by code, then by name, else added."""
+        store = self.panel.store
+        row = store.one("SELECT * FROM %s WHERE game = ? AND code = ?" % table, (game, code))
+        if row:
+            return row["id"]
+        key = re.sub(r"[^a-z0-9]", "", code.lower())
+        for row in store.rows("SELECT * FROM %s WHERE game = ? AND code IS NULL" % table, (game,)):
+            if re.sub(r"[^a-z0-9]", "", row["name"].lower()) == key:
+                store.write("UPDATE %s SET code = ? WHERE id = ?" % table, (code, row["id"]))
+                return row["id"]
+        name = display
+        if store.one("SELECT id FROM %s WHERE game = ? AND lower(name) = lower(?)" % table, (game, name)):
+            name = "%s [%s]" % (display, code)
+        values = {"game": game, "name": name, "code": code, "who": "import", "created": time.time()}
+        values.update(extra)
+        return store.insert(table, values)
+
+    def saves(self, now):
+        """Adds each saved stage record not yet imported. Returns how many were added."""
+        store, added = self.panel.store, 0
+        for game in self.config["games"]:
+            save = game.get("save")
+            if not save or save.get("kind") != "acr-gvas":
+                continue
+            path = os.path.expanduser(save.get("path", ""))
+            try:
+                stamp = os.stat(path).st_mtime
+            except OSError:
+                self.status[game["id"]] = "save not found"
+                continue
+            if self.save_stamp.get(game["id"]) == stamp:
+                continue
+            with open(path, "rb") as fh:
+                records = acr_records(fh.read())
+            self.save_stamp[game["id"]] = stamp
+            self.status[game["id"]] = "%d records in the save" % len(records)
+            for record in records:
+                ext = "save:%s:%s:%d" % (record["stage"], record["car"], round(record["at"]))
+                if store.one("SELECT id FROM runs WHERE ext = ?", (ext,)) or \
+                        store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", (ext,)):
+                    continue
+                named = stage_name(record["stage"])
+                stage = self.named("stages", game["id"], record["stage"], named[0],
+                                   {"location": named[1]} if named else {})
+                car = self.named("cars", game["id"], record["car"], words(record["car"]), {})
+                if store.one("SELECT id FROM runs WHERE game = ? AND car = ? AND stage = ? AND time_ms = ? AND "
+                             "abs(at - ?) < 43200", (game["id"], car, stage, record["time_ms"], record["at"])):
+                    continue
+                store.insert("runs", {"at": record["at"], "game": game["id"], "car": car, "stage": stage,
+                                      "time_ms": record["time_ms"], "finished": 1,
+                                      "splits": json.dumps(record["splits_ms"]), "source": "save", "ext": ext,
+                                      "note": "From the save, event %s." % record["event"] if record["event"] else None,
+                                      "who": "import", "created": now})
+                added += 1
+        return added
+
+    def tick(self, now):
+        self.sittings(now)
+        self.remainders(now)
+        self.saves(now)
+
+    def run(self, every):
+        while True:
+            try:
+                self.tick(time.time())
+            except Exception as error:
+                self.status["error"] = str(error)
+            time.sleep(every())
