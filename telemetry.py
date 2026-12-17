@@ -15,6 +15,7 @@ import time
 import decode
 
 KINDS = ("udp", "ac-shm")
+INHERITED = ("WINESERVERSOCKET", "WINEPRELOADRESERVE", "WINELOADERNOEXEC")
 HEADER = b"PNCAP1\n"
 FRAME = struct.Struct("<dH")
 
@@ -137,7 +138,7 @@ def read_environ(pid):
 
 def bridge_commands(pid, exe, args, environ=read_environ, readlink=os.readlink, exists=os.path.exists):
     """Ways to start the bridge in a game's Wine server as (label, command, environment), most likely first."""
-    env = environ(pid)
+    env = {key: value for key, value in environ(pid).items() if key not in INHERITED}
     folder = os.path.dirname(readlink("/proc/%d/exe" % pid))
     wine = next((path for path in (os.path.join(folder, name) for name in ("wine64", "wine")) if exists(path)), None)
     ways = []
@@ -150,8 +151,10 @@ def bridge_commands(pid, exe, args, environ=read_environ, readlink=os.readlink, 
             ways.append(("inside the game's container", ["nsenter", "-t", str(pid), "-U", "-m", "--preserve-credentials",
                                                           "--", wine, exe] + args, env))
         ways.append(("with the game's Wine", [wine, exe] + args, env))
-        proton = os.path.join(os.path.dirname(os.path.dirname(folder)), "proton")
-        if exists(proton) and env.get("STEAM_COMPAT_DATA_PATH"):
+        proton = next((path for path in (os.path.join(folder, *[".."] * up, "proton") for up in range(1, 6))
+                       if exists(os.path.normpath(path))), None)
+        if proton and env.get("STEAM_COMPAT_DATA_PATH"):
+            proton = os.path.normpath(proton)
             keep = {key: value for key, value in os.environ.items()}
             keep.update({key: env[key] for key in ("STEAM_COMPAT_DATA_PATH", "STEAM_COMPAT_CLIENT_INSTALL_PATH")
                          if key in env})
