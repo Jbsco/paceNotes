@@ -499,6 +499,12 @@ class Records(unittest.TestCase):
         other = self.panel.record("dr2", dict(ended, start=self.start - 5000, splits_ms=[41000, 82000]))
         self.assertEqual(json.loads(self.panel.row("runs", other)["splits"]), [41000, 82000])
 
+    def test_telemetry_run_names_active_step(self):
+        step = self.panel.add_plan({"title": "Clean runs", "game": "acr", "status": "active"}, "test")
+        self.assertEqual(self.panel.row("runs", self.panel.record("acr", self.ended()))["step"], step["id"])
+        old = self.panel.record("acr", self.ended(start=self.start + 9000), "acr-1.pncap.gz")
+        self.assertIsNone(self.panel.row("runs", old)["step"], "a run read back from a capture was driven before")
+
     def test_left_stage(self):
         self.assertIsNone(self.panel.record("acr", self.ended(finished=False, time_ms=12000)), "a short try is not kept")
         ident = self.panel.record("acr", self.ended(finished=False, time_ms=134017))

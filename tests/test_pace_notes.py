@@ -317,6 +317,26 @@ class Rows(unittest.TestCase):
         self.assertEqual((mine["car"], len(mine["runs"]), len(mine["cars"])), (self.car["id"], 2, 1))
         self.assertEqual(self.panel.splits(self.stage["id"], "124")["runs"], [], "a car with no splits")
 
+    def test_runs_name_their_plan_step(self):
+        warm = self.panel.add_plan({"title": "Warm up", "game": "acr", "status": "active"}, "test")
+        fiat = self.panel.add_plan({"title": "131 exits", "game": "acr", "car": "131", "status": "active"}, "test")
+        later = self.panel.add_plan({"title": "Later", "game": "acr"}, "test")
+        run = lambda car, **more: self.panel.add_run(dict({"game": "acr", "car": car, "stage": "hafren", "time": "8:00.000",
+                                                           "again": True}, **more), "test")
+        first = run("impreza")
+        self.assertEqual(first["step"], warm["id"], "the first active step that fits")
+        self.panel.set_plan(warm["id"], {"status": "done"})
+        self.assertEqual(run("131")["step"], fiat["id"])
+        self.assertIsNone(run("impreza")["step"], "no active step fits another car")
+        named = run("impreza", step=later["id"])
+        self.assertEqual((named["step"], run("131", step="none")["step"]), (later["id"], None))
+        self.assertEqual(self.panel.set_step(first["id"], {"step": fiat["id"]})["step"], fiat["id"])
+        self.assertIsNone(self.panel.set_step(first["id"], {"step": "none"})["step"])
+        self.assertEqual(self.problem(self.panel.set_step, first["id"], {}).status, 400)
+        self.assertEqual(self.problem(self.panel.set_step, first["id"], {"step": 999}).status, 404)
+        self.panel.delete({"table": "plan", "id": later["id"]})
+        self.assertIsNone(self.panel.row("runs", named["id"])["step"], "a deleted step leaves its runs")
+
     def test_run_refused(self):
         base = {"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:32.088"}
         for change in ({"game": "nope"}, {"car": "lancia"}, {"time": "fast"}, {"offs": -1}, {"offs": "two"},
