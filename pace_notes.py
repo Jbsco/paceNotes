@@ -70,7 +70,7 @@ STATUSES = ("todo", "active", "done")
 CHANGE_KINDS = ("setup", "rig")
 NOTE_KINDS = ("lesson", "goal", "note")
 SEAT_SOURCES = ("manual", "steam")
-TABLES = ("cars", "stages", "rallies", "runs", "seat", "changes", "plan", "notes", "regimens")
+TABLES = ("cars", "stages", "rallies", "runs", "seat", "changes", "plan", "notes", "regimens", "lessons")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cars(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, drive TEXT,
@@ -92,6 +92,9 @@ CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kin
 CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, game TEXT, car INTEGER,
   title TEXT NOT NULL, drill TEXT, criterion TEXT, status TEXT NOT NULL, who TEXT, created REAL, changed REAL);
 CREATE TABLE IF NOT EXISTS dropped(ext TEXT PRIMARY KEY, at REAL);
+CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, top TEXT NOT NULL, sub TEXT NOT NULL,
+  level INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, criterion TEXT, which TEXT, who TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS placements(item TEXT PRIMARY KEY, top TEXT, sub TEXT, hidden INTEGER NOT NULL DEFAULT 0, changed REAL);
 CREATE TABLE IF NOT EXISTS regimens(id INTEGER PRIMARY KEY, title TEXT NOT NULL, text TEXT, steps TEXT NOT NULL, who TEXT,
   created REAL);
 CREATE TABLE IF NOT EXISTS traces(run INTEGER PRIMARY KEY, data BLOB NOT NULL, metres REAL, pauses INTEGER,
@@ -704,7 +707,7 @@ class Panel:
             car = self.resolve("cars", game, body.get("car"))
         lesson = None
         if body.get("lesson") not in (None, ""):
-            lesson = next((item for item in self.library["items"] if item["id"] == body.get("lesson")), None)
+            lesson = next((item for item in self.library_view()["items"] if item["id"] == body.get("lesson")), None)
             if not lesson:
                 raise Problem("library item %r is not known" % body.get("lesson"), "GET /api/library lists each item", 404)
             body = dict({"title": lesson["title"], "drill": lesson["text"], "criterion": lesson.get("criterion"),
@@ -719,6 +722,72 @@ class Panel:
             "lesson": lesson["id"] if lesson else None, "which": self.which_of(body.get("which"), game),
             "who": who, "created": now, "changed": now})
         return self.row("plan", ident)
+
+    def library_view(self):
+        """The library as this panel shows it: items that come with it and a person's own, each in its category or the one
+        a person moved it to, with hidden ones marked."""
+        places = {row["item"]: row for row in self.store.rows("SELECT * FROM placements")}
+        items = [dict(item) for item in self.library["items"]]
+        items += [{"id": "own-%d" % row["id"], "kind": row["kind"], "path": [row["top"], row["sub"]], "level": row["level"],
+                   "title": row["title"], "text": row["text"], "criterion": row["criterion"],
+                   "which": json.loads(row["which"]) if row["which"] else None, "own": True}
+                  for row in self.store.rows("SELECT * FROM lessons ORDER BY id")]
+        for item in items:
+            place = places.get(item["id"])
+            if place and place["top"]:
+                item.update(path=[place["top"], place["sub"]], moved=True)
+            if place and place["hidden"]:
+                item["hidden"] = True
+        return dict(self.library, items=items)
+
+    def lesson_values(self, body, required):
+        values = {"kind": choice(body, "kind", tuple(self.library["kinds"]), required),
+                  "top": clean(body, "top", 60, required), "sub": clean(body, "sub", 60, required),
+                  "level": count(body, "level", 1, 5), "title": clean(body, "title", 120, required),
+                  "text": clean(body, "text", 600, required), "criterion": clean(body, "criterion", 300)}
+        if "which" in body:
+            values["which"] = self.which_of({key: value for key, value in (body["which"] or {}).items() if key != "stage"}
+                                            if isinstance(body["which"], dict) else body["which"], None)
+        return values
+
+    def add_lesson(self, body, who):
+        """Adds an item of a person's own to the library."""
+        values = self.lesson_values(body, True)
+        values.update(level=values["level"] or 1, who=who, created=time.time())
+        ident = self.store.insert("lessons", values)
+        return next(item for item in self.library_view()["items"] if item["id"] == "own-%d" % ident)
+
+    def set_lesson(self, ident, body):
+        """Changes the fields given of an item of a person's own."""
+        if not str(ident).startswith("own-"):
+            raise Problem("only items of your own can be edited", "move or hide an item that comes with the panel instead", 409)
+        row = self.row("lessons", str(ident)[4:])
+        values = {key: value for key, value in self.lesson_values(body, False).items() if key in body and value is not None}
+        if "criterion" in body and not values.get("criterion"):
+            values["criterion"] = None
+        if values:
+            self.store.write("UPDATE lessons SET %s WHERE id = ?" % ", ".join(key + " = ?" for key in values),
+                             tuple(values.values()) + (row["id"],))
+        return next(item for item in self.library_view()["items"] if item["id"] == "own-%d" % row["id"])
+
+    def place(self, body):
+        """Moves a library item to another category, back to its own with empty names, or hides or shows it."""
+        item = next((one for one in self.library_view()["items"] if one["id"] == body.get("item")), None)
+        if not item:
+            raise Problem("library item %r is not known" % body.get("item"), "GET /api/library lists each item", 404)
+        found = self.store.one("SELECT * FROM placements WHERE item = ?", (item["id"],)) or {"top": None, "sub": None, "hidden": 0}
+        top, sub, hidden = found["top"], found["sub"], found["hidden"]
+        if "top" in body or "sub" in body:
+            top, sub = clean(body, "top", 60), clean(body, "sub", 60)
+            if bool(top) != bool(sub):
+                raise Problem("a category needs a subcategory", "send top and sub, or both empty to put the item back")
+        if "hidden" in body:
+            if not isinstance(body["hidden"], bool):
+                raise Problem("hidden is not true or false", "send hidden as true or false")
+            hidden = int(body["hidden"])
+        self.store.write("INSERT OR REPLACE INTO placements(item, top, sub, hidden, changed) VALUES(?, ?, ?, ?, ?)",
+                         (item["id"], top, sub, hidden, time.time()))
+        return next(one for one in self.library_view()["items"] if one["id"] == item["id"])
 
     def regimen(self, ident):
         """A regimen as title, text and steps: one that comes with the panel by its id, or one of the store by its number."""
@@ -736,7 +805,7 @@ class Panel:
         """Steps of a regimen sent in a request, each checked, with library ids that are not known left out."""
         if not isinstance(steps, list) or not 0 < len(steps) <= 60:
             raise Problem("steps is not a list of 1 to 60 steps", "send steps as a list of objects with a title")
-        known, out = {item["id"] for item in self.library["items"]}, []
+        known, out = {item["id"] for item in self.library_view()["items"]}, []
         for step in steps:
             if not isinstance(step, dict):
                 raise Problem("a step is not an object", "send each step as an object with a title")
@@ -1119,7 +1188,7 @@ class Panel:
                 where.append("%s = ?" % key)
                 args.append(query[key])
         order = {"cars": "game, name", "stages": "game, name", "plan": "pos, id", "seat": "start IS NULL, start DESC",
-                 "regimens": "created DESC, id DESC"}.get(table, "at DESC, id DESC")
+                 "regimens": "created DESC, id DESC", "lessons": "id"}.get(table, "at DESC, id DESC")
         sql = "SELECT * FROM %s%s ORDER BY %s" % (table, " WHERE " + " AND ".join(where) if where else "", order)
         rows = self.store.rows(sql, args)
         if query.get("limit"):
@@ -1217,6 +1286,11 @@ class Panel:
                              "criterion, status (%s)" % "/".join(STATUSES),
                 "/api/plan/ID": "status, pos (1 is first), game, car, or which: which runs fill the step's calendar, an object of "
                                 "stage, runs (%s), under (a stage time) and since (%s)" % ("/".join(RUN_KINDS), "/".join(SINCE)),
+                "/api/library/items": "kind, top, sub (category and subcategory), title, text; optional level (1 to 5), "
+                                      "criterion, which: an item of your own",
+                "/api/library/items/own-N": "any of those fields: changes an item of your own",
+                "/api/library/place": "item, and top and sub (empty for its own category) or hidden (true or false): moves or "
+                                      "hides any library item",
                 "/api/regimens": "title, and steps (a list of objects with title, and optional lesson, drill, criterion) or plan "
                                  "(true: the plan's steps); optional text",
                 "/api/regimens/apply": "regimen (an id that comes with the panel, or a number of the store); optional game, car: "
@@ -1358,7 +1432,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/timing":
             return self.answer(200, panel.timing_rows())
         if path == "/api/library":
-            return self.answer(200, panel.library)
+            return self.answer(200, panel.library_view())
         if path == "/api/live":
             return self.answer(200, panel.telemetry.live() if panel.telemetry else {})
         if path == "/api/live/stream":
@@ -1400,7 +1474,11 @@ class Handler(BaseHTTPRequestHandler):
         adders = {"/api/cars": panel.add_car, "/api/stages": panel.add_stage, "/api/runs": panel.add_run,
                   "/api/seat": panel.add_seat, "/api/changes": panel.add_change, "/api/plan": panel.add_plan,
                   "/api/notes": panel.add_note, "/api/rallies": panel.add_rally, "/api/regimens": panel.add_regimen,
-                  "/api/regimens/import": panel.import_regimen}
+                  "/api/regimens/import": panel.import_regimen, "/api/library/items": panel.add_lesson}
+        if path == "/api/library/place":
+            return self.answer(200, panel.place(body))
+        if len(parts) == 5 and parts[:4] == ["", "api", "library", "items"]:
+            return self.answer(200, panel.set_lesson(parts[4], body))
         if path == "/api/regimens/apply":
             return self.answer(201, panel.apply_regimen(body, who))
         if path in adders:
