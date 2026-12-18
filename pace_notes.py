@@ -723,6 +723,30 @@ class Panel:
         doc.update(found[1])
         return doc
 
+    def heat(self, query):
+        """Every traced run of one stage in one car, stretch by stretch: where time is lost against the best of them."""
+        stage, car = self.row("stages", query.get("stage")), self.row("cars", query.get("car"))
+        runs = self.store.rows("SELECT id, time_ms, finished FROM runs WHERE stage = ? AND car = ? ORDER BY at, id",
+                               (stage["id"], car["id"]))
+        traced = [(run, self.trace_of(run["id"])) for run in runs]
+        traced = [(run, found[0]) for run, found in traced if found]
+        parts = recorder.stretches([rows for _, rows in traced])
+        done = [(run, rows) for run, rows in traced if run["finished"]]
+        best = min(done, key=lambda pair: pair[0]["time_ms"]) if done else None
+        gain = None
+        if parts and best:
+            edge, total = parts[-1]["to"], sum(part["best"] for part in parts)
+
+            def beyond(rows):
+                return rows[-1][1] - recorder.clock_at(rows, [row[0] for row in rows], edge)
+            tails = [beyond(rows) for _, rows in done if rows[-1][0] >= edge]
+            if best[1][-1][0] >= edge:
+                mine = recorder.clock_at(best[1], [row[0] for row in best[1]], edge) - best[1][0][1] + beyond(best[1])
+                gain = max(0, round(1000 * (mine - total - min(tails))))
+        return {"stage": stage["id"], "car": car["id"], "runs": len(traced), "finished": len(done),
+                "size": recorder.STRETCH_M, "best_ms": best[0]["time_ms"] if best else None,
+                "best_run": best[0]["id"] if best else None, "gain_ms": gain, "stretches": parts}
+
     def lookback(self, game=None, sitting=None):
         """One sitting with its runs, each set against the best run before it on that stage in that car."""
         store = self.store
@@ -910,6 +934,8 @@ class Panel:
                 "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan or notes; ?game= ?kind= ?limit=",
                 "/api/rallies/ID": "one rally with its runs in leg order and its total",
                 "/api/runs/ID/trace": "a run's trace from telemetry: one row for each 5 m driven, and its figures",
+                "/api/heat": "?stage=ID&car=ID: every traced run of that stage in that car, with the best and the "
+                             "typical time through each 100 m stretch",
                 "/api/lookback": "the latest sitting with its runs, each against the best run before it on that stage "
                                  "in that car; ?game= for a game's latest, ?sitting=ID for another",
                 "/timing": "intervals a person may change",
@@ -1012,6 +1038,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.state())
         if path == "/api/status":
             return self.answer(200, panel.status())
+        if path == "/api/heat":
+            return self.answer(200, panel.heat(query))
         if path == "/api/lookback":
             game = panel.game(query, required=False) if query.get("game") else None
             return self.answer(200, panel.lookback(game, query.get("sitting")))

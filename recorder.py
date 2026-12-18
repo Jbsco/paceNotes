@@ -9,6 +9,7 @@ SAMPLE_M = 5.0
 STOP_KMH = 3.0
 STOP_S = 3.0
 SECTION_M = 500.0
+STRETCH_M = 100.0
 
 
 class Follower:
@@ -138,6 +139,22 @@ def sections(trace, other, size=SECTION_M):
         out.append({"from": round(start), "to": round(stop), "seconds": round(mine - ref, 3)})
         start = stop
     return out
+
+
+def stretches(traces, size=STRETCH_M):
+    """Seconds through each stretch of a stage over several traces: the best, the median, and how many traces reach it."""
+    lists = [(rows, [row[0] for row in rows]) for rows in traces if rows and len(rows) > 1]
+    out, start = [], 0.0
+    while True:
+        stop = start + size
+        times = sorted(clock_at(rows, marks, stop) - clock_at(rows, marks, start) for rows, marks in lists if marks[-1] >= stop)
+        if len(times) < 2:
+            return out
+        middle = len(times) // 2
+        typical = times[middle] if len(times) % 2 else (times[middle - 1] + times[middle]) / 2
+        out.append({"from": round(start), "to": round(stop), "best": round(times[0], 3), "typical": round(typical, 3),
+                    "runs": len(times)})
+        start = stop
 
 
 def pack(trace):
