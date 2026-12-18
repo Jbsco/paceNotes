@@ -806,14 +806,15 @@ class Panel:
         Each such run must name the same stage, and its trace must be within a tenth of this one's length.
         """
         trace = ended.get("trace") or []
-        if not ended["finished"] or len(trace) < 2 or len(trace[0]) < 10 or len(trace[-1]) < 10:
+        if not ended["finished"] or len(trace) < 2 or len(trace[0]) < 10 or len(trace[-1]) < 10 or None in (trace[0][8], trace[-1][8]):
             return None
         first, last, found = trace[0][8:10], trace[-1][8:10], set()
         for row in self.store.rows("SELECT r.stage AS stage, t.data AS data FROM traces t JOIN runs r ON r.id = t.run "
                                    "WHERE r.game = ? AND r.finished = 1 AND abs(t.metres - ?) <= ? / 10.0",
                                    (game, ended["metres"], ended["metres"])):
             rows = recorder.unpack(row["data"])
-            if len(rows[0]) >= 10 and len(rows[-1]) >= 10 and math.dist(rows[0][8:10], first) <= near \
+            if len(rows[0]) >= 10 and len(rows[-1]) >= 10 and None not in (rows[0][8], rows[-1][8]) \
+                    and math.dist(rows[0][8:10], first) <= near \
                     and math.dist(rows[-1][8:10], last) <= near:
                 found.add(row["stage"])
         return found.pop() if len(found) == 1 else None
@@ -837,7 +838,7 @@ class Panel:
         if not found:
             raise Problem("run %d has no trace" % run["id"], "traces come from telemetry of runs driven with it on", 404)
         doc = {"run": run["id"],
-               "columns": ["metres", "clock", "speed_kmh", "throttle", "brake", "steer", "gear", "rpm", "x", "z"],
+               "columns": ["metres", "clock", "speed_kmh", "throttle", "brake", "steer", "gear", "rpm", "x", "z", "slip"],
                "rows": found[0]}
         doc.update(found[1])
         return doc
