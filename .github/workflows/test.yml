@@ -9,13 +9,13 @@ on:
 
 jobs:
   python:
-    if: ${{ vars.FORK_PULL_REQUESTS == 'run' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ${{ fromJSON(vars.RUNS_ON || '["self-hosted", "linux"]') }}
+    if: ${{ vars.FORK_PULL_REQUESTS != 'skip' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        python: ${{ fromJSON(vars.PYTHON_VERSIONS || '["system"]') }}
+        python: ${{ fromJSON(vars.PYTHON_VERSIONS || '["3.11", "3.12", "3.13", "3.14"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,9 +30,9 @@ jobs:
         run: bash test.do
 
   test:
-    if: ${{ always() && (vars.FORK_PULL_REQUESTS == 'run' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ always() && (vars.FORK_PULL_REQUESTS != 'skip' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     needs: python
-    runs-on: ${{ fromJSON(vars.RUNS_ON || '["self-hosted", "linux"]') }}
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:
       - name: Every Python version passed
