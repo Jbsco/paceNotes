@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import update  # noqa: E402
@@ -155,6 +156,21 @@ class Checkouts(unittest.TestCase):
         commit = self.publish("def broken(:\n")
         self.updater.check()
         self.refused(commit, "does not compile")
+        self.assertEqual(git(self.here, "rev-parse", "HEAD"), first)
+
+    def test_compile_check_that_runs_out_of_time_takes_the_move_back(self):
+        first = git(self.here, "rev-parse", "HEAD")
+        commit = self.publish()
+        self.updater.check()
+        real = subprocess.run
+
+        def slow(args, **options):
+            if args and args[0] == sys.executable:
+                raise subprocess.TimeoutExpired(args, 60)
+            return real(args, **options)
+
+        with mock.patch.object(update.subprocess, "run", slow):
+            self.refused(commit, "TimeoutExpired")
         self.assertEqual(git(self.here, "rev-parse", "HEAD"), first)
 
     def test_origin_that_does_not_answer_is_an_error(self):
