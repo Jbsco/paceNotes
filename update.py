@@ -211,12 +211,14 @@ class Updater:
         pause(20)
         last = None
         while True:
-            every = hours() * 3600
-            if every > 0 and (last is None or time.time() - last >= every):
-                last = time.time()
-                self.check()
             try:
+                every = hours() * 3600
+                if every > 0 and (last is None or time.time() - last >= every):
+                    last = time.time()
+                    self.check()
                 self.settle()
-            except OSError as error:
-                print("update: %s" % error, file=sys.stderr)
+            except Exception as error:
+                with self.lock:
+                    self.found = dict(self.found, error="%s: %s" % (type(error).__name__, error))
+                print("update: %s: %s" % (type(error).__name__, error), file=sys.stderr)
             pause(30)
