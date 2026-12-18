@@ -378,3 +378,15 @@ We chose a reference run over a run's own speed where one exists, because a run'
 The trace's summary gives each cost, the trace shades each stretch and labels it, and the map rings each place. The stage chart draws a dashed line from a run's time down to its time without incidents. `pace-notes run incidents` prints the same.
 
 The sample data gives some of its runs an off or a spin that nearly stops the car, costing no more than that run's gap to its best, so its demo shows the costs.
+
+## D46. One stage across cars (2026-12-18)
+
+A stage's car list offers All cars once the stage has runs in two or more cars. In place of the stage chart, a table lists each car, fastest first, with its runs, best and latest time, gap from the fastest car's best, and seconds lost to incidents. A bar in the gap column is scaled to the slowest car's gap, and a small line shows each car's best time after each finished run, faster lower as on the stage chart. Each row's Chart button opens that car's own stage chart.
+
+We chose a table with one small line per car over one chart with a line per car. Each palette has one series colour, and a colour for each car would need a categorical set checked for every palette, scheme and colour vision setting. A row per car also reads the same with two cars or nine.
+
+The trace under the table lists the runs of every car with the car's name, and starts with the fastest car's best traced run against the next car's. Its gap band then shows where one car gains on the other along the stage.
+
+The page builds the table from the state it already has. `GET /api/stages/ID/cars` gives the same figures for commands, and `pace-notes stage cars` prints them.
+
+The sample data gives the Alpine A110 traces on the Lancia Fulvia's stage, on the same road and with more grip and power, so its demo can set one car's run against the other's.
