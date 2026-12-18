@@ -82,7 +82,7 @@ Field positions come from public descriptions of each format, and each value is 
 
 Assetto Corsa Rally's stage clock shows where a run starts and ends. It stands at zero before the start. A pause stops it with engine speed at zero. A finish stops it with the engine still running. Leaving a stage removes it. We read these patterns from captures of real drives in two event types.
 
-A follower turns them into runs. A finish becomes a run with its time. Leaving a stage after 30 s or more becomes a run that did not finish. Car and stage come from the event last chosen in the game's save, or from placeholder rows when no choice can be read. When an import later finds a save record of that run, it adds its splits to the run and adds no second one.
+A follower turns them into runs. A finish becomes a run with its time. Leaving a stage after 30 s or more becomes a run that did not finish. Car and stage come from the game's save, or from placeholder rows when the save gives none (D38). When an import later finds a save record of that run, it adds its splits to the run and adds no second one.
 
 Each run keeps a trace: one row for each 5 m driven, with clock, speed, pedals, steering, gear, engine speed and position. Pauses and stops are counted from telemetry and kept with the trace. Counts entered by a person stay separate, as D4 decides.
 
@@ -300,3 +300,11 @@ The page draws the course on a canvas. Each stretch takes one of four strip colo
 The view moves only once the course leaves 94 % of it, and then gives the course 35 % more room. In headless Firefox at 144 Hz, a frame took 0.04 to 0.08 ms with 200, 3200 or 8200 rows. While the view moves, for about a second, each frame draws the whole course again: 1.4 ms with 3200 rows.
 
 The course sits beside the live values, which stand in two rows. Larger opens it wide below them, at 320 px high, and the browser keeps that choice for each device.
+
+## D38. Stage of an Assetto Corsa Rally run (2026-12-18)
+
+A run on Hafren South was logged twice: by telemetry as Hafren North and by the save import as Hafren South, with one time. Telemetry had named it from the last stage and car named in the game's save, which the game had not changed. The save import found no run of that car, stage and time, so it added one.
+
+The save keeps a record of each free practice run with its stage, car, time and start. A run that telemetry ends now takes car and stage from that record where the save has it. Where it does not, the stage comes from earlier finished runs whose traces start and end within 30 m of this one's, with lengths within a tenth. Those runs must all name one stage.
+
+The last stage named in the save is used only when neither gives a stage. A save record that comes later, with the time and start of a telemetry run, sets that run's car and stage and adds no run.
