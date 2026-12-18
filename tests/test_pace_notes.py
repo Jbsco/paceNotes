@@ -265,6 +265,18 @@ class Http(unittest.TestCase):
         for path in ("/", "/app.js", "/app.css", "/api", "/timing"):
             self.assertEqual(self.ask(path)[0], 200, path)
 
+    def test_response_headers(self):
+        for path, page in (("/", True), ("/app.js", False), ("/api/state", False)):
+            with urllib.request.urlopen("http://127.0.0.1:%d%s" % (self.port, path), timeout=5) as response:
+                got = response.headers
+            self.assertEqual((got["X-Frame-Options"], got["X-Content-Type-Options"], got["Referrer-Policy"],
+                              got["Cross-Origin-Resource-Policy"]), ("DENY", "nosniff", "no-referrer", "same-origin"), path)
+            policy = got["Content-Security-Policy"]
+            self.assertEqual(policy is not None, page, path)
+            if page:
+                self.assertIn("frame-ancestors 'none'", policy)
+                self.assertIn("script-src 'self'", policy)
+
 
 if __name__ == "__main__":
     unittest.main()
