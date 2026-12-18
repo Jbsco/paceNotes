@@ -1,0 +1,83 @@
+name: Release
+
+# Publishes a release for each merge to main that changes what a release installs (packaging/changed.sh), once
+# repository variable RELEASES is set to on. Until then the job is skipped. A run started by hand releases main
+# as it is. The job tags its commit as the next version before it builds, so git describe gives that tag, and the
+# tarball, its VERSION file and the release agree. It pushes the tag only after the build passed. Versions start
+# at v0.1.0, and each release raises the last number. A tag pushed by hand on a new line, such as v0.2.0, starts
+# that line. The job runs on a GitHub-hosted runner in an Arch container, which has zig for the bridge program.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: vars.RELEASES == 'on'
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed git github-cli zig
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Choose the version
+        id: version
+        run: |
+          git fetch --tags -q
+          if git describe --tags --exact-match --match 'v*' HEAD > /dev/null 2>&1; then
+            next=$(git describe --tags --exact-match --match 'v*' HEAD)
+          else
+            last=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+            if [ -n "$last" ] && [ "$GITHUB_EVENT_NAME" = push ] && ! bash packaging/changed.sh "$last" HEAD; then
+              echo "nothing a release installs changed since $last: no release"
+              exit 0
+            fi
+            if [ -z "$last" ]; then
+              next=v0.1.0
+            else
+              next="${last%.*}.$(( ${last##*.} + 1 ))"
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$next" -m "release $next"
+          fi
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Package
+        if: steps.version.outputs.next != ''
+        env:
+          VERSION: ${{ steps.version.outputs.next }}
+        run: |
+          test "$(git describe --tags --match 'v*' --abbrev=8)" = "$VERSION"
+          bash packaging/release.sh dist
+          tar -tzf "dist/pace-notes-$VERSION.tar.gz" \
+            | grep -x "pace-notes-$VERSION/lib/pace-notes/bridge/build/pace-notes-bridge.exe"
+
+      - name: Publish
+        if: steps.version.outputs.next != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.next }}
+        run: |
+          git push origin "$VERSION"
+          gh release create "$VERSION" dist/*.tar.gz dist/*.sha256 --verify-tag --title "paceNotes $VERSION" \
+            --generate-notes
