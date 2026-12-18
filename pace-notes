@@ -12,6 +12,7 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   car rename ID NAME
   stage add GAME NAME [--location TEXT] [--km N] [--surface TEXT] [--note TEXT]
   stage rename ID NAME [--location TEXT]
+  stage cars ID                           runs of one stage by car, fastest car first
   run add GAME CAR STAGE TIME [--at TIME] [--pos N] [--field N] [--ref TIME] [--offs N] [--spins N]
           [--rolls N] [--abs TEXT] [--tcs TEXT] [--gears auto|sequential|h-pattern|paddles]
           [--conditions TEXT] [--difficulty TEXT] [--focus TEXT] [--rally ID] [--leg N]
@@ -218,6 +219,27 @@ def cmd_car_rename(args):
 
 def cmd_stage_rename(args):
     show(args, call("/api/stages/%s" % args.id, given(args, "name", "location")), said("stage"))
+
+
+def cmd_stage_cars(args):
+    doc = call("/api/stages/%d/cars" % args.id)
+
+    def gap(row):
+        if row["gap_ms"] is None:
+            return "-"
+        return "fastest" if row["gap_ms"] == 0 else "+%.3f s" % (row["gap_ms"] / 1000)
+
+    def timed(key):
+        return lambda row: "-" if row[key] is None else pace_notes.format_ms(row[key])
+
+    def text(doc):
+        print("stage %d: %s" % (doc["stage"], doc["name"]))
+        table(doc["cars"], [
+            ("CAR", lambda r: r["name"]), ("DRIVE", lambda r: r["drive"] or "-"), ("RUNS", lambda r: r["runs"]),
+            ("FINISHED", lambda r: r["finished"]), ("BEST", timed("best_ms")), ("TO FASTEST", gap),
+            ("LATEST", timed("latest_ms")), ("TRACED", lambda r: r["traced"]),
+            ("LOST TO INCIDENTS", lambda r: "-" if r["lost_s"] is None else "%.1f s" % r["lost_s"])])
+    show(args, doc, text)
 
 
 def cmd_run_add(args):
@@ -573,6 +595,7 @@ def build():
     leaf(car, "rename", cmd_car_rename, ("id", "name"), ())
     leaf(stage, "add", cmd_stage_add, ("game", "name"), ("location", "km", "surface", "note"))
     leaf(stage, "rename", cmd_stage_rename, ("id", "name"), ("location",))
+    leaf(stage, "cars", cmd_stage_cars, (whole,))
     run = branch("run")
     leaf(run, "add", cmd_run_add, ("game", "car", "stage", "time"),
          ("at", "pos", "field", "ref", "offs", "spins", "rolls", "abs", "tcs", "gears", "conditions", "difficulty",

@@ -113,6 +113,8 @@ With two or more traced runs of a stage in one car, a switch above the trace sho
 
 ![Every traced run of one stage at once, with seconds to gain in each stretch](docs/all-runs.png)
 
+Where a stage has runs in more than one car, its car list also offers All cars. That shows a table of the stage's cars, fastest first: runs, best and latest time, the gap from the fastest car's best, a line of best times, and seconds lost to incidents. The trace under it then lists the runs of every car, so a run can be set against another car's run. `pace-notes stage cars` prints the table, and `GET /api/stages/ID/cars` gives its figures.
+
 A section at the top of the page looks back at the latest sitting. Each run is set against the best run before it on that stage in that car, with throttle and brake figures and time lost or gained for each 500 m stretch. `pace-notes lookback` prints it.
 
 While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where a game gives its length. Each value is range checked, and a reading out of range shows as received but not decoded.

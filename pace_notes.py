@@ -1094,6 +1094,32 @@ class Panel:
                 "size": recorder.STRETCH_M, "best_ms": best[0]["time_ms"] if best else None,
                 "best_run": best[0]["id"] if best else None, "gain_ms": gain, "stretches": parts}
 
+    def cars_on(self, ident):
+        """One stage's runs by car, fastest car first: runs, finished runs, best and latest time, the gap from the
+        fastest car's best, traced runs, and seconds lost to marked incidents.
+        """
+        stage = self.row("stages", ident)
+        runs = self.store.rows("SELECT runs.*, cars.name AS car_name, cars.drive AS car_drive FROM runs JOIN cars ON "
+                               "cars.id = runs.car WHERE runs.stage = ? ORDER BY runs.at, runs.id", (stage["id"],))
+        cars = {}
+        for run in runs:
+            cars.setdefault(run["car"], []).append(run)
+        out = []
+        for car, mine in cars.items():
+            done = [run for run in mine if run["finished"]]
+            best = min(done, key=lambda run: (run["time_ms"], run["at"])) if done else None
+            costs = [self.costs(run) for run in mine]
+            out.append({"car": car, "name": mine[0]["car_name"], "drive": mine[0]["car_drive"], "runs": len(mine),
+                        "finished": len(done), "best_ms": best and best["time_ms"], "best_run": best and best["id"],
+                        "best_at": best and best["at"], "latest_ms": done[-1]["time_ms"] if done else None,
+                        "traced": sum(1 for run in mine if self.trace_of(run["id"])),
+                        "lost_s": round(sum(cost["seconds"] for cost in costs if cost), 1) if any(costs) else None})
+        fastest = min((row["best_ms"] for row in out if row["best_ms"] is not None), default=None)
+        for row in out:
+            row["gap_ms"] = row["best_ms"] - fastest if row["best_ms"] is not None else None
+        out.sort(key=lambda row: (row["best_ms"] is None, row["best_ms"] or 0, row["name"]))
+        return {"stage": stage["id"], "name": stage["name"], "game": stage["game"], "cars": out}
+
     def lookback(self, game=None, sitting=None):
         """One sitting with its runs, each set against the best run before it on that stage in that car."""
         store = self.store
@@ -1294,6 +1320,8 @@ class Panel:
                                       "seconds each incident telemetry marked cost against the fastest other run with a trace",
                 "/api/heat": "?stage=ID&car=ID: every traced run of that stage in that car, with the best and the "
                              "typical time through each 100 m stretch",
+                "/api/stages/ID/cars": "one stage's runs by car, fastest first: runs, best and latest time, gap from the "
+                                       "fastest car's best, traced runs and seconds lost to incidents",
                 "/api/lookback": "the latest sitting with its runs, each against the best run before it on that stage "
                                  "in that car; ?game= for a game's latest, ?sitting=ID for another",
                 "/timing": "intervals a person may change",
@@ -1479,6 +1507,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.export_regimen(parts[3]))
         if len(parts) == 5 and parts[1:3] == ["api", "runs"] and parts[4] == "trace":
             return self.answer(200, panel.trace(parts[3]))
+        if len(parts) == 5 and parts[1:3] == ["api", "stages"] and parts[4] == "cars":
+            return self.answer(200, panel.cars_on(parts[3]))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
 
     def post(self):

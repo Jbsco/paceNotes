@@ -632,11 +632,16 @@ function renderProgress() {
   const stageIds = [...new Set(runs.map((run) => run.stage))];
   if (!stageIds.includes(ui.stage)) ui.stage = runs[0].stage;
   const carIds = [...new Set(runs.filter((run) => run.stage === ui.stage).map((run) => run.car))];
-  if (!carIds.includes(ui.car)) ui.car = carIds[0];
+  if (!carIds.includes(ui.car) && !(ui.car === 0 && carIds.length > 1)) ui.car = carIds[0];
   const label = (stage) => (ui.game === "all" ? gameName(stage.game) + ": " : "") + stage.name;
   picker($("#pick-stage"), stageIds.map((id) => [id, label(stages.get(id))]), ui.stage, (id) => { ui.stage = id; renderProgress(); });
-  picker($("#pick-car"), carIds.map((id) => [id, cars.get(id).name]), ui.car, (id) => { ui.car = id; renderProgress(); });
-  const set = runs.filter((run) => run.stage === ui.stage && run.car === ui.car).sort((a, b) => a.at - b.at || a.id - b.id);
+  picker($("#pick-car"), (carIds.length > 1 ? [[0, "All cars (" + carIds.length + ")"]] : []).concat(carIds.map((id) => [id, cars.get(id).name])),
+    ui.car, (id) => { ui.car = id; renderProgress(); });
+  const set = runs.filter((run) => run.stage === ui.stage && (ui.car === 0 || run.car === ui.car)).sort((a, b) => a.at - b.at || a.id - b.id);
+  if (ui.car === 0) {
+    renderCars(box, set, cars, stages.get(ui.stage));
+    return;
+  }
   const head = h("h3", { text: stages.get(ui.stage).name + ", " + cars.get(ui.car).name });
   const done = set.filter((run) => run.finished), ref = [...set].reverse().find((run) => run.ref_ms != null);
   const traced = ui.doc.traced || {}, lostMs = (run) => (run.finished && traced[run.id] && traced[run.id].lost_s ? traced[run.id].lost_s * 1000 : 0);
@@ -742,6 +747,52 @@ function renderProgress() {
     set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null,
     open ? h("span", {}, ringed(true), "trace shown below") : null,
     open && ui.compare ? h("span", {}, ringed(false), "compared with it") : null));
+}
+function renderCars(box, set, cars, stage) {
+  const traced = ui.doc.traced || {}, by = new Map();
+  set.forEach((run) => { if (!by.has(run.car)) by.set(run.car, []); by.get(run.car).push(run); });
+  const rows = [...by.entries()].map(([car, mine]) => {
+    const done = mine.filter((run) => run.finished), lost = mine.map((run) => (traced[run.id] || {}).lost_s).filter((v) => v != null);
+    return { car, mine, done, best: done.length ? done.reduce((a, b) => (b.time_ms < a.time_ms ? b : a)) : null,
+      latest: done.length ? done[done.length - 1] : null, lost: lost.length ? lost.reduce((a, b) => a + b, 0) : null };
+  }).sort((a, b) => (a.best ? a.best.time_ms : Infinity) - (b.best ? b.best.time_ms : Infinity) || cars.get(a.car).name.localeCompare(cars.get(b.car).name));
+  const fastest = rows[0].best ? rows[0].best.time_ms : null;
+  const widest = Math.max(1, ...rows.filter((row) => row.best).map((row) => row.best.time_ms - fastest));
+  const gap = (row) => {
+    if (!row.best) return h("td", { class: "n" });
+    const ms = row.best.time_ms - fastest, bar = s("svg", { width: 64, height: 10, "aria-hidden": "true" },
+      s("rect", { x: 0, y: 1, width: Math.max(ms ? 2 : 0, 64 * ms / widest), height: 8, rx: 2, fill: "var(--series-1)" }));
+    return h("td", { class: "n gap" }, bar, ms ? "+" + (ms / 1000).toFixed(3) + " s, +" + (100 * ms / fastest).toFixed(1) + " %" : "fastest");
+  };
+  const spark = (done) => {
+    const svg = s("svg", { width: 96, height: 22, role: "img", "aria-label": "Best time after each finished run" });
+    if (!done.length) return svg;
+    const hi = Math.max(...done.map((run) => run.time_ms)), lo = Math.min(...done.map((run) => run.time_ms));
+    const x = (i) => (done.length === 1 ? 48 : 3 + 90 * i / (done.length - 1)), y = (ms) => (hi === lo ? 11 : 19 - 16 * (ms - lo) / (hi - lo));
+    let best = Infinity, d = "";
+    done.forEach((run, i) => {
+      if (run.time_ms < best) { d += (d ? "H" + x(i) + "V" : "M" + x(i) + ",") + y(run.time_ms); best = run.time_ms; }
+    });
+    svg.append(s("path", { d: d + "H" + x(done.length - 1), fill: "none", stroke: "var(--series-1)", "stroke-width": 2 }),
+      s("circle", { cx: x(done.length - 1), cy: y(best), r: 2.5, fill: "var(--series-1)" }));
+    return svg;
+  };
+  const cell = (cls, text) => h("td", { class: cls, text: text == null ? "" : text });
+  const table = h("table", {}, h("tr", {}, h("th", { text: "Car" }), h("th", { text: "Drive" }),
+    ["Runs", "Best", "To fastest", "Latest", "Best so far", "Lost to incidents"].map((t) => h("th", { class: "n", text: t })), h("th", {})),
+    rows.map((row) => h("tr", {}, cell("", cars.get(row.car).name), cell("", cars.get(row.car).drive || ""),
+      cell("n", row.mine.length + (row.done.length < row.mine.length ? ", " + row.done.length + " finished" : "")),
+      cell("n", row.best ? fmtMs(row.best.time_ms) : "did not finish"), gap(row), cell("n", row.latest ? fmtMs(row.latest.time_ms) : ""),
+      h("td", { class: "n" }, spark(row.done)), cell("n", row.lost == null ? "" : row.lost.toFixed(1) + " s"),
+      h("td", { class: "act" }, h("button", { class: "quiet", type: "button", text: "Chart", title: "This car's runs of the stage",
+        onclick: () => { ui.car = row.car; renderProgress(); } })))));
+  const bests = rows.map((row) => row.done.filter((run) => traced[run.id]).sort((a, b) => a.time_ms - b.time_ms)[0]).filter(Boolean);
+  if (bests.length && !set.some((run) => run.id === ui.trace)) {
+    ui.trace = bests[0].id;
+    ui.compare = bests.length > 1 ? bests[1].id : undefined;
+  }
+  renderTrace(set);
+  put(box, h("h3", { text: stage.name + ", all cars" }), h("div", { class: "wrap" }, table));
 }
 function withoutMark() {
   return s("svg", { width: 14, height: 20, "aria-hidden": "true" },
@@ -860,7 +911,8 @@ async function renderTrace(set) {
     if (await renderAllRuns(box, chosen, modes, turn)) box.dataset.sig = sig;
     return;
   }
-  const label = (run) => fmtWhen(run.at) + ", " + (run.finished ? fmtMs(run.time_ms) : "did not finish");
+  const cars = byId("cars"), multi = new Set(runs.map((run) => run.car)).size > 1;
+  const label = (run) => (multi ? cars.get(run.car).name + ", " : "") + fmtWhen(run.at) + ", " + (run.finished ? fmtMs(run.time_ms) : "did not finish");
   const pickA = h("select", { "aria-label": "Run to show" }), pickB = h("select", { "aria-label": "Run to compare with" });
   put(pickA, runs.map((run) => h("option", { value: run.id, selected: run.id === ui.trace, text: label(run) })));
   put(pickB, h("option", { value: 0, selected: !ui.compare, text: "No comparison" }),

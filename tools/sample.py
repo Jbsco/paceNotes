@@ -185,7 +185,7 @@ def build(path, now=None, seed=1977):
     series("acr", "Alfa Romeo GTA 1300 Junior", "Vineyard Road (full, reverse)",
            ["8:44.310", "8:31.925", "8:26.077", "dnf", "8:15.540", "8:09.218", "8:01.336", "7:57.667"], 200, incidents=0.5)
     series("acr", "Fiat 124 Abarth", "Olive Hill (full, forward)", ["9:36.418", "9:24.050", "9:17.733", "9:09.861", "9:02.948"], 120)
-    series("acr", "Alpine A110", "Forest South (full, forward)", ["4:02.915", "3:57.340", "3:54.002", "3:51.776"], 45)
+    alpine = series("acr", "Alpine A110", "Forest South (full, forward)", ["4:02.915", "3:57.340", "3:54.002", "3:51.776"], 45)
     escort = series("dr2", "Ford Escort Mk II", "Sweet Lamb", ["7:24.118", "7:19.530", "7:16.902", "7:11.447", "7:12.060", "7:07.335",
                                                                "7:04.981", "7:01.726", "6:59.640", "6:58.212"], 330, ref="6:44.500")
     series("dr2", "Lancia Stratos", "Dyffryn Afon", ["3:31.480", "3:26.012", "dnf", "3:22.547", "3:19.905", "3:17.338"], 260, incidents=0.55)
@@ -225,9 +225,9 @@ def build(path, now=None, seed=1977):
         insert("seat", game=sitting["game"], start=sitting["start"], last_seen=sitting["start"] + seconds, seconds=seconds,
                source="steam" if rng.random() < 0.8 else "manual", is_open=0, created=sitting["start"])
 
-    def traced(runs, metres, count, trouble):
-        path = road(rng, metres)
-        speed = pace(path)
+    def traced(runs, metres, count, trouble, path=None, **car):
+        path = path or road(rng, metres)
+        speed = pace(path, **car)
         done = [run for run in runs if run["finished"]]
         best = min(done, key=lambda run: run["time_ms"])
         for run in done[-count:]:
@@ -248,7 +248,8 @@ def build(path, now=None, seed=1977):
 
     stage = traced(mini, 5370.0, 10, ((760, 1.3), (2250, 0.8), (3740, 1.0), (4620, 0.5)))
     traced(back, 5410.0, 3, ((1500, 0.9), (3900, 0.8)))
-    traced(fulvia, 5030.0, 4, ((900, 0.8), (2700, 1.0), (4300, 0.6)))
+    south, _ = traced(fulvia, 5030.0, 4, ((900, 0.8), (2700, 1.0), (4300, 0.6)))
+    traced(alpine, 5030.0, 2, ((1600, 0.7), (3500, 0.9)), path=south, top=39.0, grip=6.2, drive=3.4)
     traced(fiat, 11620.0, 3, ((2400, 1.2), (6100, 1.0), (9800, 0.9)))
     traced(escort, 9900.0, 4, ((1800, 1.0), (5200, 1.2), (8100, 0.7)))
     for pos, (title, car, drill, status) in enumerate((

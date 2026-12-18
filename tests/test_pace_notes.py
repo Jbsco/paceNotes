@@ -287,6 +287,21 @@ class Rows(unittest.TestCase):
         dnf = self.panel.add_run(dict(body, time="DNF"), "test")
         self.assertEqual((dnf["finished"], dnf["time_ms"]), (0, None))
 
+    def test_stage_by_car(self):
+        times = (("impreza", "8:32.088", "21:00"), ("impreza", "8:20.500", "21:20"), ("impreza", "dnf", "21:40"),
+                 ("131", "8:47.000", "22:00"), ("124", "dnf", "22:20"))
+        for car, time_text, at in times:
+            self.panel.add_run({"game": "acr", "car": car, "stage": "hafren", "time": time_text, "at": "2026-12-16T" + at}, "test")
+        doc = self.panel.cars_on(self.stage["id"])
+        self.assertEqual([row["name"] for row in doc["cars"]], ["Subaru Impreza S3", "Fiat 131 Abarth", "Fiat 124 Abarth"],
+                         "fastest car first, a car with no finish last")
+        first, second, third = doc["cars"]
+        self.assertEqual((first["runs"], first["finished"], first["best_ms"], first["latest_ms"], first["gap_ms"]),
+                         (3, 2, 500500, 500500, 0))
+        self.assertEqual((second["gap_ms"], second["traced"], second["lost_s"]), (26500, 0, None))
+        self.assertEqual((third["best_ms"], third["gap_ms"], third["finished"]), (None, None, 0))
+        self.assertEqual(self.problem(self.panel.cars_on, 999).status, 404)
+
     def test_run_refused(self):
         base = {"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:32.088"}
         for change in ({"game": "nope"}, {"car": "lancia"}, {"time": "fast"}, {"offs": -1}, {"offs": "two"},

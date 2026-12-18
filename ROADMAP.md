@@ -9,7 +9,7 @@ Mission: one place that shows whether sim driving practice is working, with seat
 - Phase 2, complete 2026-12-18. Training library: included lessons, drills and setup lessons, from first drives to realistic training, in categories that fold. Included regimens, and regimens that a person saves, applied to the plan, exported and imported. Plan steps that set which runs fill their calendar. Items of a person's own, and any item moved or hidden.
 - Phase 3. Whole setups: a named setup per car and surface, the setup each run used, and runs compared across two setups.
 - Phase 4. Longer rallies: service notes between legs, tyre choice, damage and running position.
-- Phase 5, open. Comparison views. Done: time lost to each off, spin and roll. Next: one stage across cars, and split times where a game gives them.
+- Phase 5, open. Comparison views. Done: time lost to each off, spin and roll, and one stage across cars. Next: split times where a game gives them.
 
 ## Later
 
