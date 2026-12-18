@@ -253,8 +253,8 @@ dialog details .inner{display:grid;gap:12px}
 .tip div{white-space:nowrap}
 #library{width:min(760px,calc(100vw - 24px))}
 .lib-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.lib-filters select,.lib-filters input{background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
-.lib-filters input{flex:1;min-width:10em}
+.lib-filters select,.lib-filters input[type=search]{background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
+.lib-filters input[type=search]{flex:1;min-width:10em}
 .lib-count{color:var(--text-muted);font-size:13px;white-space:nowrap}
 .lib-body{display:grid;gap:4px}
 #library details.lib-top>summary{font-weight:600;cursor:pointer}
