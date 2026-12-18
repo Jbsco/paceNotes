@@ -302,6 +302,21 @@ class Rows(unittest.TestCase):
         self.assertEqual((third["best_ms"], third["gap_ms"], third["finished"]), (None, None, 0))
         self.assertEqual(self.problem(self.panel.cars_on, 999).status, 404)
 
+    def test_sector_times(self):
+        for car, time_text, cut in (("impreza", "6:40.000", [100000, 250000]), ("impreza", "6:45.000", [98000, 260000]),
+                                    ("131", "7:00.000", [110000, 270000]), ("131", "7:10.000", [50000]), ("124", "7:20.000", None)):
+            run = self.panel.add_run({"game": "acr", "car": car, "stage": "hafren", "time": time_text, "again": True}, "test")
+            if cut:
+                self.panel.store.write("UPDATE runs SET splits = ? WHERE id = ?", (json.dumps(cut), run["id"]))
+        doc = self.panel.splits(self.stage["id"])
+        self.assertEqual((doc["points"], len(doc["runs"])), (2, 3), "runs with the stage's usual number of splits")
+        self.assertEqual(doc["runs"][0]["sectors"], [100000, 150000, 150000])
+        self.assertEqual((doc["best"], doc["ideal_ms"], doc["best_ms"], doc["gain_ms"]), ([98000, 150000, 145000], 393000, 400000, 7000))
+        self.assertEqual([(row["name"], row["ideal_ms"]) for row in doc["cars"]], [("Subaru Impreza S3", 393000), ("Fiat 131 Abarth", 420000)])
+        mine = self.panel.splits(self.stage["id"], "impreza")
+        self.assertEqual((mine["car"], len(mine["runs"]), len(mine["cars"])), (self.car["id"], 2, 1))
+        self.assertEqual(self.panel.splits(self.stage["id"], "124")["runs"], [], "a car with no splits")
+
     def test_run_refused(self):
         base = {"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:32.088"}
         for change in ({"game": "nope"}, {"car": "lancia"}, {"time": "fast"}, {"offs": -1}, {"offs": "two"},
