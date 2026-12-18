@@ -603,6 +603,66 @@ class Records(unittest.TestCase):
         self.assertEqual((self.panel.row("cars", new["car"])["name"], self.panel.row("stages", new["stage"])["name"]),
                          ("Alpine A110", "Unknown stage at Wales Ospreys"))
 
+    def stage_row(self, name):
+        return self.panel.store.insert("stages", {"game": "acr", "name": name, "location": "Wales", "who": "t", "created": 1.0})
+
+    def confirmed(self, stage, place, who="telemetry", ext="save:x", trace=None, at=None):
+        car = self.panel.car_named("acr", "Mini Cooper S 1275")
+        run = self.panel.store.insert("runs", {"at": at or self.start - 86400, "game": "acr", "car": car, "stage": stage,
+                                               "time_ms": 229184, "finished": 1, "source": "telemetry", "ext": ext,
+                                               "place": place, "who": who, "created": 1.0})
+        if trace:
+            self.panel.store.insert("traces", {"run": run, "data": recorder.pack(trace), "metres": 5000.0, "pauses": 0,
+                                               "stops": 0, "top_kmh": 120.0})
+        return run
+
+    def stage_of(self, ended):
+        return self.panel.row("runs", self.panel.record("acr", ended))["stage"]
+
+    def test_confirmed_place_names_run_left_early(self):
+        south = self.stage_row("Hafren South (full, forward)")
+        self.confirmed(south, "Wales Afon Bidno")
+        left = dict(self.ended(finished=False, time_ms=134017), names=("Mini Cooper S 1275", "Wales Afon Bidno"))
+        self.assertEqual(self.stage_of(left), south, "the place names the stage the save's last choice does not")
+        self.assertEqual(self.panel.row("runs", 2)["place"], "Wales Afon Bidno")
+
+    def test_unconfirmed_place_is_no_evidence(self):
+        south = self.stage_row("Hafren South (full, forward)")
+        self.confirmed(south, "Wales Afon Bidno", ext=None)
+        left = dict(self.ended(finished=False, time_ms=134017), names=("Mini Cooper S 1275", "Wales Afon Bidno"))
+        self.assertEqual(self.panel.row("stages", self.stage_of(left))["name"], "Hafren North (cut 2, forward)")
+        typed = self.stage_row("Hafren Forest")
+        self.confirmed(typed, "Wales Hafren Forest", who="agent:t", ext=None)
+        by_hand = dict(self.ended(finished=False, time_ms=134017, start=self.start + 9000),
+                       names=("Mini Cooper S 1275", "Wales Hafren Forest"))
+        self.assertEqual(self.stage_of(by_hand), typed, "a run a person entered counts")
+
+    def test_save_choice_confirmed_elsewhere_is_passed_over(self):
+        north = self.panel.importer.selection("acr")[1]
+        self.confirmed(north, "Wales Banc Gwyn")
+        here = dict(self.ended(finished=False, time_ms=134017), names=("Mini Cooper S 1275", "Wales Banc Gwyn"))
+        self.assertEqual(self.stage_of(here), north)
+        there = dict(self.ended(finished=False, time_ms=134017, start=self.start + 9000),
+                     names=("Mini Cooper S 1275", "Wales Ospreys"))
+        self.assertEqual(self.panel.row("stages", self.stage_of(there))["name"], "Unknown stage at Wales Ospreys")
+        unnamed = dict(self.ended(finished=False, time_ms=134017, start=self.start + 18000), names=("Mini Cooper S 1275", None))
+        self.assertEqual(self.stage_of(unnamed), north, "a run with no place keeps the save's last choice")
+
+    def test_shared_place_narrowed_by_course(self):
+        path = [[m * 5.0, m * 0.2, 90.0, 0.5, 0.0, 0.0, "3", 5000, -968.5 + m * 2.0, 934.9 - m * 3.0] for m in range(1001)]
+        first, second, third = (self.stage_row(name) for name in ("Stage one", "Stage two", "Stage three"))
+        self.confirmed(first, "Wales Shared", trace=path)
+        self.confirmed(third, "Wales Other", trace=path, at=self.start - 80000)
+        self.confirmed(second, "Wales Shared", at=self.start - 70000)
+        driven = dict(self.ended(time_ms=300000), trace=path, metres=5000.0, names=("Mini Cooper S 1275", "Wales Shared"))
+        self.assertEqual(self.stage_of(driven), first, "course gives two stages and the place one of them")
+
+    def test_read_back_fills_place_once(self):
+        run = self.panel.record("acr", self.ended())
+        self.panel.record("acr", dict(self.ended(), names=("Mini Cooper S 1275", "Wales Banc Gwyn")), "acr-1.pncap.gz")
+        self.panel.record("acr", dict(self.ended(), names=("Mini Cooper S 1275", "Wales Ospreys")), "acr-1.pncap.gz")
+        self.assertEqual((len(self.panel.listing("runs", {})), self.panel.row("runs", run)["place"]), (1, "Wales Banc Gwyn"))
+
     def _problem(self, call, *args):
         try:
             call(*args)

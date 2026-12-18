@@ -500,3 +500,13 @@ AC Rally's static shared memory page names the car driven and a place on the sta
 A run that no save record names takes its car from that page. It matches a car row by name or code, with case and spaces ignored, and is added when new. The last car named in the save is used only when the page names none.
 
 Where no save is found and no earlier course matches, the stage is a placeholder named for the place and coded by it. A name given to that row keeps the place's later runs. A run read back from a capture takes its names from the capture the same way.
+
+## D59. Stage by place (2026-12-18)
+
+A run that no save record names, such as one left before the finish, took the save's last stage when no earlier course matched. That stage can be out of date, as in the run logged as Hafren North on Hafren South (D38).
+
+Each telemetry run now keeps the place from shared memory (D58). Runs that a save record joined, or that a person entered, show which stage a place belongs to. Others do not count, since their stage may itself be the guess.
+
+For a run that no save record names, a place confirmed on one stage gives that stage. A course that matches several stages is narrowed to those its place was confirmed on. The save's last stage is passed over when confirmed runs put it at other places only, and the run goes to a placeholder for its place. A place shared by layouts gives no stage by itself.
+
+Reading a kept capture again fills the place of a run that has none, so earlier runs become evidence.
