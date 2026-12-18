@@ -226,7 +226,7 @@ function renderLamps() {
   $("#lamp-steam").textContent = steam.join(", ") || "nothing";
   renderTelemetry();
 }
-const live = { timer: null, quiet: 0, built: false };
+const live = { timer: null, quiet: 0, built: false, asking: false };
 function buildLive() {
   const gauge = (cls, unit) => h("div", { class: "live-cell " + cls }, h("b", {}), h("span", { text: unit }));
   const bar = (cls, unit) => h("div", { class: "live-cell " + cls }, h("div", { class: "lbar" }, h("i", {})), h("span", { text: unit }));
@@ -267,18 +267,21 @@ function renderLive(doc) {
 }
 async function livePoll() {
   live.timer = null;
-  if (document.hidden) return;
+  if (document.hidden || live.asking) return;
+  live.asking = true;
   try {
     const shown = renderLive(await call("/api/live"));
     live.quiet = shown ? 0 : live.quiet || Date.now();
     if (shown || Date.now() - live.quiet < 3000) live.timer = setTimeout(livePoll, ui.doc.timing.live_ms || 100);
   } catch (error) {
     live.timer = setTimeout(livePoll, 1000);
+  } finally {
+    live.asking = false;
   }
 }
 function liveCheck() {
   const wanted = Object.values(ui.doc.telemetry || {}).some((t) => t.last != null && serverNow() - t.last < 3);
-  if (wanted && !live.timer) livePoll();
+  if (wanted && !live.timer && !live.asking) livePoll();
 }
 function renderTelemetry() {
   liveCheck();
@@ -559,9 +562,10 @@ function renderLookback() {
     }))));
 }
 const traces = new Map();
-async function traceOf(id) {
-  if (!traces.has(id)) traces.set(id, await call("/api/runs/" + id + "/trace"));
-  return traces.get(id);
+async function traceOf(run) {
+  const key = [run.id, run.at, run.time_ms, run.created].join(":");
+  if (!traces.has(key)) traces.set(key, await call("/api/runs/" + run.id + "/trace"));
+  return traces.get(key);
 }
 function clockAt(rows, metres) {
   let lo = 0, hi = rows.length - 1;
@@ -593,8 +597,8 @@ async function renderTrace(set) {
   pickB.onchange = () => { ui.compare = Number(pickB.value); renderProgress(); };
   let main, other = null;
   try {
-    main = await traceOf(ui.trace);
-    if (ui.compare) other = await traceOf(ui.compare);
+    main = await traceOf(runs.find((run) => run.id === ui.trace));
+    if (ui.compare) other = await traceOf(runs.find((run) => run.id === ui.compare));
   } catch (error) { fault(error.message); return; }
   const rows = main.rows, shown = runs.find((run) => run.id === ui.trace), info = traced[ui.trace];
   const end = Math.max(rows[rows.length - 1][0], other ? other.rows[other.rows.length - 1][0] : 0);
@@ -815,7 +819,8 @@ function renderRallies() {
       h("header", {}, h("h3", { text: rally.name }),
         h("span", { text: [gameName(rally.game), rally.car && cars.get(rally.car).name, fmtWhen(rally.at)].filter(Boolean).join(", ") }),
         h("span", { class: "total", text: done.length ? "Total " + fmtMs(total) : "" }),
-        rally.position ? h("span", { text: "Place " + rally.position + " of " + rally.field + " after leg " + rally.legs }) : null,
+        rally.position ? h("span", { text: "Place " + rally.position + (rally.field ? " of " + rally.field : "")
+          + (rally.legs ? " after leg " + rally.legs : "") }) : null,
         h("button", { type: "button", text: "Add a stage run", onclick: () => formRun(rally) }), pick, delButton("rallies", rally.id)),
       rally.note ? h("p", { class: "empty", text: rally.note }) : null,
       legs.length ? h("div", { class: "wrap" }, h("table", {},
