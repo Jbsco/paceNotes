@@ -1,0 +1,109 @@
+name: AUR
+
+# Nightly, and on demand: when the latest release differs from the version of the AUR package that repository
+# variable AUR_PACKAGE names, and something a release installs changed in between (packaging/changed.sh), update
+# that package to the release (packaging/aur.sh). Until the variable is set, nothing runs. Its value is the
+# pkgname in packaging/aur/PKGBUILD. The SSH key is a secret of the aur environment, which should be limited to
+# main. The AUR downloads release assets, so this needs a public repository. Jobs run on GitHub-hosted runners,
+# and the publish job runs in an Arch container, which has makepkg. GitHub turns scheduled workflows off after
+# 60 days without activity in a public repository, and Actions shows how to turn this one on again.
+on:
+  schedule:
+    - cron: '41 9 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: aur
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: vars.AUR_PACKAGE != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.compare.outputs.version }}
+      sha256: ${{ steps.compare.outputs.sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare the latest release with the AUR package
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ vars.AUR_PACKAGE }}
+        run: |
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          aur=$(curl -fsS "https://aur.archlinux.org/rpc/v5/info?arg[]=$PACKAGE" | jq -r '.results[0].Version // ""')
+          echo "latest release $tag, AUR $PACKAGE ${aur:-not found}"
+          packaged="v${aur%-*}"
+          if [ "$packaged" = "$tag" ]; then
+            echo "the AUR package is at the latest release"
+            exit 0
+          fi
+          # A packaged version with a tag here can be compared. A first publish, or a version with no tag, updates.
+          if [ -n "$aur" ] && git rev-parse -q --verify "refs/tags/$packaged" > /dev/null; then
+            if ! bash packaging/changed.sh "$packaged" "$tag"; then
+              echo "nothing a release installs changed between $packaged and $tag: no update"
+              exit 0
+            fi
+          fi
+          sum=$(gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "pace-notes-$tag.tar.gz.sha256" \
+            --output - | cut -d' ' -f1)
+          test "${#sum}" = 64
+          {
+            echo "version=$tag"
+            echo "sha256=$sum"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: check
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-24.04
+    environment: aur
+    container: archlinux:base-devel
+    timeout-minutes: 30
+    steps:
+      - name: Install tools
+        run: pacman -Syu --noconfirm --needed git openssh
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # makepkg refuses to run as root, so an unprivileged account does the work.
+      - name: Update the AUR package
+        shell: bash
+        env:
+          AUR_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          OWNER_ID: ${{ github.repository_owner_id }}
+          PACKAGE: ${{ vars.AUR_PACKAGE }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SHA256: ${{ needs.check.outputs.sha256 }}
+        run: |
+          useradd -m builder
+          home=~builder
+          install -d -m 700 "$home/.ssh"
+          printf '%s\n' "$AUR_KEY" > "$home/.ssh/aur"
+          chmod 600 "$home/.ssh/aur"
+          # The AUR's ED25519 host key, matching the fingerprint aur.archlinux.org publishes.
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' \
+            > "$home/.ssh/known_hosts"
+          printf 'Host aur.archlinux.org\n  User aur\n  IdentityFile ~/.ssh/aur\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' \
+            > "$home/.ssh/config"
+          cp -r packaging "$home/packaging"
+          chown -R builder: "$home"
+          name="${GITHUB_REPOSITORY_OWNER,,}"
+          domain="users.noreply.${GITHUB_SERVER_URL#https://}"
+          email="$OWNER_ID+$GITHUB_REPOSITORY_OWNER@$domain"
+          runuser -u builder -- env HOME="$home" bash -c "cd ~ \
+            && git clone -q ssh://aur.archlinux.org/$PACKAGE.git package \
+            && git -C package config user.name '$name' \
+            && git -C package config user.email '$email' \
+            && git -C package config commit.gpgsign false \
+            && bash packaging/aur.sh package ${VERSION#v} $SHA256 --push"
