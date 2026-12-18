@@ -160,6 +160,15 @@ function tip(nodes, x, y) {
   el.style.left = Math.max(6, Math.min(x + 14, innerWidth - box.width - 6)) + "px";
   el.style.top = Math.max(6, y + 16 + box.height > innerHeight ? y - box.height - 10 : y + 16) + "px";
 }
+function countsButton(run) {
+  return h("button", { class: "quiet write", type: "button", text: "Counts", title: "Offs, spins and rolls of this run",
+    onclick: () => openForm("Offs, spins and rolls", [
+      { key: "offs", label: "Offs", type: "number", value: run.offs == null ? "" : String(run.offs) },
+      { key: "spins", label: "Spins", type: "number", value: run.spins == null ? "" : String(run.spins) },
+      { key: "rolls", label: "Rolls", type: "number", value: run.rolls == null ? "" : String(run.rolls) },
+      { key: "note", label: "Note", type: "area", help: "Added to the run's own note." },
+    ], (v) => call("/api/runs/" + run.id + "/counts", trimmed(v)), "Save counts") });
+}
 function delButton(table, id) {
   const button = h("button", { class: "del", type: "button", text: "Delete", title: "Remove this row" });
   let timer = null;
@@ -1079,7 +1088,7 @@ function renderRuns() {
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
-      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, delButton("runs", run.id))),
+      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, countsButton(run), delButton("runs", run.id))),
       note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 8, text: note })) : null];
     }),
     all.length > rows.length ? h("tr", {}, h("td", { colspan: 9 }, h("button", { type: "button",

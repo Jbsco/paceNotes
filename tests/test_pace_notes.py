@@ -464,6 +464,14 @@ class Http(unittest.TestCase):
         self.assertEqual((status, len(state["runs"])), (200, 1))
         self.assertTrue(self.ask("/api/state?rev=%d" % state["rev"])[1]["same"])
         self.assertEqual(self.ask("/api/status")[1]["runs"], 1)
+        status, counted = self.ask("/api/runs/%d/counts" % run["id"], {"offs": 1, "rolls": "1", "note": "A tree near the end."})
+        self.assertEqual((status, counted["offs"], counted["spins"], counted["rolls"], counted["note"]),
+                         (200, 1, None, 1, "A tree near the end."))
+        status, counted = self.ask("/api/runs/%d/counts" % run["id"], {"spins": 0, "note": "No spin."})
+        self.assertEqual((counted["offs"], counted["spins"], counted["note"]), (1, 0, "A tree near the end. No spin."))
+        for body in ({}, {"note": "only words"}, {"offs": -1}, {"rolls": 1.5}):
+            self.assertEqual(self.ask("/api/runs/%d/counts" % run["id"], body)[0], 400, body)
+        self.assertEqual(self.ask("/api/runs/999/counts", {"offs": 1})[0], 404)
         self.assertEqual(self.ask("/api/delete", {"table": "runs", "id": run["id"]})[0], 200)
 
     def test_update_is_applied_from_the_page_only(self):

@@ -640,6 +640,19 @@ class Panel:
         self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % run["id"],))
         return self.row("runs", run["id"])
 
+    def set_counts(self, ident, body):
+        """Sets a run's offs, spins and rolls as a person counted them, and adds a note to its own."""
+        row = self.row("runs", ident)
+        values = {key: count(body, key, 0, 999) for key in ("offs", "spins", "rolls") if body.get(key) not in (None, "")}
+        if not values:
+            raise Problem("no count given", "send one or more of offs, spins and rolls")
+        note = clean(body, "note", 600)
+        if note:
+            values["note"] = (row["note"] + " " + note if row["note"] else note)[:1200]
+        self.store.write("UPDATE runs SET %s WHERE id = ?" % ", ".join(key + " = ?" for key in values),
+                         tuple(values.values()) + (row["id"],))
+        return self.row("runs", row["id"])
+
     def set_verdict(self, ident, body):
         row = self.row("changes", ident)
         verdict = choice(body, "verdict", VERDICTS + ("none",), True)
@@ -1062,6 +1075,8 @@ class Panel:
                 "/api/seat": "game, minutes; optional at (start), undated (true for a total with no days), source "
                              "(%s), note" % "/".join(SEAT_SOURCES),
                 "/api/changes": "kind (%s), area, now; optional was, game, car, why, at" % "/".join(CHANGE_KINDS),
+                "/api/runs/ID/counts": "offs, spins and rolls as a person counted them, one or more; optional note, added "
+                                       "to the run's own",
                 "/api/changes/ID/verdict": "verdict (%s, or none to clear); optional note" % "/".join(VERDICTS),
                 "/api/runs/ID/rally": "rally (an id, or none to take the run out); optional leg (next one when left "
                                       "out), penalty",
@@ -1260,6 +1275,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem(refusal.error, refusal.fix, refusal.status) from None
         if len(parts) == 5 and parts[:3] == ["", "api", "changes"] and parts[4] == "verdict":
             return self.answer(200, panel.set_verdict(parts[3], body))
+        if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "counts":
+            return self.answer(200, panel.set_counts(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "rally":
             return self.answer(200, panel.set_run_rally(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "rallies"] and parts[4] == "place":

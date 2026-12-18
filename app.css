@@ -49,7 +49,7 @@ button,select{font-size:14px;background:var(--surface-2);border:1px solid var(--
 button:hover,select:hover{border-color:var(--text-secondary)}
 :is(button,select,input,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--lamp);outline-offset:2px}
 #update{box-shadow:inset 0 -3px 0 var(--lamp)}
-.readonly :is([data-form],button.del,#update,.plan .tools,.rally header button,.rally header select,.rally .act){display:none}
+.readonly :is([data-form],button.del,button.write,#update,.plan .tools,.rally header button,.rally header select,.rally .act){display:none}
 .readonly :is(.plan li>.seg,#changes .seg) button{pointer-events:none}
 .readonly :is(.plan li>.seg,#changes .seg) button:not([aria-pressed="true"]){display:none}
 .cmd{display:block;font-family:"Hack","DejaVu Sans Mono",monospace;font-size:13px;background:var(--surface-2);border:1px solid var(--edge);

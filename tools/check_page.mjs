@@ -72,14 +72,14 @@ try {
   await page.evaluate("document.querySelector('#settings').close()");
 
   if (kind === "service") {
-    const writes = await read(`{ forms: ${count("[data-form]")}, timing: 0 }`);
-    check("write controls are shown", writes.forms >= 6, writes);
+    const writes = await read(`{ forms: ${count("[data-form]")}, counts: ${count("#runs button.write")} }`);
+    check("write controls are shown", writes.forms >= 6 && writes.counts >= 10, writes);
     const added = await read("(async () => { await call('/api/notes', { kind: 'note', text: 'Added by the end to end check.' }); await load(true); return document.querySelectorAll('#notes li').length })()");
     check("a note added through the API shows on the page", added === 6, added);
   } else if (kind === "lan") {
     const lan = await read(`{ readonly: document.body.classList.contains("readonly"), forms: ${count("[data-form]")},
-      dels: ${count("button.del")}, update: ${count("#update")}, demo: !!document.querySelector("#demo-note") }`);
-    check("another device sees the page read only", lan.readonly && lan.forms === 0 && lan.dels === 0 && lan.update === 0 && !lan.demo, lan);
+      dels: ${count("button.del")}, counts: ${count("button.write")}, update: ${count("#update")}, demo: !!document.querySelector("#demo-note") }`);
+    check("another device sees the page read only", lan.readonly && lan.forms === 0 && lan.dels === 0 && lan.counts === 0 && lan.update === 0 && !lan.demo, lan);
     const refused = await read("call('/api/notes', { kind: 'note', text: 'x' }).then(() => 'kept', (error) => error.message)");
     check("another device cannot write", /change nothing/.test(refused), refused);
   } else {
