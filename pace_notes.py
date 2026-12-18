@@ -94,6 +94,15 @@ class Problem(Exception):
         self.error, self.fix, self.status = error, fix, status
 
 
+def release_version(here=HERE):
+    """Version of a released install, from its VERSION file. A checkout has none."""
+    try:
+        with open(os.path.join(here, "VERSION"), encoding="utf-8") as fh:
+            return fh.read(40).strip()
+    except OSError:
+        return ""
+
+
 def config_path():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     return os.path.join(base, "pace-notes", "config.json")
@@ -356,6 +365,7 @@ class Panel:
         self.config, self.store, self.timing_path = config, store, timing_path
         self.games = {game["id"]: game for game in config["games"]}
         self.timing = {key: default for key, _, _, _, default, _, _, _ in TIMING}
+        self.version = release_version()
         if timing_path and os.path.exists(timing_path):
             try:
                 with open(timing_path, encoding="utf-8") as fh:
@@ -839,7 +849,7 @@ class Panel:
         return {row["name"] for row in self.store.rows("PRAGMA table_info(%s)" % table)}
 
     def state(self):
-        doc = {"rev": self.store.rev, "now": time.time(), "port": self.config["port"],
+        doc = {"rev": self.store.rev, "now": time.time(), "port": self.config["port"], "version": self.version,
                "games": [{"id": game["id"], "name": game["name"]} for game in self.config["games"]],
                "steam": self.steam(), "timing": self.timing,
                "telemetry": self.telemetry.stats() if self.telemetry else {},

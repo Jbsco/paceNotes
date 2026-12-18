@@ -213,6 +213,62 @@ class Bridges(unittest.TestCase):
                          "a child's own server connection and load settings are not passed on")
 
 
+class SharedCopies(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.home, self.system = os.path.join(self.folder.name, "home"), os.path.join(self.folder.name, "usr")
+        self.state = os.path.join(self.home, "state")
+        os.makedirs(self.state)
+        os.makedirs(self.system)
+
+    def program(self, folder, content=b"MZ one"):
+        path = os.path.join(folder, "bridge.exe")
+        with open(path, "wb") as fh:
+            fh.write(content)
+        return path
+
+    def test_program_in_home_is_used_where_it_is(self):
+        exe = self.program(self.home)
+        self.assertEqual(telemetry.shared_copy(exe, self.state, self.home), exe)
+        self.assertFalse(os.path.exists(os.path.join(self.state, "bridge")))
+
+    def test_program_outside_home_is_copied_into_state(self):
+        exe = self.program(self.system)
+        copy = telemetry.shared_copy(exe, self.state, self.home)
+        self.assertEqual(copy, os.path.join(self.state, "bridge", "bridge.exe"))
+        with open(copy, "rb") as fh:
+            self.assertEqual(fh.read(), b"MZ one")
+
+    def test_copy_follows_a_new_program(self):
+        exe = self.program(self.system)
+        copy = telemetry.shared_copy(exe, self.state, self.home)
+        self.program(self.system, b"MZ two, longer")
+        self.assertEqual(telemetry.shared_copy(exe, self.state, self.home), copy)
+        with open(copy, "rb") as fh:
+            self.assertEqual(fh.read(), b"MZ two, longer")
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes to any folder")
+    def test_unchanged_program_is_not_copied_again(self):
+        exe = self.program(self.system)
+        copy = telemetry.shared_copy(exe, self.state, self.home)
+        os.chmod(os.path.dirname(copy), 0o500)
+        self.addCleanup(os.chmod, os.path.dirname(copy), 0o700)
+        self.assertEqual(telemetry.shared_copy(exe, self.state, self.home), copy)
+
+    def test_missing_program_keeps_its_path(self):
+        missing = os.path.join(self.system, "none.exe")
+        self.assertEqual(telemetry.shared_copy(missing, self.state, self.home), missing)
+        self.assertEqual(telemetry.shared_copy(self.program(self.system), None, self.home), os.path.join(self.system, "bridge.exe"))
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes to any folder")
+    def test_refused_copy_keeps_the_path(self):
+        exe = self.program(self.system)
+        os.chmod(self.state, 0o500)
+        self.addCleanup(os.chmod, self.state, 0o700)
+        self.assertEqual(telemetry.shared_copy(exe, self.state, self.home), exe)
+
+
 class Replays(unittest.TestCase):
     def test_capture_read_back_leaves_the_live_sink_alone(self):
         with tempfile.TemporaryDirectory() as state:

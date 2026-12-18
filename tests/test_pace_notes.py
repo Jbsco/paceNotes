@@ -58,6 +58,16 @@ def panel():
     return pace_notes.Panel(config, pace_notes.Store(":memory:"))
 
 
+class Versions(unittest.TestCase):
+    def test_release_names_its_version_and_a_checkout_has_none(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(pace_notes.release_version(folder), "")
+            with open(os.path.join(folder, "VERSION"), "w", encoding="utf-8") as fh:
+                fh.write("v0.1.4\n")
+            self.assertEqual(pace_notes.release_version(folder), "v0.1.4")
+        self.assertEqual(panel().state()["version"], pace_notes.release_version())
+
+
 class Rows(unittest.TestCase):
     def setUp(self):
         self.panel = panel()
