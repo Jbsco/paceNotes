@@ -187,3 +187,9 @@ Both workflows do nothing until a repository variable turns each on.
 Workflows `Style` and `Tests` run on GitHub-hosted runners with Python 3.11 to 3.14, and run a pull request from a fork. Three repository variables change those defaults: `RUNS_ON` for another runner, `PYTHON_VERSIONS` for other versions or the runner's own Python, and `FORK_PULL_REQUESTS` set to `skip` to leave fork pull requests out.
 
 A repository that uses a self-hosted runner sets those variables. With none set, no file here names such a runner.
+
+## D26. Release line set by a variable (2026-12-17)
+
+This entry extends D24.
+
+`packaging/next-version.sh` gives each release its version. Repository variable `RELEASE_LINE`, such as `0.2` or `1.0`, names the version line of the next releases. Its first release is v0.2.0 or v1.0.0, and each later one raises the last number. With no such variable, the line of the highest tag goes on.
