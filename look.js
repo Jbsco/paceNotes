@@ -39,12 +39,15 @@
   const KEYS = { scheme: ["system", "light", "dark"], look: Object.keys(PALETTES.looks), vision: Object.keys(PALETTES.visions) };
   const system = matchMedia("(prefers-color-scheme: dark)");
   const read = (key) => {
-    let value = null;
-    try { value = localStorage.getItem("pn-" + key); } catch (error) { value = null; }
+    let value = chosen[key];
+    if (value === undefined) {
+      try { value = localStorage.getItem("pn-" + key); } catch (error) { value = null; }
+    }
     return KEYS[key].includes(value) ? value : KEYS[key][0];
   };
   function apply() {
     const root = document.documentElement, scheme = read("scheme");
+  const chosen = {};
     const look = PALETTES.looks[read("look")], vision = PALETTES.visions[read("vision")];
     if (scheme === "system") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", scheme);
@@ -62,7 +65,7 @@
   window.Look = {
     palettes: PALETTES, keys: KEYS, read, apply,
     set(key, value) {
-      try { localStorage.setItem("pn-" + key, value); } catch (error) { return; }
+      chosen[key] = value;
       apply();
     },
   };
