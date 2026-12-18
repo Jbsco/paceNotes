@@ -1,5 +1,5 @@
 #!/bin/bash
-# Verify gate: style.do, then test.do.
+# Verify gate: style.do, then test.do, then e2e.do.
 exec >&2
 fail=0
 run () {
@@ -16,6 +16,7 @@ run () {
 }
 run "style + hygiene" bash style.do
 run "tests"           bash test.do
+run "end to end"      bash e2e.do
 echo "=========================================="
 if [ "$fail" -ne 0 ]; then
   echo "verify: one or more gates failed"

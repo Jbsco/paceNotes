@@ -4,7 +4,7 @@
 exec >&2
 FAIL=0
 
-PY="pace_notes.py telemetry.py imports.py decode.py recorder.py update.py names_dr2.py pace-notes tools/prose_check.py tests/*.py"
+PY="pace_notes.py telemetry.py imports.py decode.py recorder.py update.py names_dr2.py pace-notes tools/*.py tests/*.py"
 
 echo "== 1/4  Sources parse"
 for f in $PY; do
@@ -13,10 +13,13 @@ done
 if command -v node >/dev/null 2>&1; then
     node --check app.js || FAIL=1
     node --check look.js || FAIL=1
+    for f in tools/*.js tools/*.mjs; do
+        node --check "$f" || FAIL=1
+    done
 else
     echo "  node not found - app.js not checked"
 fi
-for f in install-service.sh bridge/build.sh packaging/*.sh style.do test.do verify.do; do
+for f in install-service.sh bridge/build.sh packaging/*.sh style.do test.do e2e.do verify.do; do
     bash -n "$f" || FAIL=1
 done
 

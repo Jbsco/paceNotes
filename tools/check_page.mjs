@@ -1,0 +1,94 @@
+// Opens the page in headless Firefox and checks what a person sees and can do.
+//   node tools/check_page.mjs URL service|demo
+// Exits 1 when a check fails. Without Firefox it is skipped, or fails when E2E_REQUIRED is set.
+import { hasFirefox, openFirefox, sleep } from "./firefox.mjs";
+
+const [url, kind] = process.argv.slice(2);
+if (!url || !["service", "demo"].includes(kind)) {
+  console.log("usage: check_page.mjs URL service|demo");
+  process.exit(3);
+}
+if (!hasFirefox()) {
+  console.log("check_page: firefox not found" + (process.env.E2E_REQUIRED ? "" : ", skipped"));
+  process.exit(process.env.E2E_REQUIRED ? 1 : 0);
+}
+const page = await openFirefox();
+let failed = 0;
+const check = (name, ok, got) => {
+  console.log((ok ? "ok    " : "FAIL  ") + name + (ok ? "" : ": " + JSON.stringify(got)));
+  if (!ok) failed += 1;
+};
+const read = async (expression) => JSON.parse(await page.evaluate("(async () => JSON.stringify(await (" + expression + ")))()"));
+const count = (selector) => "[...document.querySelectorAll(" + JSON.stringify(selector) + ")].filter((el) => el.offsetParent !== null).length";
+const press = (selector, text) => page.evaluate("[...document.querySelectorAll(" + JSON.stringify(selector) + ")]"
+  + (text ? ".find((el) => el.textContent === " + JSON.stringify(text) + ")" : "[0]") + ".click()");
+try {
+  await page.open(url);
+  await page.until("!!document.querySelector('#deck .col') && !!document.querySelector('#lookback table')");
+  await sleep(800);
+  const seen = await read(`{ title: document.title, name: document.querySelector("h1").textContent,
+    sections: document.querySelectorAll("#deck .col section").length, runs: document.querySelectorAll("#runs tr:not(.under)").length,
+    days: document.querySelectorAll("#heat svg rect").length, steps: document.querySelectorAll("#plan li").length,
+    rallies: document.querySelectorAll(".rally").length, notes: document.querySelectorAll("#notes li").length,
+    changes: document.querySelectorAll("#changes tr.more, #changes tr:not(.under):not(.more)").length,
+    sitting: document.querySelectorAll("#lookback tr.against").length, chart: document.querySelectorAll("#progress svg circle").length,
+    total: document.querySelector("#trip-total").getAttribute("aria-label"), wide: document.documentElement.scrollWidth <= innerWidth }`);
+  check("page is named paceNotes", seen.title === "paceNotes" && seen.name === "paceNotes", seen);
+  check("seven sections stand in columns", seen.sections === 7, seen.sections);
+  check("runs, days, plan, rallies, notes and changes are drawn",
+    seen.runs > 10 && seen.days > 300 && seen.steps === 6 && seen.rallies === 4 && seen.notes === 5 && seen.changes > 7, seen);
+  check("latest sitting sets runs against earlier ones", seen.sitting >= 2, seen.sitting);
+  check("stage chart has its runs", seen.chart > 5, seen.chart);
+  check("seat time counter has a value", /hours and minutes/.test(seen.total || ""), seen.total);
+  check("nothing is wider than the window", seen.wide, seen.wide);
+
+  await press("#lookback button.quiet");
+  await page.until("document.querySelectorAll('#trace .trace-body svg').length === 2");
+  const trace = await read(`{ map: document.querySelectorAll("#trace .trace-body div svg line").length,
+    facts: document.querySelector("#trace p.empty").textContent, picks: ${count("#trace .trace-head select")} }`);
+  check("a run's trace opens with its map", trace.map > 300 && /brake applications/.test(trace.facts), trace);
+  await press("#trace .trace-head .seg button", "All runs");
+  await page.until("/runs with a trace/.test((document.querySelector('#trace p.empty') || {}).textContent || '')");
+  const all = await read(`{ bars: document.querySelectorAll("#trace .trace-body svg rect").length,
+    facts: document.querySelector("#trace p.empty").textContent }`);
+  check("all runs of a stage show time to gain", all.bars > 20 && /add up to/.test(all.facts), all);
+  await press("#trace .trace-head .seg button", "One run");
+  await page.until(count("#trace .trace-head select") + " > 0");
+
+  await press('[data-fold="notes"]');
+  check("a section collapses", await read(`document.querySelector('[data-section="notes"]').classList.contains("folded")`), false);
+  await press('[data-fold="notes"]');
+
+  const before = await read("getComputedStyle(document.documentElement).getPropertyValue('--lamp')");
+  await press("#settings-open");
+  await page.until("document.querySelector('#settings').open");
+  const rows = await read("document.querySelectorAll('#settings .prow').length");
+  await press("#settings .seg button", "Green");
+  await sleep(200);
+  const after = await read("getComputedStyle(document.documentElement).getPropertyValue('--lamp')");
+  check("settings list seven sections and change colours at once", rows === 7 && before !== after, { rows, before, after });
+  await press("#settings .seg button", "Amber");
+  await page.evaluate("document.querySelector('#settings').close()");
+
+  if (kind === "service") {
+    const writes = await read(`{ forms: ${count("[data-form]")}, timing: 0 }`);
+    check("write controls are shown", writes.forms >= 6, writes);
+    const added = await read("(async () => { await call('/api/notes', { kind: 'note', text: 'Added by the end to end check.' }); await load(true); return document.querySelectorAll('#notes li').length })()");
+    check("a note added through the API shows on the page", added === 6, added);
+  } else {
+    const demo = await read(`{ readonly: document.body.classList.contains("readonly"), forms: ${count("[data-form]")},
+      note: (document.querySelector("#demo-note") || {}).textContent, live: !document.querySelector("#live").hidden,
+      clock: (document.querySelector(".live-clock b") || {}).textContent }`);
+    check("demo is read only and says what it is", demo.readonly && demo.forms === 0 && /sample data/.test(demo.note || ""), demo);
+    check("demo plays a live strip", demo.live && /\d:\d\d/.test(demo.clock || ""), demo);
+    const refused = await read("call('/api/notes', { kind: 'note', text: 'x' }).then(() => 'kept', (error) => error.message)");
+    check("demo refuses a write", /keeps nothing/.test(refused), refused);
+  }
+  check("no script error", page.errors.length === 0, page.errors.slice(0, 3));
+} catch (error) {
+  check("check ran to its end", false, String(error.message || error));
+} finally {
+  await page.close();
+}
+console.log(failed ? "check_page: " + failed + " failed" : "check_page: " + kind + " page passes");
+process.exit(failed ? 1 : 0);
