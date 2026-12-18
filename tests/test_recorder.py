@@ -490,6 +490,29 @@ class Records(unittest.TestCase):
         self.assertEqual(again.state()["traced"][slow]["lost_s"], 10.0)
         self.assertEqual(len(again.traced), 0, "a service started again reads costs kept with the trace, and unpacks no trace")
 
+    def test_old_traces_thinned_but_best_and_incidents_kept(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.panel.paths["database"] = os.path.join(folder.name, "pace-notes.db")
+        made = []
+        for n, (time_ms, marks) in enumerate(((75000, []), (80000, []), (85000, [[35.0, "off", 500.0]]), (90000, []))):
+            made.append(self.panel.record("acr", dict(self.ended(time_ms=time_ms, start=self.start - 90 * 86400 + 900 * n),
+                                                      trace=straight(), incidents=marks)))
+        recent = self.panel.record("acr", dict(self.ended(time_ms=95000, start=self.start + 9000), trace=straight()))
+        figures = self.panel.trace(made[1])["median_throttle"]
+        dry = self.panel.set_ageing({"trace_days": 30, "dry": True})
+        self.assertEqual(dry["now"]["traces"]["traces"], 2, "two old runs: not the best, not the one with an off")
+        self.assertEqual(len(self.panel.trace(made[1])["rows"]), 301, "a dry run thins nothing")
+        done = self.panel.set_ageing({"trace_days": 30, "trace_step": 100})
+        self.assertEqual((done["done"]["traces"]["traces"], done["traces"]["thinned"], done["ageing"]["trace_days"]), (2, 2, 30))
+        thin = self.panel.trace(made[1])
+        self.assertEqual((len(thin["rows"]), thin["step"], thin["median_throttle"]), (16, 100, figures), "figures of the whole trace stay")
+        self.assertEqual([len(self.panel.trace(run)["rows"]) for run in (made[0], made[2], recent)], [301, 301, 301])
+        self.assertEqual(self.panel.set_ageing({"keep_best": False, "keep_incidents": False})["done"]["traces"]["traces"], 2)
+        self.assertEqual(self.panel.age_now()["traces"], 0, "nothing left to thin")
+        for body in ({"trace_days": 0}, {"trace_step": 50}, {"keep_best": "yes"}, {"capture_days": "soon"}):
+            self.assertEqual(self._problem(self.panel.set_ageing, body).status, 400)
+
     def test_traces_held_in_memory_are_few(self):
         held, pace_notes.TRACES_HELD = pace_notes.TRACES_HELD, 2
         self.addCleanup(setattr, pace_notes, "TRACES_HELD", held)

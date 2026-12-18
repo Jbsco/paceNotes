@@ -115,6 +115,9 @@ CAPTURE_NAME = re.compile(r"^[a-z0-9_]+-\d{8}-\d{6}\.pncap\.gz$")
 KEPT_NAME = re.compile(r"^pace-notes-before-restore-\d{8}-\d{6}\.tar\.gz$")
 KEEP_MB = (10, 1000000)
 TRACES_HELD = 48
+AGE_DAYS = (1, 36500)
+TRACE_STEPS = (25, 100)
+AGEING = {"capture_days": None, "pinned": [], "trace_days": None, "trace_step": 25, "keep_best": True, "keep_incidents": True}
 BACKUP_FILES = ("manifest.json", "pace-notes.db", "timing.json", "storage.json", "config.json")
 BACKUP_MAX = 20 * 1000 ** 3
 
@@ -340,7 +343,8 @@ class Store:
                                     ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
                                     ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
-                                    ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT")):
+                                    ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
+                                    ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -1157,8 +1161,8 @@ class Panel:
             return None
         rows = recorder.unpack(found["data"])
         figures = {"metres": found["metres"], "pauses": found["pauses"], "stops": found["stops"],
-                   "top_kmh": found["top_kmh"]}
-        figures.update(recorder.measures(rows) or {})
+                   "top_kmh": found["top_kmh"], "step": found["step"]}
+        figures.update(json.loads(found["figures"]) if found["figures"] else recorder.measures(rows) or {})
         self.traced[run] = (rows, figures, json.loads(found["incidents"]) if found["incidents"] else [])
         while len(self.traced) > TRACES_HELD:
             self.traced.popitem(last=False)
@@ -1317,17 +1321,160 @@ class Panel:
             return self.telemetry.folder
         return os.path.join(self.state_folder(), "captures") if self.state_folder() else None
 
-    def keep_mb(self):
-        """Megabytes of capture files kept: the limit set on the page, or the config's."""
-        folder = self.state_folder()
+    def kept(self):
+        """What is kept for how long: storage.json beside the database, over the defaults."""
+        found = {}
         try:
-            with open(os.path.join(folder, "storage.json"), encoding="utf-8") as fh:
-                kept = json.load(fh).get("keep_mb")
-            if isinstance(kept, int) and KEEP_MB[0] <= kept <= KEEP_MB[1]:
-                return kept
-        except (OSError, ValueError, TypeError, AttributeError):
+            with open(os.path.join(self.state_folder(), "storage.json"), encoding="utf-8") as fh:
+                found = json.load(fh)
+        except (OSError, ValueError, TypeError):
             pass
-        return (self.config.get("telemetry") or {}).get("keep_mb", 2000)
+        return self.ageing_of(found if isinstance(found, dict) else {}, strict=False)
+
+    def ageing_of(self, body, base=None, strict=True):
+        """Keeping settings from a request over base: a refused value raises, or is left at base when strict is off."""
+        out = dict(AGEING, **(base or {}))
+        out.setdefault("keep_mb", None)
+
+        def take(key, check):
+            if key not in body:
+                return
+            value = body[key]
+            try:
+                out[key] = check(value)
+            except (ValueError, TypeError):
+                if strict:
+                    raise Problem("%s %r is not usable" % (key, value), "see GET /api for what %s takes" % key) from None
+
+        def days(value):
+            if value in (None, "", "never"):
+                return None
+            if isinstance(value, bool) or int(value) != float(value) or not AGE_DAYS[0] <= int(value) <= AGE_DAYS[1]:
+                raise ValueError
+            return int(value)
+
+        def flag(value):
+            if not isinstance(value, bool):
+                raise ValueError
+            return value
+
+        def keep_mb(value):
+            if value is None:
+                return None
+            if isinstance(value, bool) or int(value) != float(value) or not KEEP_MB[0] <= int(value) <= KEEP_MB[1]:
+                raise ValueError
+            return int(value)
+
+        def step(value):
+            if int(value) not in TRACE_STEPS:
+                raise ValueError
+            return int(value)
+
+        def names(value):
+            if not isinstance(value, list) or not all(isinstance(name, str) and CAPTURE_NAME.match(name) for name in value):
+                raise ValueError
+            return sorted(set(value))
+
+        for key, check in (("keep_mb", keep_mb), ("capture_days", days), ("trace_days", days), ("trace_step", step),
+                           ("keep_best", flag), ("keep_incidents", flag), ("pinned", names)):
+            take(key, check)
+        return out
+
+    def save_kept(self, settings):
+        folder = self.state_folder()
+        if not folder:
+            raise Problem("this panel has no state folder", "run the service with its state folder", 409)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        path = os.path.join(folder, "storage.json")
+        with open(path + ".new", "w", encoding="utf-8") as fh:
+            json.dump({key: value for key, value in settings.items() if value is not None}, fh)
+        os.replace(path + ".new", path)
+
+    def apply_captures(self, settings):
+        keep = self.keep_mb(settings)
+        if self.telemetry:
+            self.telemetry.keep(keep, settings["capture_days"], settings["pinned"])
+        elif self.capture_folder() and os.path.isdir(self.capture_folder()):
+            telemetry.trim(self.capture_folder(), keep, days=settings["capture_days"], pinned=set(settings["pinned"]))
+
+    def keep_mb(self, settings=None):
+        """Megabytes of capture files kept: the limit set on the page, or the config's."""
+        kept = (settings or self.kept())["keep_mb"]
+        return kept if kept is not None else (self.config.get("telemetry") or {}).get("keep_mb", 2000)
+
+    def thin_traces(self, settings, apply, now=None):
+        """Traces of runs older than trace_days, at one row per trace_step metres: their count and the bytes saved.
+        A stage and car's fastest run, and runs with incident marks, keep their whole traces where settings say so.
+        Each trace keeps the figures of its whole rows."""
+        done = {"traces": 0, "saved": 0}
+        if not settings["trace_days"]:
+            return done
+        cut, step = (now or time.time()) - settings["trace_days"] * 86400, settings["trace_step"]
+        best = {}
+        for row in self.store.rows("SELECT id, stage, car FROM runs WHERE finished = 1 ORDER BY time_ms, at, id"):
+            best.setdefault((row["stage"], row["car"]), row["id"])
+        found = self.store.rows("SELECT traces.run, traces.incidents, traces.figures, length(traces.data) AS size FROM traces "
+                                "JOIN runs ON runs.id = traces.run WHERE runs.at < ? AND (traces.step IS NULL OR traces.step < ?)",
+                                (cut, step))
+        keep = set(best.values()) if settings["keep_best"] else set()
+        for row in found:
+            if row["run"] in keep or (settings["keep_incidents"] and row["incidents"] not in (None, "", "[]")):
+                continue
+            rows = recorder.unpack(self.store.one("SELECT data FROM traces WHERE run = ?", (row["run"],))["data"])
+            packed = recorder.pack(recorder.thin(rows, step))
+            done["traces"] += 1
+            done["saved"] += max(0, row["size"] - len(packed))
+            if apply:
+                figures = row["figures"] or json.dumps(recorder.measures(rows))
+                self.store.write("UPDATE traces SET data = ?, step = ?, figures = ?, costs = NULL WHERE run = ?",
+                                 (packed, step, figures, row["run"]))
+                self.traced.pop(row["run"], None)
+                self.costed.pop(row["run"], None)
+        if apply and done["traces"]:
+            self.aligned.clear()
+        return done
+
+    def captures_past(self, settings, now=None):
+        """Capture files that the age limit removes now: their count and bytes."""
+        folder, done = self.capture_folder(), {"files": 0, "bytes": 0}
+        if not settings["capture_days"] or not folder or not os.path.isdir(folder):
+            return done
+        writing = {listener.capture.path for listener in (self.telemetry.listeners.values() if self.telemetry else ())
+                   if listener.capture and listener.capture.file is not None}
+        cut = (now or time.time()) - settings["capture_days"] * 86400
+        for name in os.listdir(folder):
+            path = os.path.join(folder, name)
+            if CAPTURE_NAME.match(name) and name not in settings["pinned"] and path not in writing and os.path.getmtime(path) < cut:
+                done["files"] += 1
+                done["bytes"] += os.path.getsize(path)
+        return done
+
+    def set_ageing(self, body):
+        """Sets how long captures and whole traces are kept. With dry, says what that removes and thins now, and
+        changes nothing."""
+        settings = self.ageing_of(body, self.kept())
+        plan = {"captures": self.captures_past(settings), "traces": self.thin_traces(settings, False)}
+        if body.get("dry") is True:
+            return {"settings": settings, "now": plan}
+        self.save_kept(settings)
+        self.apply_captures(settings)
+        self.thin_traces(settings, True)
+        return dict(self.storage(), done=plan)
+
+    def set_pin(self, body):
+        """Keeps one capture past every limit, or lets it go."""
+        self.capture_file(body.get("name"))
+        if not isinstance(body.get("kept"), bool):
+            raise Problem("kept is not true or false", "send kept as true or false")
+        settings = self.kept()
+        settings["pinned"] = sorted((set(settings["pinned"]) | {body["name"]}) if body["kept"] else (set(settings["pinned"]) - {body["name"]}))
+        self.save_kept(settings)
+        self.apply_captures(settings)
+        return self.storage()
+
+    def age_now(self):
+        """Thins whole traces past their age, as storage.json says."""
+        return self.thin_traces(self.kept(), True)
 
     def storage(self):
         """Where the panel keeps its data, how large each part is, and how much of the capture limit is in use."""
@@ -1342,7 +1489,12 @@ class Panel:
                     files.append({"name": name, "game": name.split("-")[0], "bytes": os.path.getsize(path),
                                   "at": os.path.getmtime(path)})
         files.sort(key=lambda row: row["at"], reverse=True)
-        total, keep = sum(row["bytes"] for row in files), self.keep_mb()
+        settings = self.kept()
+        for row in files:
+            row["kept"] = row["name"] in settings["pinned"]
+        total, keep = sum(row["bytes"] for row in files), self.keep_mb(settings)
+        traces = self.store.one("SELECT count(*) AS n, coalesce(sum(length(data)), 0) AS size, "
+                                "sum(CASE WHEN step IS NOT NULL THEN 1 ELSE 0 END) AS thin FROM traces")
         rows = {table: self.store.one("SELECT count(*) AS n FROM %s" % table)["n"] for table in TABLES + ("traces", "completions")}
         state = self.state_folder()
         kept = os.path.join(state, "backups") if state else None
@@ -1350,32 +1502,25 @@ class Panel:
                           for name in (os.listdir(kept) if kept and os.path.isdir(kept) else ()) if KEPT_NAME.match(name)),
                          key=lambda row: row["at"], reverse=True)
         others = [("Settings", self.paths.get("timing")), ("Config", self.paths.get("config")),
-                  ("Capture limit", os.path.join(state, "storage.json") if state else None)]
+                  ("Keeping", os.path.join(state, "storage.json") if state else None)]
         return {"folder": state,
                 "database": {"path": database, "rows": rows,
                              "bytes": sum(size(path) or 0 for path in (database, database + "-wal")) if database else None},
                 "captures": {"path": folder, "bytes": total, "files": files, "keep_mb": keep, "share": total / (keep * 1e6),
                              "range_mb": list(KEEP_MB)},
                 "files": [{"name": name, "path": path, "bytes": size(path)} for name, path in others if path],
-                "backups": {"path": kept, "files": backups}}
+                "backups": {"path": kept, "files": backups},
+                "traces": {"count": traces["n"], "bytes": traces["size"], "thinned": traces["thin"] or 0},
+                "ageing": dict(settings, range_days=list(AGE_DAYS), steps=list(TRACE_STEPS))}
 
     def set_keep(self, body):
         """Sets the megabytes of capture files kept, and removes the oldest files above it now."""
         keep = count(body, "keep_mb", *KEEP_MB)
         if keep is None:
             raise Problem("keep_mb is missing", "send keep_mb as a whole number of megabytes from %d to %d" % KEEP_MB)
-        folder = self.state_folder()
-        if not folder:
-            raise Problem("this panel has no state folder", "run the service with its state folder", 409)
-        os.makedirs(folder, mode=0o700, exist_ok=True)
-        path = os.path.join(folder, "storage.json")
-        with open(path + ".new", "w", encoding="utf-8") as fh:
-            json.dump({"keep_mb": keep}, fh)
-        os.replace(path + ".new", path)
-        if self.telemetry:
-            self.telemetry.keep(keep)
-        elif os.path.isdir(self.capture_folder()):
-            telemetry.trim(self.capture_folder(), keep)
+        settings = dict(self.kept(), keep_mb=keep)
+        self.save_kept(settings)
+        self.apply_captures(settings)
         return self.storage()
 
     def backup_file(self, folder, name, captures=False):
@@ -1462,8 +1607,10 @@ class Panel:
             self.aligned.clear()
             if isinstance(timing, dict):
                 self.set_timing({key: value for key, value in timing.items() if key in self.timing})
-            if isinstance(kept, dict) and isinstance(kept.get("keep_mb"), int) and KEEP_MB[0] <= kept["keep_mb"] <= KEEP_MB[1]:
-                self.set_keep({"keep_mb": kept["keep_mb"]})
+            if isinstance(kept, dict):
+                settings = self.ageing_of(kept, strict=False)
+                self.save_kept(settings)
+                self.apply_captures(settings)
             added, folder = 0, self.capture_folder()
             for name, member in members.items():
                 target = os.path.join(folder, name[9:]) if folder and name.startswith("captures/") else None
@@ -1754,6 +1901,10 @@ class Panel:
                                         "lacks. The data before is kept first in backups/",
                 "/api/storage/delete": "names: a list of capture files and backups kept before restores to delete; a capture "
                                        "still being written is refused",
+                "/api/storage/age": "capture_days and trace_days (%d to %d, or never), trace_step (%s m), keep_best and "
+                                    "keep_incidents (true or false), dry (true: say what it removes and thins now, change "
+                                    "nothing): how long captures and whole traces are kept" % (AGE_DAYS + ("/".join(map(str, TRACE_STEPS)),)),
+                "/api/storage/keep": "name, kept (true or false): keeps one capture past every limit, or lets it go",
                 "/api/storage/limit": "keep_mb: megabytes of capture files kept, %d to %d; the oldest files above it are removed"
                                       % KEEP_MB,
                 "/api/library/done": "item, done (true or false): marks a library item done by hand, or not done. A plan step "
@@ -2010,6 +2161,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.place(body))
         if path == "/api/storage/limit":
             return self.answer(200, panel.set_keep(body))
+        if path == "/api/storage/age":
+            return self.answer(200, panel.set_ageing(body))
+        if path == "/api/storage/keep":
+            return self.answer(200, panel.set_pin(body))
         if path == "/api/storage/delete":
             return self.answer(200, panel.remove_files(body))
         if path == "/api/library/done":
@@ -2090,6 +2245,17 @@ class Server6(ThreadingHTTPServer):
     address_family = socket.AF_INET6
 
 
+def age_loop(panel, first_s=60, every_s=6 * 3600):
+    """Thins whole traces past their age a minute after start, then every six hours."""
+    time.sleep(first_s)
+    while True:
+        try:
+            panel.age_now()
+        except Exception as error:
+            print("ageing: %s" % error, file=sys.stderr)
+        time.sleep(every_s)
+
+
 def serve(config, db_path, timing_path, watch=True):
     store = Store(db_path)
     panel = Panel(config, store, timing_path)
@@ -2121,7 +2287,8 @@ def serve(config, db_path, timing_path, watch=True):
         watcher = Watcher(store, config["games"], panel.timing)
         threading.Thread(target=watcher.run, daemon=True).start()
         panel.telemetry = telemetry.Telemetry(config, os.path.dirname(db_path), HERE)
-        panel.telemetry.keep(panel.keep_mb())
+        kept = panel.kept()
+        panel.telemetry.keep(panel.keep_mb(kept), kept["capture_days"], kept["pinned"])
         panel.telemetry.start()
         panel.importer = imports.Importer(panel, config)
         panel.telemetry.sink = panel.record
@@ -2133,6 +2300,8 @@ def serve(config, db_path, timing_path, watch=True):
             HERE, panel.version, changed=bump,
             busy=lambda: any(telemetry.find_process(game.get("processes", [])) is not None for game in config["games"]))
         threading.Thread(target=panel.updater.run, args=(lambda: panel.timing["update_h"],), daemon=True).start()
+    if watch:
+        threading.Thread(target=age_loop, args=(panel,), daemon=True).start()
     return server
 
 

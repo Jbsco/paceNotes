@@ -657,6 +657,20 @@ class Storage(unittest.TestCase):
         for name in ("../pace-notes.db", "notes.txt", "acr-20261201-200000.pncap.gz"):
             self.assertEqual(self.problem(self.panel.capture_file, name).status, 404)
 
+    def test_capture_age_and_pins(self):
+        kept = self.panel.set_pin({"name": "acr-20261201-200000.pncap.gz", "kept": True})
+        self.assertEqual([row["kept"] for row in kept["captures"]["files"]], [False, False, True])
+        dry = self.panel.set_ageing({"capture_days": 1, "dry": True})
+        self.assertEqual((dry["now"]["captures"]["files"], dry["now"]["captures"]["bytes"]), (2, 12000000), "a kept capture stays")
+        self.assertEqual(len(self.panel.storage()["captures"]["files"]), 3, "a dry run removes nothing")
+        done = self.panel.set_ageing({"capture_days": 1})
+        self.assertEqual([row["name"] for row in done["captures"]["files"]], ["acr-20261201-200000.pncap.gz"])
+        self.assertEqual((done["ageing"]["capture_days"], done["ageing"]["pinned"]), (1, ["acr-20261201-200000.pncap.gz"]))
+        self.assertEqual(self.panel.set_keep({"keep_mb": 100})["ageing"]["capture_days"], 1, "the size limit keeps the age limit")
+        self.assertEqual(self.panel.set_pin({"name": "acr-20261201-200000.pncap.gz", "kept": False})["captures"]["files"], [],
+                         "a capture let go past the age limit goes at once")
+        self.assertEqual(self.problem(self.panel.set_pin, {"name": "acr-20261203-200000.pncap.gz", "kept": True}).status, 404)
+
     def test_backup_and_restore(self):
         panel = self.panel
         panel.add_car({"game": "acr", "name": "Mini Cooper S 1275"}, "t")
