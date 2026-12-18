@@ -102,6 +102,11 @@ class Lan(unittest.TestCase):
         own = server.server_address[1]
         self.assertEqual(self.ask("127.0.0.1", own, "/api/notes", {"kind": "note", "text": "at the desk"})[0], 201)
         self.assertNotIn("read_only", json.loads(self.ask("127.0.0.1", own, "/api/state")[2]))
+        folder = os.path.join(os.path.dirname(server.panel.paths["database"]), "captures")
+        os.makedirs(folder)
+        open(os.path.join(folder, "acr-20261204-200000.pncap.gz"), "wb").close()
+        self.assertEqual(self.ask("127.0.0.2", port, "/api/storage/captures/acr-20261204-200000.pncap.gz")[0], 403, "no downloads")
+        self.assertEqual(self.ask("127.0.0.1", own, "/api/storage/captures/acr-20261204-200000.pncap.gz")[0], 200)
         self.assertEqual(self.ask("127.0.0.2", port, "/api/state", headers={"Host": "127.0.0.1:%d" % own})[0], 403)
         self.assertEqual(self.ask("127.0.0.1", own, "/api/state", headers={"Host": "127.0.0.2:%d" % port})[0], 403)
 
@@ -601,6 +606,48 @@ class Watch(unittest.TestCase):
         self.assertEqual(store.one("SELECT count(*) AS n FROM seat WHERE game = 'long'")["n"], 1)
 
 
+class Storage(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        config = pace_notes.load_config(os.devnull + ".none")
+        self.panel = pace_notes.Panel(config, pace_notes.Store(os.path.join(self.folder.name, "pace-notes.db")),
+                                      os.path.join(self.folder.name, "timing.json"))
+        self.addCleanup(self.panel.store.db.close)
+        self.panel.paths["database"] = os.path.join(self.folder.name, "pace-notes.db")
+        self.captures = os.path.join(self.folder.name, "captures")
+        os.makedirs(self.captures)
+        for n, name in enumerate(("acr-20261201-200000.pncap.gz", "dr2-20261202-200000.pncap.gz", "acr-20261203-200000.pncap.gz")):
+            path = os.path.join(self.captures, name)
+            with open(path, "wb") as fh:
+                fh.truncate(6 * 1000 * 1000)
+            os.utime(path, (1797000000 + n * 86400, 1797000000 + n * 86400))
+        open(os.path.join(self.captures, "notes.txt"), "w").close()
+
+    def test_sizes_and_limit(self):
+        doc = self.panel.storage()
+        self.assertEqual(doc["folder"], self.folder.name)
+        self.assertEqual([row["name"][:3] for row in doc["captures"]["files"]], ["acr", "dr2", "acr"], "captures only, newest first")
+        self.assertEqual((doc["captures"]["bytes"], doc["captures"]["keep_mb"]), (18000000, 2000))
+        self.assertAlmostEqual(doc["captures"]["share"], 0.009)
+        self.assertGreater(doc["database"]["bytes"], 0)
+        self.assertIn("runs", doc["database"]["rows"])
+        kept = self.panel.set_keep({"keep_mb": 10})
+        self.assertEqual(([row["name"] for row in kept["captures"]["files"]], kept["captures"]["keep_mb"]),
+                         (["acr-20261203-200000.pncap.gz"], 10), "the oldest files above the limit go")
+        self.assertEqual(self.panel.keep_mb(), 10, "kept beside the database")
+        for body in ({}, {"keep_mb": 5}, {"keep_mb": "lots"}):
+            self.assertEqual(self.problem(self.panel.set_keep, body).status, 400)
+        self.assertEqual(self.panel.capture_file("acr-20261203-200000.pncap.gz"), os.path.join(self.captures, "acr-20261203-200000.pncap.gz"))
+        for name in ("../pace-notes.db", "notes.txt", "acr-20261201-200000.pncap.gz"):
+            self.assertEqual(self.problem(self.panel.capture_file, name).status, 404)
+
+    def problem(self, call, *args):
+        with self.assertRaises(pace_notes.Problem) as caught:
+            call(*args)
+        return caught.exception
+
+
 class Http(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -715,6 +762,21 @@ class Http(unittest.TestCase):
         self.assertEqual((got.count(b"HTTP/1.1 "), got.split(b" ", 2)[1]), (1, b"403"), "one answer, then the connection ends")
         names = [car["name"] for car in self.ask("/api/cars")[1]]
         self.assertNotIn("Smuggled", names)
+
+    def test_storage_downloads_and_limit(self):
+        folder = os.path.join(self.folder.name, "captures")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "acr-20261204-200000.pncap.gz"), "wb") as fh:
+            fh.write(b"PNCAP test")
+        status, doc = self.ask("/api/storage")
+        self.assertEqual((status, doc["captures"]["files"][0]["name"]), (200, "acr-20261204-200000.pncap.gz"))
+        request = urllib.request.Request("http://127.0.0.1:%d/api/storage/captures/acr-20261204-200000.pncap.gz" % self.port)
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual((response.read(), response.headers["Content-Disposition"]),
+                             (b"PNCAP test", 'attachment; filename="acr-20261204-200000.pncap.gz"'))
+        self.assertEqual(self.ask("/api/storage/captures/t.db")[0], 404)
+        status, doc = self.ask("/api/storage/limit", {"keep_mb": 100})
+        self.assertEqual((status, doc["captures"]["keep_mb"]), (200, 100))
 
     def test_page_files(self):
         for path in ("/", "/app.js", "/app.css", "/look.js", "/api", "/timing"):
