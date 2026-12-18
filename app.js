@@ -1021,8 +1021,27 @@ const FORMS = {
 
 async function openSettings() {
   const dialog = $("#settings");
-  const draw = (rows) => {
+  const draw = (rows, keep) => {
     let group = "";
+    const controls = () => [...dialog.querySelectorAll("button, input")], held = controls().indexOf(document.activeElement);
+    const parts = ui.parts, standard = SECTIONS.map((part) => part.id);
+    const moved = parts.order.join() !== standard.join() || parts.folded.length > 0 || parts.hidden.length > 0;
+    const place = (change, key) => { setParts(change); draw(rows, key); };
+    const without = (list, id) => list.filter((other) => other !== id);
+    const partRows = parts.order.map((id, at) => {
+      const part = SECTIONS.find((one) => one.id === id), el = h("div", { class: "seg", role: "group", "aria-label": part.name });
+      seg(el, [["open", "Shown"], ["folded", "Collapsed"], ["hidden", "Hidden"]],
+        parts.hidden.includes(id) ? "hidden" : parts.folded.includes(id) ? "folded" : "open", (key) => place((now) => {
+          now.folded = without(now.folded, id).concat(key === "folded" ? [id] : []);
+          now.hidden = without(now.hidden, id).concat(key === "hidden" ? [id] : []);
+        }, key + ":" + id), true);
+      [...el.children].forEach((button, i) => { button.dataset.keep = ["open", "folded", "hidden"][i] + ":" + id; });
+      const step = (by, label, arrow) => (at + by < 0 || at + by >= parts.order.length ? h("span", {}) : h("button", {
+        type: "button", class: "step", title: label, "aria-label": label + ": " + part.name, "data-keep": by + ":" + id, text: arrow,
+        onclick: () => place((now) => { now.order.splice(at, 1); now.order.splice(at + by, 0, id); }, by + ":" + id),
+      }));
+      return h("div", { class: "prow" }, h("span", { text: part.name }), step(-1, "Move up", "\u2191"), step(1, "Move down", "\u2193"), el);
+    });
     const choice = (label, options, value, pick) => {
       const el = h("div", { class: "seg", role: "group", "aria-label": label });
       seg(el, options, value, (key) => { pick(key); draw(rows); });
@@ -1057,7 +1076,10 @@ async function openSettings() {
         live.built = false;
         render();
       }),
-      h("p", { class: "thelp", text: "Look and units are kept in this browser. Timing below is kept by the service." }),
+      h("div", { class: "tgroup srow" }, h("span", { text: "Sections" }), moved ? h("button", { type: "button", text: "Reset",
+        onclick: () => place((now) => { now.order = standard.slice(); now.folded = []; now.hidden = []; }) }) : null),
+      partRows,
+      h("p", { class: "thelp", text: "Sections fill each column from its top in this order. Look, units and sections are kept in this browser. Timing below is kept by the service." }),
       [...new Set(rows.map((row) => row.group))].flatMap((name) => rows.filter((row) => row.group === name)).map((row) => {
         const input = h("input", { type: "number", min: row.min, max: row.max, value: row.value, "aria-label": row.label });
         const send = async (value) => {
@@ -1069,6 +1091,9 @@ async function openSettings() {
         return [head, h("div", { class: "trow" }, h("span", { text: row.label }), input, h("span", { text: row.unit }),
           h("button", { type: "button", text: "Reset", onclick: () => send(row.default) })), h("p", { class: "thelp", text: row.help })];
       }), h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
+    const again = keep ? $('[data-keep="' + keep + '"]', dialog) || $('[data-keep="' + -parseInt(keep, 10) + ":" + keep.split(":")[1] + '"]', dialog)
+      : controls()[held];
+    if (again) again.focus();
   };
   try { draw(await call("/timing")); dialog.showModal(); } catch (error) { fault(error.message); }
 }

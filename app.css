@@ -209,6 +209,9 @@ dialog details .inner{display:grid;gap:12px}
 .sample .chip{background:var(--lamp);color:var(--lamp-ink);border-radius:3px;padding:2px 9px;font-weight:600;font-size:13px}
 .sample svg{display:block}
 .srow{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center}
+.tgroup.srow{min-height:30px}
+.prow{display:grid;grid-template-columns:minmax(0,1fr) 30px 30px max-content;gap:6px;align-items:center}
+.prow .step{padding:1px 0}
 .srow .seg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:baseline}
 .thelp{color:var(--text-muted);font-size:13px;margin:-6px 0 0}
 
