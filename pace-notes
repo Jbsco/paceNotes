@@ -182,7 +182,7 @@ def cmd_stages(args):
 
 
 def cmd_car_add(args):
-    body = given(args, "game", "name", "drive", "note", cls="class")
+    body = given(args, "game", "name", "drive", "note", "class")
     show(args, call("/api/cars", body), said("car"))
 
 
