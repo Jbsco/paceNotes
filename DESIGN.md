@@ -260,3 +260,9 @@ A fourth independent review read pull requests 48 to 64 and named ten faults. Ea
 - Gates skip fork pull requests where a runner variable is set, as D32 says.
 
 A capture that ends with a run open is not closed on replay. A capture file ends after 10 s of silence, so such a run may go on in the next file.
+
+## D34. Demo site from main (2026-12-17)
+
+This entry changes D31.
+
+Workflow `End to end` publishes the demo site to GitHub Pages after each run on `main` that passed. That site is the one the gate opened in a browser, kept as the run's artifact. A release is not needed to show the page. The site's footer names the commit or release it was built from.
