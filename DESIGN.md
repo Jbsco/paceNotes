@@ -517,6 +517,4 @@ A restart of the same stage set the game's clock from 42.785 s back to 0.000. Th
 
 ## D61. Reset after a roll (2026-12-18)
 
-A Mini rolled at 63 km/h, turned over past 150 degrees and landed on its wheels at 34 km/h, sliding at 95 degrees to its heading. It stopped, and 7 s later the game put it back on the road 21 m away. The follower counted one roll and one off, where the driver saw one incident.
-
-A recovery within 60 s of a roll now belongs to that roll, until the car is driven on: upright, above 10 km/h and less than 45 degrees off its heading. A landing slide is not driving on. After driving on, or after 60 s, a recovery is an off again.
+A roll can stay on the course, or it can kick the car off the road, often at speed off a bump at the edge. A roll that stays on the course needs no reset and counts as a roll only. When the game puts the car back after a roll, the car was off the course, and the follower counts a roll and an off.
