@@ -51,6 +51,8 @@ The plan's Library button opens the included lessons, drills and setup lessons, 
 
 New item adds one of your own, in any category. Move puts any item in another category, and Put back returns it. Hide keeps an item out of the list until the Hidden box shows it again. `pace-notes library add`, `edit`, `move`, `hide` and `unhide` do the same.
 
+Each item can be marked done. A plan step from the library marks its item done when the step is set to Done, and takes that mark back if the step is set back. The Done button marks an item by hand, and Not done clears its mark. Categories and regimens show how many of their items are done, a filter lists items that are done or not, and Clear done marks clears every mark after a confirmation. `pace-notes library done`, `undone` and `reset --yes` do the same.
+
 The library's Regimens view has sets of steps: included regimens, from a first week to a realistic training week, and your own. Add to plan puts all of a regimen's steps at the end of the plan, for a game and car. Save plan as regimen keeps the plan's steps under a title. Export writes a regimen to a file to share, and Import reads one from a file or pasted text. `pace-notes regimens` lists them, and `pace-notes regimen apply`, `save`, `export` and `import` do the same from a terminal.
 
 The page fills its window, with sections in one to three columns by its width. A Settings dialog at the bottom of the page sets its look and units: light or dark scheme, four sets of colours, colours for red-green and blue-yellow colour vision, and metric or imperial distances and speeds. It also sets the order of the page's sections, and shows, collapses or hides each one. A button beside each section's title collapses it too.

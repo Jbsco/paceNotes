@@ -135,11 +135,11 @@ try {
     find.dispatchEvent(new Event("input"));
     await new Promise((go) => setTimeout(go, 100));
     const items = [...document.querySelectorAll("#library .lib-item")].filter((el) => el.offsetParent !== null);
-    return { tops, all, found: items.length, title: items[0] && items[0].querySelector("b").textContent,
+    return { tops, all, found: items.length, marked: /, \\d+ done$/.test(all), title: items[0] && items[0].querySelector("b").textContent,
       adds: [...document.querySelectorAll("#library button.write")].filter((el) => el.offsetParent !== null && el.textContent === "Add to plan").length,
       writes: [...document.querySelectorAll("#library .write")].filter((el) => el.offsetParent !== null).length };
   })()`);
-  check("library opens in categories and finds a drill", lib.tops >= 3 && /^\d+ of \d+$/.test(lib.all) && lib.found === 1
+  check("library opens in categories and finds a drill", lib.tops >= 3 && /^\d+ of \d+(, \d+ done)?$/.test(lib.all) && lib.found === 1
     && lib.title === "Scandinavian flick", lib);
   if (kind === "service") {
     check("a library drill can be added to the plan", lib.adds === 1, lib);
@@ -150,6 +150,7 @@ try {
     await page.until(`document.querySelectorAll('#plan li').length === ${steps + 1}`);
     check("its step shows in the plan from the library", await read("[...document.querySelectorAll('#plan h3')].some((el) => /Scandinavian flick.*from the library/.test(el.textContent))"), true);
   } else {
+    check("library shows done marks where the page is read only", lib.marked, lib.all);
     check("library offers no change where the page is read only", lib.writes === 0, lib);
     await page.evaluate("document.querySelector('#library').close()");
   }
@@ -174,6 +175,29 @@ try {
     await press("#library button.write", "Show");
     await page.until(`!/, hidden/.test((${text("#library .lib-item")}.find((el) => el.offsetParent) || {}).textContent || '')`);
     check("library takes items of your own, and hides and shows any item", true, null);
+    await page.evaluate("document.querySelector('#library').close()");
+    const flickStep = `[...document.querySelectorAll("#plan li")].find((el) => /Scandinavian flick/.test(el.querySelector("h3").textContent))`;
+    await page.evaluate(`[...${flickStep}.querySelectorAll(".seg button")].find((el) => el.textContent === "Done").click()`);
+    await page.until(`ui.doc.plan.some((row) => row.lesson === "scandinavian-flick" && row.status === "done")`);
+    const search = (words) => page.evaluate(`{ const find = document.querySelector('#library input[type=search]'); find.value = ${JSON.stringify(words)}; find.dispatchEvent(new Event('input')); }`);
+    const seen = `${text("#library .lib-item")}.filter((el) => el.offsetParent)`;
+    await press("#open-library");
+    await page.until("document.querySelector('#library').open");
+    await search("flick");
+    await page.until(`${seen}.length === 1 && ${seen}[0].classList.contains("done")`);
+    const fromPlan = await read(`${seen}[0].textContent`);
+    await search("brake bias");
+    await page.until(`${seen}.length === 1 && !${seen}[0].classList.contains("done")`);
+    await press("#library button.write", "Done");
+    await page.until(`${seen}.length === 1 && ${seen}[0].classList.contains("done")`);
+    check("a plan step done marks its library item done, and an item can be marked by hand", /done .* with its plan step/.test(fromPlan), fromPlan);
+    await press("#library button.write", "Clear done marks");
+    await page.until("document.querySelector('#form').open && /marked done/.test(document.querySelector('#form').textContent)");
+    await page.evaluate("document.querySelector('#form button.primary').click()");
+    await page.until("document.querySelector('#library').open && !ui.library.items.some((one) => one.done)");
+    await search("");
+    await page.until(`${text("#library .lib-item.done")}.length === 0 && !/done/.test(document.querySelector("#library .lib-count").textContent)`);
+    check("done marks clear all at once after a confirmation", true, null);
     await page.evaluate("document.querySelector('#library').close()");
   }
   await press("#open-library");

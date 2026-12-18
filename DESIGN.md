@@ -404,3 +404,13 @@ The table under a car's stage chart lists its latest runs with each sector as th
 All cars adds each car's best sectors, set against the best of all cars in each sector, so a car's strong and weak parts of the stage stand out.
 
 `GET /api/stages/ID/splits` gives the same figures for one car or all, and `pace-notes stage splits` prints them. The sample data gives each finished run splits: from its trace where it has one, and from its stage's traced profile with a little noise where it has none.
+
+## D48. Done marks in the library (2026-12-18)
+
+Table `completions` keeps one done mark per library item, with its time and the plan step that set it, if one did. A plan step from the library marks its item done when the step becomes done. When that step stops being done, the mark it set goes, and a mark set by hand stays. We chose this so that a step marked done by mistake leaves no mark behind, while a person's own word on an item is never undone by the plan.
+
+The library view ticks each item that is done and gives the day, with "with its plan step" where a step set it. Its Done and Not done buttons set and clear a mark by hand. Each category and subcategory counts its done items, regimens count their done steps, and a filter shows items that are done or not done. Read only devices and the demo show the marks with no buttons.
+
+Clearing every mark takes a confirmation in each place: the page asks in a dialog that says how many items are marked, `POST /api/library/reset` needs `confirm` set to `reset`, and `pace-notes library reset` needs `--yes`. Plan steps keep their status. Deleting an item of a person's own deletes its mark.
+
+The page fetches the library again whenever the panel's data changed since its last fetch, so a step set to done in the plan shows in the library at its next opening.

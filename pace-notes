@@ -46,6 +46,8 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   library edit ID [--kind K] [--top TOP] [--sub SUB] [--level N] [--title T] [--text T] [--criterion T]
   library move ID TOP SUB | library move ID --back
   library hide ID | library unhide ID     hide an item from the page's library, or show it again
+  library done ID | library undone ID     mark an item done by hand, or not done
+  library reset --yes                     clear every done mark of the library
   regimens                                included regimens, and your own
   regimen show ID | regimen apply ID [--game G] [--car CAR]
                                           a regimen's steps, or all of them added to the plan
@@ -409,7 +411,8 @@ def cmd_library(args):
              and (not args.find or args.find.lower() in (item["title"] + " " + item["text"] + " " + " ".join(item["path"])).lower())]
     show(args, items, lambda rows: table(rows, [
         ("ID", lambda r: r["id"]), ("LEVEL", lambda r: r["level"]), ("KIND", lambda r: r["kind"]),
-        ("CATEGORY", lambda r: " / ".join(r["path"])), ("TITLE", lambda r: r["title"])]))
+        ("CATEGORY", lambda r: " / ".join(r["path"])), ("TITLE", lambda r: r["title"]),
+        ("DONE", lambda r: time.strftime("%Y-%m-%d", time.localtime(r["done"])) if r.get("done") else "-")]))
 
 
 def cmd_library_add(args):
@@ -430,6 +433,18 @@ def cmd_library_move(args):
 def cmd_library_hide(args, hidden=True):
     show(args, call("/api/library/place", {"item": args.id, "hidden": hidden, "who": args.by}),
          lambda row: print("%s %s" % (row["id"], "hidden" if hidden else "shown")))
+
+
+def cmd_library_done(args, done=True):
+    show(args, call("/api/library/done", {"item": args.id, "done": done, "who": args.by}),
+         lambda row: print("%s %s" % (row["id"], "done" if done else "not done")))
+
+
+def cmd_library_reset(args):
+    if not args.yes:
+        print("error: this clears every done mark of the library. fix: run it again with --yes", file=sys.stderr)
+        sys.exit(3)
+    show(args, call("/api/library/reset", {"confirm": "reset", "who": args.by}), lambda doc: print("%d done marks cleared" % doc["cleared"]))
 
 
 def cmd_regimens(args):
@@ -647,6 +662,9 @@ def build():
     leaf(library, "move", cmd_library_move, ("id", ("top", {"nargs": "?"}), ("sub", {"nargs": "?"})), (), ("back",))
     leaf(library, "hide", cmd_library_hide, ("id",))
     leaf(library, "unhide", lambda args: cmd_library_hide(args, False), ("id",))
+    leaf(library, "done", cmd_library_done, ("id",))
+    leaf(library, "undone", lambda args: cmd_library_done(args, False), ("id",))
+    leaf(library, "reset", cmd_library_reset, (), (), ("yes",))
     leaf(top, "regimens", cmd_regimens)
     regimen = branch("regimen")
     leaf(regimen, "show", cmd_regimen_show, ("id",))

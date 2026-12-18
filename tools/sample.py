@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds a sample panel database: an invented driving history with invented stages, traces and split times.
+"""Builds a sample panel database: an invented driving history with invented stages, traces, split times and done marks.
 
     tools/sample.py OUT.db
 
@@ -282,6 +282,10 @@ def build(path, now=None, seed=1977):
         ("Gear choice and throttle at power", "Fiat 131 Abarth", "Use a higher gear in slippery corners, and feed in throttle progressively.", "todo")), 1):
         insert("plan", pos=pos, game="acr", car=cars[car], title=title, drill=drill, criterion="three clean stage runs in a row",
                status=status, changed=stamp(today - datetime.timedelta(days=40 - 6 * pos), 20))
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json"), encoding="utf-8") as fh:
+        firsts = [item["id"] for item in json.load(fh)["items"] if item["level"] == 1][:7]
+    for back_days, item in zip((80, 74, 66, 59, 47, 38, 21), firsts):
+        db.execute("INSERT INTO completions(item, at, plan) VALUES(?, ?, NULL)", (item, stamp(today - datetime.timedelta(days=back_days), 21)))
     for back_days, kind, car, area, was, new, why, verdict in (
         (3, "setup", "Mini Cooper S 1275", "Brake bias", "62 %", "58 %", "Front wheels locked into slow corners.", "better"),
         (9, "setup", "Mini Cooper S 1275", "Rear anti-roll bar", "soft", "medium", "More rotation on corner entry.", "better"),

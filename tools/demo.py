@@ -36,7 +36,7 @@ def build(out, version="", repository="", now=None):
                                         "faults": 0, "capture": None, "bridge": "running inside the game's container"},
                                 "dr2": {"port": 20777, "packets": 0, "bytes": 0, "last": None, "rate": 0.0, "fault": None,
                                         "faults": 0, "capture": None, "bridge": None}})
-        files = {"state": state, "timing": panel.timing_rows(), "library": panel.library}
+        files = {"state": state, "timing": panel.timing_rows(), "library": panel.library_view()}
         runs = {run["id"]: run for run in state["runs"]}
         pairs = {}
         for ident in state["traced"]:

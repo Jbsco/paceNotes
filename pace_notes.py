@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS dropped(ext TEXT PRIMARY KEY, at REAL);
 CREATE TABLE IF NOT EXISTS lessons(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, top TEXT NOT NULL, sub TEXT NOT NULL,
   level INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, criterion TEXT, which TEXT, who TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS placements(item TEXT PRIMARY KEY, top TEXT, sub TEXT, hidden INTEGER NOT NULL DEFAULT 0, changed REAL);
+CREATE TABLE IF NOT EXISTS completions(item TEXT PRIMARY KEY, at REAL NOT NULL, plan INTEGER);
 CREATE TABLE IF NOT EXISTS regimens(id INTEGER PRIMARY KEY, title TEXT NOT NULL, text TEXT, steps TEXT NOT NULL, who TEXT,
   created REAL);
 CREATE TABLE IF NOT EXISTS traces(run INTEGER PRIMARY KEY, data BLOB NOT NULL, metres REAL, pauses INTEGER,
@@ -723,12 +724,46 @@ class Panel:
             "criterion": clean(body, "criterion", 300), "status": choice(body, "status", STATUSES) or "todo",
             "lesson": lesson["id"] if lesson else None, "which": self.which_of(body.get("which"), game),
             "who": who, "created": now, "changed": now})
+        self.step_done(self.row("plan", ident))
         return self.row("plan", ident)
+
+    def step_done(self, step, was=None):
+        """Marks a plan step's library item done when the step becomes done, and takes back that step's own mark when
+        it stops being done. A mark set by hand stays."""
+        if not step["lesson"]:
+            return
+        if step["status"] == "done" and was != "done":
+            self.store.write("INSERT OR IGNORE INTO completions(item, at, plan) VALUES(?, ?, ?)",
+                             (step["lesson"], time.time(), step["id"]))
+        elif was == "done" and step["status"] != "done":
+            self.store.write("DELETE FROM completions WHERE item = ? AND plan = ?", (step["lesson"], step["id"]))
+
+    def mark_done(self, body):
+        """Marks a library item done, or not done, by hand."""
+        item = next((one for one in self.library_view()["items"] if one["id"] == body.get("item")), None)
+        if not item:
+            raise Problem("library item %r is not known" % body.get("item"), "GET /api/library lists each item", 404)
+        if not isinstance(body.get("done"), bool):
+            raise Problem("done is not true or false", "send done as true or false")
+        if body["done"]:
+            self.store.write("INSERT OR REPLACE INTO completions(item, at, plan) VALUES(?, ?, NULL)", (item["id"], time.time()))
+        else:
+            self.store.write("DELETE FROM completions WHERE item = ?", (item["id"],))
+        return next(one for one in self.library_view()["items"] if one["id"] == item["id"])
+
+    def reset_done(self, body):
+        """Clears every done mark of the library, when the request confirms it."""
+        if body.get("confirm") != "reset":
+            raise Problem("reset not confirmed", 'send confirm as "reset" to clear every done mark')
+        cleared = self.store.one("SELECT count(*) AS n FROM completions")["n"]
+        self.store.write("DELETE FROM completions")
+        return {"cleared": cleared}
 
     def library_view(self):
         """The library as this panel shows it: included items and a person's own, each in its category or the one
         a person moved it to, with hidden ones marked."""
         places = {row["item"]: row for row in self.store.rows("SELECT * FROM placements")}
+        done = {row["item"]: row for row in self.store.rows("SELECT * FROM completions")}
         items = [dict(item) for item in self.library["items"]]
         items += [{"id": "own-%d" % row["id"], "kind": row["kind"], "path": [row["top"], row["sub"]], "level": row["level"],
                    "title": row["title"], "text": row["text"], "criterion": row["criterion"],
@@ -740,6 +775,10 @@ class Panel:
                 item.update(path=[place["top"], place["sub"]], moved=True)
             if place and place["hidden"]:
                 item["hidden"] = True
+            mark = done.get(item["id"])
+            item["done"] = mark["at"] if mark else None
+            if mark and mark["plan"]:
+                item["done_step"] = mark["plan"]
         return dict(self.library, items=items)
 
     def lesson_values(self, body, required):
@@ -878,6 +917,7 @@ class Panel:
         if body.get("status") not in (None, ""):
             self.store.write("UPDATE plan SET status = ?, changed = ? WHERE id = ?",
                              (choice(body, "status", STATUSES), time.time(), row["id"]))
+            self.step_done(self.row("plan", row["id"]), row["status"])
         if body.get("pos") not in (None, ""):
             order = [item["id"] for item in self.store.rows("SELECT id FROM plan ORDER BY pos, id")]
             order.remove(row["id"])
@@ -923,6 +963,8 @@ class Panel:
             gone = "run:%s:%d:%d" % (row["game"], row["time_ms"], row["at"])
         if gone:
             self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (gone, time.time()))
+        if table == "lessons":
+            self.store.write("DELETE FROM completions WHERE item = ?", ("own-%d" % row["id"],))
         if table == "runs":
             self.store.write("DELETE FROM traces WHERE run = ?", (row["id"],))
             self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % row["id"],))
@@ -1352,7 +1394,7 @@ class Panel:
             "get": {
                 "/api/state": "every table in one document, with rev; ?rev=N answers {same: true} when nothing changed",
                 "/api/status": "address, seat time totals, who sits now, last run, active plan items",
-                "/api/library": "included lessons, drills, setup lessons and regimens, by category and level",
+                "/api/library": "included lessons, drills, setup lessons and regimens, by category and level, with each item's done mark",
                 "/api/regimens/ID/export": "a regimen as a document to share: an included one by its id, or a saved one "
                                            "by its number",
                 "/api/live": "decoded live values of each game that sent telemetry in the last 2 s",
@@ -1397,6 +1439,9 @@ class Panel:
                 "/api/library/items/own-N": "any of those fields: changes an item of your own",
                 "/api/library/place": "item, and top and sub (empty for its own category) or hidden (true or false): moves or "
                                       "hides any library item",
+                "/api/library/done": "item, done (true or false): marks a library item done by hand, or not done. A plan step "
+                                     "from the library marks its item done when the step is done",
+                "/api/library/reset": 'confirm ("reset"): clears every done mark of the library',
                 "/api/regimens": "title, and steps (a list of objects with title, and optional lesson, drill, criterion) or plan "
                                  "(true: the plan's steps); optional text",
                 "/api/regimens/apply": "regimen (an included id, or the number of a saved one); optional game, car: "
@@ -1587,6 +1632,10 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/regimens/import": panel.import_regimen, "/api/library/items": panel.add_lesson}
         if path == "/api/library/place":
             return self.answer(200, panel.place(body))
+        if path == "/api/library/done":
+            return self.answer(200, panel.mark_done(body))
+        if path == "/api/library/reset":
+            return self.answer(200, panel.reset_done(body))
         if len(parts) == 5 and parts[:4] == ["", "api", "library", "items"]:
             return self.answer(200, panel.set_lesson(parts[4], body))
         if path == "/api/regimens/apply":
