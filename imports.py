@@ -337,7 +337,6 @@ class Importer:
             with open(path, "rb") as fh:
                 data = fh.read()
             records, weekend = acr_records(data), acr_weekend(data)
-            self.save_stamp[game["id"]] = stamp
             self.status[game["id"]] = "%d records in the save" % len(records)
             for record in records:
                 ext = "save:%s:%s:%d" % (record["stage"], record["car"], round(record["at"]))
@@ -371,6 +370,7 @@ class Importer:
                 self.weekend(game["id"], weekend, now)
             else:
                 self.last_leg(game["id"])
+            self.save_stamp[game["id"]] = stamp
         return added
 
     def last_leg(self, game):
