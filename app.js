@@ -201,7 +201,7 @@ function buildBinnacle() {
       h("div", { id: "trip-week" }, drums(5))));
   const rows = [["In seat", "lamp-seat"], ["Today", "lamp-today"], ["Last run", "lamp-last"],
     ["Runs", "lamp-runs"], ["Steam counts", "lamp-steam"], ["Telemetry", "lamp-telemetry"]];
-  put($("#lamps"), ...rows.flatMap(([label, id]) => [h("dt", { text: label }), h("dd", { id })]));
+  put($("#lamps"), rows.map(([label, id]) => h("div", {}, h("dt", { text: label }), h("dd", { id }))));
 }
 function renderSeat() {
   const rows = ui.doc.seat.filter(inGame), now = serverNow();
@@ -317,7 +317,7 @@ function renderHeat() {
   });
   const seat = seatByDay(ui.doc.seat.filter(inGame)), runs = runsByDay(ui.doc.runs.filter(inGame));
   const room = box.clientWidth - 28, left = 34, top = 20, gap = 3;
-  const pitch = Math.max(16, Math.min(21, Math.floor((room - left) / 53))), cell = pitch - gap;
+  const pitch = Math.max(16, Math.min(24, Math.floor((room - left) / 53))), cell = pitch - gap;
   const weeks = Math.max(8, Math.min(53, Math.floor((room - left) / pitch)));
   const today = new Date(), first = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   first.setDate(first.getDate() - first.getDay() - (weeks - 1) * 7);
@@ -803,7 +803,7 @@ function renderChanges() {
       const mark = marks[row.verdict] || ["", ""];
       return [h("tr", { class: row.why ? "more" : null }, h("td", { class: "t", text: fmtWhen(row.at) }), h("td", { text: row.kind }),
         h("td", { text: row.car ? cars.get(row.car).name : gameName(row.game) }), h("td", { text: row.area }),
-        h("td", { text: row.was || "" }), h("td", { text: row.now }), h("td", { class: "long", text: row.why || "" }),
+        h("td", { text: row.was || "" }), h("td", { text: row.now }),
         h("td", { class: "t" }, h("span", { class: "mark " + mark[1], text: mark[0] }), switches),
         h("td", { class: "act" }, delButton("changes", row.id))),
       row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7, text: row.why })) : null];
@@ -1073,8 +1073,42 @@ async function openSettings() {
   try { draw(await call("/timing")); dialog.showModal(); } catch (error) { fault(error.message); }
 }
 
+const SECTIONS = [
+  { id: "lookback", tall: 2, min: 900, grow: 1.3 }, { id: "heat", tall: 3, min: 560, grow: 1 },
+  { id: "progress", tall: 15, min: 760, grow: 1.3 }, { id: "plan", tall: 12, min: 600, grow: 1 },
+  { id: "changes", tall: 7, min: 710, grow: 1 }, { id: "rallies", tall: 4, min: 630, grow: 1 },
+  { id: "notes", tall: 1.5, min: 400, grow: 1 },
+];
+function split(tall, count) {
+  if (count <= 1) return [tall.map((_, i) => i)];
+  let best = null;
+  for (let cut = 1; cut <= tall.length - count + 1; cut++) {
+    const groups = [tall.slice(0, cut).map((_, i) => i)]
+      .concat(split(tall.slice(cut), count - 1).map((group) => group.map((i) => i + cut)));
+    const sums = groups.map((group) => group.reduce((sum, i) => sum + tall[i], 0));
+    const score = [Math.max(...sums), sums.reduce((sum, value) => sum + value * value, 0)];
+    if (!best || score[0] < best.score[0] || (score[0] === best.score[0] && score[1] < best.score[1])) best = { groups, score };
+  }
+  return best.groups;
+}
+function arrange() {
+  const deck = $("#deck"), gutter = 26, most = (group, key) => Math.max(...group.map((i) => SECTIONS[i][key]));
+  let groups = null;
+  for (let count = Math.min(3, SECTIONS.length); count >= 1 && !groups; count--) {
+    const tried = split(SECTIONS.map((part) => part.tall), count);
+    const need = tried.reduce((sum, group) => sum + most(group, "min"), gutter * (count - 1));
+    if (count === 1 || need <= deck.clientWidth) groups = tried;
+  }
+  const key = groups.map((group) => group.join()).join("|");
+  if (deck.dataset.key === key) return;
+  put(deck, groups.map((group) => h("div", { class: "col", style: "flex:" + most(group, "grow") + " 1 " + most(group, "min") + "px" },
+    group.map((i) => $('[data-section="' + SECTIONS[i].id + '"]')))));
+  deck.dataset.key = key;
+}
+
 function render() {
   if (ui.game !== "all" && !ui.doc.games.some((g) => g.id === ui.game)) ui.game = "all";
+  arrange();
   seg($("#game-filter"), [["all", "All games"]].concat(ui.doc.games.map((g) => [g.id, g.name])), ui.game, (key) => {
     ui.game = key;
     ui.allRuns = false;
@@ -1104,7 +1138,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) load
 let resizeTimer = null;
 addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (ui.doc) { renderHeat(); renderProgress(); } }, 150);
+  resizeTimer = setTimeout(() => { if (ui.doc) { arrange(); renderHeat(); renderProgress(); } }, 150);
 });
 setInterval(() => { if (ui.doc && !document.hidden) renderSeat(); }, 1000);
 load().then(loop);
