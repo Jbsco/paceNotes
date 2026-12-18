@@ -110,13 +110,23 @@ class LapFollower(Follower):
 
     by_distance = True
 
+    SIGNATURE = ("length", "max_rpm", "idle_rpm", "gears")
+
     def feed(self, now, reading):
         clock, done, run = reading.get("stage_time"), reading.get("finished_s"), self.run
+        if (reading.get("laps") or 0) > 1:
+            return self.close(False) if run else None
+        if run is not None and reading.get("length") and any(
+                abs((reading.get(key) or 0) - (run["signature"].get(key) or 0)) > (0.5 if key == "gears" else 1.0)
+                for key in self.SIGNATURE):
+            ended = self.close(False)
+            self.feed(now, reading)
+            return ended
         if run is None:
             if reading.get("length") and clock is not None and not done:
                 self.begin(now, reading)
                 self.run.update(penalty=0.0, seen=now, shown=None, start=now - clock, signature={
-                    key: reading.get(key) for key in ("length", "max_rpm", "idle_rpm", "gears")})
+                    key: reading.get(key) for key in self.SIGNATURE})
                 self.run["signature"]["start_z"] = (reading.get("position") or (None, None, None))[2]
             return None
         if done:

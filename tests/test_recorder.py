@@ -162,6 +162,30 @@ class Laps(unittest.TestCase):
         self.assertAlmostEqual(run["time_ms"], 20063, delta=1)
 
 
+class LapChanges(unittest.TestCase):
+    def test_new_stage_or_car_ends_the_open_run(self):
+        follower = recorder.LapFollower()
+        follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
+        follower.feed(1000.5, lap(0.0, 0.0, speed=0.0))
+        other = lap(0.0, 0.0, speed=0.0, length=5000.0)
+        ended = follower.feed(1001.0, other)
+        self.assertEqual((ended["finished"], ended["signature"]["length"]), (False, 3000.0))
+        self.assertEqual(follower.run["signature"]["length"], 5000.0)
+        car = dict(lap(0.0, 0.0, speed=0.0, length=5000.0), gears=5)
+        self.assertEqual(follower.feed(1001.5, car)["signature"]["gears"], 4)
+        self.assertEqual(follower.run["signature"]["gears"], 5)
+
+    def test_race_of_several_laps_is_not_followed(self):
+        follower = recorder.LapFollower()
+        race = dict(lap(0.0, 0.0, speed=0.0, length=1200.0), laps=4)
+        self.assertIsNone(follower.feed(1000.0, race))
+        self.assertIsNone(follower.run)
+        follower.feed(2000.0, lap(0.0, 0.0, speed=0.0))
+        follower.feed(2001.0, dict(lap(1.0, 20.0)))
+        ended = follower.feed(2002.0, race)
+        self.assertEqual((ended["finished"], follower.run), (False, None))
+
+
 class Records(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

@@ -22,7 +22,7 @@ def dr2(data):
     length = f[61]
     reading = {
         "finished_s": f[62] if f[60] >= 1 and f[59] >= f[60] and f[62] > 0 else None,
-        "idle_rpm": f[64] * RPM, "gears": int(round(f[65])),
+        "idle_rpm": f[64] * RPM, "gears": int(round(f[65])), "laps": int(round(f[60])),
         "stage_time": f[1], "distance": f[2], "length": length if length > 0 else None,
         "speed_kmh": f[7] * 3.6, "throttle": f[29], "steer": f[30], "brake": f[31], "clutch": f[32],
         "gear": GEARS_DR2.get(int(round(f[33])), str(int(round(f[33])))), "rpm": f[37] * RPM,
