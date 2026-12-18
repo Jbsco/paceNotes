@@ -16,6 +16,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        if: runner.environment == 'github-hosted'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
       - name: Install lint
         if: runner.environment == 'github-hosted'
         run: python3 -m pip install --quiet pyflakes
