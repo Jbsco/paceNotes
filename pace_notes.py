@@ -1439,6 +1439,22 @@ class Panel:
         rows = {table: self.store.one("SELECT count(*) AS n FROM %s" % table)["n"] for table in ("runs", "seat", "plan", "notes")}
         return {"made": manifest.get("made"), "rows": rows, "captures": added, "kept_before": os.path.basename(before)}
 
+    def remove_files(self, body):
+        """Deletes captures and backups kept before restores, by name: never a capture still being written."""
+        names = body.get("names")
+        if not isinstance(names, list) or not names or not all(isinstance(name, str) for name in names):
+            raise Problem("names is not a list of file names", "send names as a list of capture or backup names")
+        writing = {listener.capture.path for listener in (self.telemetry.listeners.values() if self.telemetry else ())
+                   if listener.capture and listener.capture.file is not None}
+        paths = [self.kept_file(name) if KEPT_NAME.match(name) else self.capture_file(name) for name in names]
+        busy = [os.path.basename(path) for path in paths if path in writing]
+        if busy:
+            raise Problem("%s is still being written" % busy[0], "delete it once its game has gone quiet", 409)
+        freed = sum(os.path.getsize(path) for path in set(paths))
+        for path in set(paths):
+            os.remove(path)
+        return dict(self.storage(), removed={"files": len(set(paths)), "bytes": freed})
+
     def kept_file(self, name):
         """Path of one backup that a restore kept, by its name."""
         folder = os.path.join(self.state_folder() or "", "backups")
@@ -1697,6 +1713,8 @@ class Panel:
                 "/api/storage/restore": "a backup archive as the body (Content-Type application/gzip, up to 20 GB), in place of "
                                         "JSON: takes its database, Settings intervals and capture limit, and its captures this panel "
                                         "lacks. The data before is kept first in backups/",
+                "/api/storage/delete": "names: a list of capture files and backups kept before restores to delete; a capture "
+                                       "still being written is refused",
                 "/api/storage/limit": "keep_mb: megabytes of capture files kept, %d to %d; the oldest files above it are removed"
                                       % KEEP_MB,
                 "/api/library/done": "item, done (true or false): marks a library item done by hand, or not done. A plan step "
@@ -1953,6 +1971,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.place(body))
         if path == "/api/storage/limit":
             return self.answer(200, panel.set_keep(body))
+        if path == "/api/storage/delete":
+            return self.answer(200, panel.remove_files(body))
         if path == "/api/library/done":
             return self.answer(200, panel.mark_done(body))
         if path == "/api/library/reset":

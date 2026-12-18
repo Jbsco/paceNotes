@@ -149,6 +149,8 @@ The Storage button beside Settings shows where each file is, how large the datab
 
 Export backup in the same dialog writes one `.tar.gz` file of the database, the Settings intervals, the capture limit and the config, with the captures where asked. Import backup takes such a file in place of the panel's rows and settings, and adds its captures that are missing. It keeps the data from before as a backup in `backups/` beside the database first, and leaves the config file as it is. `pace-notes backup [FILE] [--captures]` and `pace-notes restore FILE --yes` do the same.
 
+Captures can be selected and deleted there, and so can backups kept before restores, each after a confirmation that says what goes and how large it is. Runs and traces made from a capture stay. A capture still being written cannot be deleted. `pace-notes storage delete NAME... --yes` does the same, and rows go one at a time with their own Delete buttons.
+
 ## Gates
 
     bash verify.do

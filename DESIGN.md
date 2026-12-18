@@ -446,3 +446,9 @@ Import checks the file before it changes anything. Every member must be one of t
 Only then does the panel write a backup of its data from before into `backups/`, copy the new database over the open one with SQLite's backup, and add the tables and columns this version has. Settings intervals and the capture limit come from the file. Captures are added where this panel lacks them, and none are removed. The config file stays as it is, since it names this machine's paths and games.
 
 The page asks before an import, with the file's name and size and where the data from before goes. `POST /api/storage/restore` takes the file as its body, up to 20 GB, and the service writes it to the state folder in pieces as it comes. Backups kept before a restore download from the dialog. A device that may only look gets neither export nor import.
+
+## D53. Deleting stored files (2026-12-18)
+
+The Storage dialog deletes captures and backups kept before restores. Captures get a box each and one Delete button for those selected, and each kept backup gets its own Delete. Both ask first, with how many files go and how large they are. `POST /api/storage/delete` takes their names, refuses a capture still being written, and deletes nothing when any name is refused.
+
+Rows already go one at a time with their own Delete buttons, and those ask too. We left out removing old traces, since on one panel the database is 0.4 MB against 125 MB of captures, so traces are not where the space is. Runs and traces made from a deleted capture stay, as they are kept in the database and not read from captures.

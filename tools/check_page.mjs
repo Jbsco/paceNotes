@@ -338,6 +338,19 @@ try {
     const withCaptures = await read(`document.querySelector("#storage a.button[download]").getAttribute("href")`);
     check("storage exports a backup, with captures on request, and imports one", backup.link === "/api/storage/backup" && backup.import
       && withCaptures === "/api/storage/backup?captures=1", { backup, withCaptures });
+    const restored = await read(`(async () => {
+      const archive = await (await fetch("/api/storage/backup")).blob();
+      const answer = await fetch("/api/storage/restore", { method: "POST", body: archive, headers: { "X-Pace-Notes": "1", "Content-Type": "application/gzip" } });
+      return (await answer.json()).kept_before;
+    })()`);
+    await page.evaluate("document.querySelector('#storage').close(); document.querySelector('#storage-open').click()");
+    await page.until(`[...document.querySelectorAll("#storage td.path")].some((el) => el.textContent === ${JSON.stringify(restored)})`);
+    await page.evaluate(`[...document.querySelectorAll("#storage button")].find((el) => el.textContent === "Delete").click()`);
+    await page.until("document.querySelector('#form').open && /goes for good/.test(document.querySelector('#form').textContent)");
+    await page.evaluate("document.querySelector('#form button.primary').click()");
+    await page.until(`document.querySelector('#storage').open && !!document.querySelector('#storage .store-meter')
+      && ![...document.querySelectorAll("#storage td.path")].some((el) => el.textContent === ${JSON.stringify(restored)})`);
+    check("an import keeps the data from before, and that backup can be deleted after a confirmation", /^pace-notes-before-restore-/.test(restored || ""), restored);
   } else {
     check("storage offers no change or download where the page is read only", store.inputs === 0 && store.downloads === 0, store);
   }
