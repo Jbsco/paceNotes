@@ -37,13 +37,13 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   plan lesson ID [--game G] [--car CAR] [--status todo|active|done]
                                           add a step from the library; ID is a library item's id
   library [--kind drill|lesson|setup] [--level N] [--find TEXT]
-                                          lessons, drills and setup lessons that come with the panel, and your own
+                                          included lessons, drills and setup lessons, and your own
   library add KIND TOP SUB TITLE --text TEXT [--level N] [--criterion TEXT]
                                           add an item of your own, in category TOP and subcategory SUB
   library edit ID [--kind K] [--top TOP] [--sub SUB] [--level N] [--title T] [--text T] [--criterion T]
   library move ID TOP SUB | library move ID --back
   library hide ID | library unhide ID     hide an item from the page's library, or show it again
-  regimens                                regimens that come with the panel, and your own
+  regimens                                included regimens, and your own
   regimen show ID | regimen apply ID [--game G] [--car CAR]
                                           a regimen's steps, or all of them added to the plan
   regimen save TITLE [--text TEXT]        save the plan's steps as a regimen of your own
