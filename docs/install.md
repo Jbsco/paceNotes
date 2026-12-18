@@ -1,0 +1,130 @@
+# Install and configuration
+
+paceNotes runs as a systemd user service on Linux and needs Python 3.11 or later. It was checked on Arch-family Linux with Steam's native package and Proton.
+
+## Install on Arch Linux
+
+Its AUR package is `pace-notes-bin`. Install it with an AUR helper, or by hand:
+
+    git clone https://aur.archlinux.org/pace-notes-bin.git
+    cd pace-notes-bin
+    makepkg -si
+
+Then start it for your user, now and at each login:
+
+    systemctl --user enable --now pace-notes.service
+
+| Path | Content |
+|---|---|
+| `/usr/lib/pace-notes` | service, page, bridge program, example config |
+| `/usr/bin/pace-notes` | command |
+| `/usr/lib/systemd/user/pace-notes.service` | user unit |
+| `/usr/share/doc/pace-notes/install.md` | this document |
+
+## Install from a checkout
+
+    git clone https://github.com/Jbsco/paceNotes.git
+    cd paceNotes
+    ./install-service.sh
+
+That writes the user unit for this checkout, starts it now and at each login, and links `pace-notes` into `~/.local/bin`. With zig installed it also builds the bridge program for Assetto Corsa titles. Without zig, every other part works.
+
+## First start
+
+1. Open <http://127.0.0.1:8772/>.
+2. Run `pace-notes status`. It prints the page's address, seat time and the latest run.
+3. Start a game. Within 15 s the page's "In seat" line names it.
+
+If the page does not open, read the service's state and its log:
+
+    systemctl --user status pace-notes.service
+    journalctl --user -u pace-notes.service -n 50
+
+Page and API answer on the loopback address only. Telemetry listeners use UDP ports 20777 and 20778 on that address.
+
+## Config file
+
+Defaults need no config file. To change one, write a private config and edit it:
+
+    pace-notes init
+
+That copies the example config to `~/.config/pace-notes/config.json`. Check an edit, then restart the service:
+
+    python3 /usr/lib/pace-notes/pace_notes.py --check
+    systemctl --user restart pace-notes.service
+
+From a checkout, run `python3 pace_notes.py --check` in it.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `port` | `8772` | TCP port of page and API |
+| `games` | Assetto Corsa Rally, DiRT Rally 2.0 | games to watch, as listed below |
+| `steam_localconfig` | `~/.local/share/Steam/userdata/*/config/localconfig.vdf` | Steam's file of play time counts |
+| `steam_logs` | `~/.local/share/Steam/logs/gameprocess_log*.txt` | Steam's process log, read for past sittings |
+| `telemetry.capture` | `true` | keep every datagram in gzip files under the state folder |
+| `telemetry.keep_mb` | `2000` | size limit of kept captures, in megabytes |
+| `telemetry.bridge` | empty | path of another bridge program, where the installed one is not wanted |
+
+A config file's `games` list replaces the default list, so keep each game you want in it. Each game has these keys:
+
+| Key | Meaning |
+|---|---|
+| `id` | short name in lower-case letters, digits and dashes, used by the command |
+| `name` | name shown on the page |
+| `processes` | program names that mean this game runs, such as `acr.exe` |
+| `steam_app` | Steam's number for this game, for its play time count and process log |
+| `telemetry` | `kind` and `port` of its listener: `udp` for a game that sends UDP, `ac-shm` for Assetto Corsa shared memory |
+| `save` | `kind` `acr-gvas` and `path` of an Assetto Corsa Rally save, read for stage records |
+
+Only `id` and `name` are required. A game with neither `telemetry` nor `save` still gets seat time from `processes`, and runs logged by hand.
+
+Steam in another place, such as a second library folder, needs its own paths in `steam_localconfig`, `steam_logs` and each `save`.
+
+## Assetto Corsa Rally
+
+Nothing is set in the game. While it runs under Proton, the service starts its bridge program with the game's own Wine. The page's Telemetry line then reads "running", and a live strip appears on a stage.
+
+1. Drive a stage to its finish. Its run appears on the page with its time and a trace.
+2. If Telemetry reads "bridge program is not built", install zig and run `./install-service.sh` again. An AUR install has that program already.
+3. If Telemetry reads "bridge could not reach the game", read `~/.local/state/pace-notes/bridge.log`. It records each start and its result.
+
+Car and stage of a run come from the game's save. Its layout was read from game version 0.7, and a save that no longer matches gives no rows.
+
+## DiRT Rally 2.0
+
+DiRT Rally 2.0 sends UDP itself, once its config says so.
+
+1. Close the game.
+2. Open `hardware_settings_config.xml`. Under Proton it is in `~/.local/share/Steam/steamapps/compatdata/690790/pfx/drive_c/users/steamuser/Documents/My Games/DiRT Rally 2.0/hardwaresettings/`.
+3. Set its `udp` line to `<udp enabled="true" extradata="3" ip="127.0.0.1" port="20777" delay="1" />`.
+4. Start the game and drive. The page's Telemetry line counts its datagrams.
+
+## Another game
+
+Add an entry to `games` with its `id`, `name` and `processes`. Its seat time is watched, and its runs are logged from the page or with `pace-notes run add`.
+
+## Data
+
+| Path | Content |
+|---|---|
+| `~/.config/pace-notes/config.json` | config, where one was written |
+| `~/.local/state/pace-notes/pace-notes.db` | every row, in one SQLite file |
+| `~/.local/state/pace-notes/timing.json` | intervals set in the page's Settings dialog |
+| `~/.local/state/pace-notes/captures/` | kept telemetry datagrams |
+| `~/.local/state/pace-notes/bridge.log` | each start of a bridge program |
+
+To back up, stop the service and copy the state folder. Look, units and section order are kept by each browser.
+
+## Update
+
+- AUR package: update it, then run `systemctl --user restart pace-notes.service` while no game runs. The running service keeps its old version until then.
+- Checkout: `git pull`, then `./install-service.sh`.
+
+The page's footer shows a release's version.
+
+## Remove
+
+- AUR package: `systemctl --user disable --now pace-notes.service`, then `pacman -R pace-notes-bin`.
+- Checkout: `./install-service.sh remove`.
+
+Config and data stay. Delete `~/.config/pace-notes` and `~/.local/state/pace-notes` to remove them too.

@@ -171,3 +171,13 @@ Service, page and command read their files from their own folder and write only 
 Steam runs a game inside a container that shares the home folder and has its own `/usr`. A bridge program outside the home folder is copied into the state folder at service start, and that copy is started. A copy is made again when its source's size or time differs.
 
 A release has a `VERSION` file beside the service. Its text is in `GET /api/state` and in the page's footer. A checkout has no such file and shows no version.
+
+## D24. Releases and an AUR package (2026-12-17)
+
+A release is one tarball built by `packaging/release.sh`: service, page, command and example config in one folder, the bridge program built with zig, the user unit, the install document and the licence. `packaging/files.sh` lists those files once, for that script and for `packaging/changed.sh`. A test compares that list with the files the service serves and imports.
+
+Workflow `Release` tags and publishes a release for a merge to `main` only when a listed file changed since the last release. A change to documents, tests or workflows makes no release. Versions start at v0.1.0 and each release raises the last number.
+
+The AUR package `pace-notes-bin` installs that tarball under `/usr/lib/pace-notes`, with the command in `/usr/bin` and a systemd user unit. It builds nothing, so it needs Python alone. Workflow `AUR` updates it each night when the latest release is newer than the packaged one and a listed file changed between them.
+
+Both workflows do nothing until a repository variable turns each on.

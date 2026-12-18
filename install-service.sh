@@ -24,20 +24,17 @@ else
   echo "zig not found: the bridge is not built. Telemetry of shared memory games stays off."
 fi
 mkdir -p "$(dirname "$unit")" "$(dirname "$bin")"
-cat > "$unit" <<UNIT
-[Unit]
-Description=Serve the paceNotes panel on the loopback address
-
-[Service]
-Type=simple
-ExecStart=/usr/bin/env python3 $here/pace_notes.py
-Restart=on-failure
-RestartSec=30
-Nice=10
-
-[Install]
-WantedBy=default.target
-UNIT
+python3 - "$here" "$unit" <<'PY'
+import sys
+here, unit = sys.argv[1:]
+packaged = "/usr/bin/python3 /usr/lib/pace-notes/pace_notes.py"
+with open(here + "/packaging/pace-notes.service", encoding="utf-8") as fh:
+    text = fh.read()
+if packaged not in text:
+    sys.exit("install: packaging/pace-notes.service does not start " + packaged)
+with open(unit, "w", encoding="utf-8") as fh:
+    fh.write(text.replace(packaged, "/usr/bin/env python3 " + here + "/pace_notes.py"))
+PY
 ln -sfn "$here/$name" "$bin"
 systemctl --user daemon-reload
 systemctl --user enable "$name.service"

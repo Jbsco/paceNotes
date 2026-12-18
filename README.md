@@ -20,13 +20,17 @@ It works with any game that gives a stage or lap time. Games are named in its co
 
 ## Install
 
-paceNotes needs Python 3.11 or later. Building the shared memory bridge also needs zig.
+paceNotes needs Python 3.11 or later. On Arch Linux, its AUR package is `pace-notes-bin`:
+
+    systemctl --user enable --now pace-notes.service
+
+From a checkout, building the shared memory bridge also needs zig:
 
     ./install-service.sh
 
 That writes the systemd user unit `pace-notes.service` for this checkout, starts it now and at each login, and links `pace-notes` into `~/.local/bin`. `./install-service.sh remove` stops the service and removes the unit and the link. Config and data stay.
 
-Open <http://127.0.0.1:8772/>.
+Open <http://127.0.0.1:8772/>. [Install and configuration](docs/install.md) has both ways in full, every config key and each game's setup.
 
 ## Use
 
@@ -99,6 +103,8 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 `style.do` checks that sources parse, that Python sources pass pyflakes where it is installed, that markdown passes `tools/prose_check.py`, and that `DESIGN.md` numbers its entries from D1 without a gap. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests.
 
+`packaging/release.sh` builds a release tarball, and `packaging/aur.sh` updates a clone of the AUR package to a release. Workflow `Release` publishes a release for each merge to `main` that changes what a release installs, once repository variable `RELEASES` is `on`. Workflow `AUR` updates the package named by variable `AUR_PACKAGE` each night when such a release is newer.
+
 Both gates run as workflows `Style` and `Tests` on each pull request and on `main`. They run on a self-hosted runner unless repository variable `RUNS_ON` names another, such as `"ubuntu-latest"`. A pull request from a fork is skipped unless variable `FORK_PULL_REQUESTS` is `run`, which suits a GitHub-hosted runner only. Variable `PYTHON_VERSIONS`, such as `["3.11", "3.13"]`, lists Python versions for `Tests` on a runner that can install them.
 
 ## Repository layout
@@ -114,7 +120,8 @@ Both gates run as workflows `Style` and `Tests` on each pull request and on `mai
 | `index.html`, `app.js`, `app.css`, `look.js` | page, and its palettes |
 | `tests/` | unit tests |
 | `tools/prose_check.py` | prose gate for markdown |
-| `docs/` | pictures of the page for this document |
+| `packaging/` | user unit, release tarball script, AUR package files |
+| `docs/` | install and configuration, and pictures of the page for this document |
 | `DESIGN.md`, `ROADMAP.md` | design decisions and planned work |
 
 ## License
