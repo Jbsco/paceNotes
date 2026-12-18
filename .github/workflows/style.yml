@@ -9,11 +9,15 @@ on:
 
 jobs:
   style:
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '["self-hosted", "linux"]') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Install lint
+        if: runner.environment == 'github-hosted'
+        run: python3 -m pip install --quiet pyflakes
 
       - name: Run style gate
         run: bash style.do

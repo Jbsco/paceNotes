@@ -9,11 +9,21 @@ on:
 
 jobs:
   test:
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '["self-hosted", "linux"]') }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(vars.PYTHON_VERSIONS || '["system"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        if: matrix.python != 'system'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
 
       - name: Run tests
         run: bash test.do

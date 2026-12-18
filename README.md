@@ -97,7 +97,7 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 `style.do` checks that sources parse, that Python sources pass pyflakes where it is installed, and that markdown passes `tools/prose_check.py`. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests.
 
-Both gates run as workflows `Style` and `Tests` on each pull request and on `main`, on a self-hosted runner.
+Both gates run as workflows `Style` and `Tests` on each pull request and on `main`. They run on a self-hosted runner unless repository variable `RUNS_ON` names another, such as `"ubuntu-latest"`. Variable `PYTHON_VERSIONS`, such as `["3.11", "3.13"]`, lists Python versions for `Tests` on a runner that can install them.
 
 ## Repository layout
 
