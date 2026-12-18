@@ -159,6 +159,15 @@ class Records(unittest.TestCase):
         self.assertEqual((run["finished"], run["time_ms"]), (0, None))
         self.assertIn("Left the stage at 2:14.017 after 5.4 km", run["note"])
 
+    def test_read_back_from_capture(self):
+        left = self.panel.record("acr", self.ended(finished=False, time_ms=134017))
+        again = self.panel.record("acr", self.ended(finished=False, time_ms=134017), "acr-1.pncap.gz")
+        self.assertEqual((again, len(self.panel.listing("runs", {}))), (left, 1), "a run left early is not added twice")
+        new = self.panel.row("runs", self.panel.record("acr", self.ended(start=self.start + 9000), "acr-1.pncap.gz"))
+        self.assertEqual((self.panel.row("stages", new["stage"])["name"], self.panel.row("cars", new["car"])["name"]),
+                         ("Unknown stage", "Unknown car"), "a save's choice now says nothing about an older capture")
+        self.assertEqual(new["note"], "Read back from capture acr-1.pncap.gz.")
+
     def test_unknown_when_no_choice(self):
         os.remove(self.save)
         run = self.panel.row("runs", self.panel.record("acr", self.ended()))
