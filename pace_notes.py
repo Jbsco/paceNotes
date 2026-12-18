@@ -408,6 +408,7 @@ class Panel:
             except (OSError, ValueError, AttributeError, Problem):
                 pass
         self.steam_cache = (0.0, {})
+        self.library = load_library()
         self.telemetry = None
         self.importer = None
         self.updater = None
@@ -1057,6 +1058,7 @@ class Panel:
             "get": {
                 "/api/state": "every table in one document, with rev; ?rev=N answers {same: true} when nothing changed",
                 "/api/status": "address, seat time totals, who sits now, last run, active plan items",
+                "/api/library": "lessons, drills and setup lessons that come with the panel, by category and level",
                 "/api/live": "decoded live values of each game that sent telemetry in the last 2 s",
                 "/api/live/stream": "game and hz, both optional: an event stream of one game's live values, at most "
                                     "hz a second, until that game is quiet for 3 s",
@@ -1222,6 +1224,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.lookback(game, query.get("sitting")))
         if path == "/timing":
             return self.answer(200, panel.timing_rows())
+        if path == "/api/library":
+            return self.answer(200, panel.library)
         if path == "/api/live":
             return self.answer(200, panel.telemetry.live() if panel.telemetry else {})
         if path == "/api/live/stream":
@@ -1290,6 +1294,23 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 4 and parts[:2] == ["", "api"] and parts[2] in ("cars", "stages"):
             return self.answer(200, panel.rename(parts[2], parts[3], body))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
+
+
+def load_library(path=os.path.join(HERE, "library.json")):
+    """The lessons, drills and setup lessons that come with the panel, checked field by field."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            found = json.load(fh)
+    except (OSError, ValueError) as error:
+        print("library: %s" % error, file=sys.stderr)
+        return {"levels": {}, "kinds": {}, "items": []}
+    seen = set()
+    for item in found["items"]:
+        if item["id"] in seen or item["kind"] not in found["kinds"] or str(item["level"]) not in found["levels"] \
+                or len(item["path"]) != 2 or not item["title"] or not item["text"]:
+            raise ValueError("library item %r is not sound" % item.get("id"))
+        seen.add(item["id"])
+    return found
 
 
 def page_files(here=HERE):
