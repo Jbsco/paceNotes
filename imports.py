@@ -432,8 +432,27 @@ class Importer:
                             (place, len(totals), done, rally))
         return done
 
+    def saved_run(self, game_id, time_ms, at):
+        """Car and stage rows of a game's saved record of a run of this time that began near at, or None."""
+        game = next((g for g in self.config["games"] if g["id"] == game_id), None)
+        save = (game or {}).get("save")
+        if not save or save.get("kind") != "acr-gvas":
+            return None
+        try:
+            with open(os.path.expanduser(save.get("path", "")), "rb") as fh:
+                found = [one for one in acr_records(fh.read())
+                         if abs(one["time_ms"] - time_ms) <= 2 and abs(one["at"] - at) < 1800]
+        except OSError:
+            return None
+        if not found:
+            return None
+        one = min(found, key=lambda item: abs(item["at"] - at))
+        named = stage_name(one["stage"])
+        stage = self.named("stages", game_id, one["stage"], named[0], {"location": named[1]} if named else {})
+        return self.named("cars", game_id, one["car"], words(one["car"]), {}), stage
+
     def selection(self, game_id):
-        """Car and stage rows of the event last chosen in a game's save, added when new, or None."""
+        """Car and stage rows of the last stage and car named in a game's save, added when new, or None."""
         game = next((g for g in self.config["games"] if g["id"] == game_id), None)
         save = (game or {}).get("save")
         if not save or save.get("kind") != "acr-gvas":

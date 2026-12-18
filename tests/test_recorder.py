@@ -278,6 +278,13 @@ class Records(unittest.TestCase):
         self.panel.delete({"table": "runs", "id": ident})
         self.assertEqual(self.panel.store.rows("SELECT run FROM traces"), [])
 
+    def test_save_record_names_run_over_last_stage_in_save(self):
+        self.write(fstring("WelesS4HafrenSouthFullForward") + fstring("MiniCooperS1275") + b"\0" * 9
+                   + record("WelesS4HafrenSouthFullForward", "MiniCooperS1275", [97.175, 180.696, 254.423], self.start)
+                   + b"\0" * 9 + fstring("WelesS3HafrenNorthFullForward") + fstring("MiniCooperS1275"))
+        run = self.panel.row("runs", self.panel.record("acr", self.ended(time_ms=254423)))
+        self.assertEqual(self.panel.row("stages", run["stage"])["name"], "Hafren South (full, forward)")
+
     def test_save_record_corrects_run_named_from_last_stage_in_save(self):
         self.write(fstring("WelesS3HafrenNorthFullForward") + fstring("MiniCooperS1275"))
         ident = self.panel.record("acr", self.ended(time_ms=254423))

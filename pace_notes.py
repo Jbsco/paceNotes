@@ -738,7 +738,10 @@ class Panel:
         if twin:
             run = twin["id"]
         else:
-            chosen = self.importer.selection(game) if self.importer and not capture else None
+            chosen = None
+            if self.importer and not capture:
+                saved = self.importer.saved_run(game, ended["time_ms"], ended["start"]) if ended["finished"] else None
+                chosen = saved or self.importer.selection(game)
             sign = ended.get("signature") or {}
             if sign.get("length"):
                 km = sign["length"] / 1000
