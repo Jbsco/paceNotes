@@ -519,6 +519,21 @@ class Panel:
             "created": time.time()})
         return self.row("changes", ident)
 
+    def set_rally_place(self, ident, body):
+        """Records a rally's place among its field, for a result that no save keeps."""
+        rally = self.row("rallies", ident)
+        place = count(body, "position", 1, 9999)
+        if place is None:
+            raise Problem("position is missing", "send position as a whole number")
+        field = count(body, "field", 1, 9999)
+        if field is not None and field < place:
+            raise Problem("field %d is smaller than position %d" % (field, place), "correct field or position")
+        legs = self.store.one("SELECT count(*) AS n FROM runs WHERE rally = ?", (rally["id"],))["n"]
+        note = clean(body, "note", 600)
+        self.store.write("UPDATE rallies SET position = ?, field = ?, legs = ?, note = ? WHERE id = ?",
+                         (place, field, legs or None, note if note is not None else rally["note"], rally["id"]))
+        return self.row("rallies", rally["id"])
+
     def set_run_rally(self, ident, body):
         """Puts a logged run in a rally as a leg, or takes it out with rally none."""
         run = self.row("runs", ident)
@@ -866,6 +881,7 @@ class Panel:
                 "/api/changes/ID/verdict": "verdict (%s, or none to clear); optional note" % "/".join(VERDICTS),
                 "/api/runs/ID/rally": "rally (an id, or none to take the run out); optional leg (next one when left "
                                       "out), penalty",
+                "/api/rallies/ID/place": "position; optional field, note. For a result that no save keeps",
                 "/api/plan": "title; optional game, car, drill, criterion, status (%s)" % "/".join(STATUSES),
                 "/api/plan/ID": "status and, or, pos (1 is first)",
                 "/api/notes": "text; optional kind (%s), game, car, stage, at" % "/".join(NOTE_KINDS),
@@ -987,6 +1003,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.set_verdict(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "rally":
             return self.answer(200, panel.set_run_rally(parts[3], body))
+        if len(parts) == 5 and parts[:3] == ["", "api", "rallies"] and parts[4] == "place":
+            return self.answer(200, panel.set_rally_place(parts[3], body))
         if len(parts) == 4 and parts[:3] == ["", "api", "plan"]:
             return self.answer(200, panel.set_plan(parts[3], body))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)

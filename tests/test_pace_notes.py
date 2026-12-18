@@ -111,6 +111,16 @@ class Rows(unittest.TestCase):
         self.assertEqual((doc["total_ms"], doc["stages_finished"], doc["stages_not_finished"]), (550000, 2, 1))
         self.assertEqual(self.problem(self.panel.delete, {"table": "rallies", "id": rally["id"]}).status, 409)
 
+    def test_rally_place_by_hand(self):
+        rally = self.panel.add_rally({"game": "acr", "name": "Wales weekend"}, "test")["id"]
+        self.panel.add_run({"game": "acr", "car": "impreza", "stage": "hafren", "time": "4:00.000", "rally": rally, "leg": 1}, "test")
+        got = self.panel.set_rally_place(rally, {"position": 1, "field": 31, "note": "Reported at 17:50."})
+        self.assertEqual((got["position"], got["field"], got["legs"], got["note"]), (1, 31, 1, "Reported at 17:50."))
+        self.assertEqual(self.panel.set_rally_place(rally, {"position": 2})["note"], "Reported at 17:50.", "a note stays unless a new one comes")
+        self.assertIn("missing", self.problem(self.panel.set_rally_place, rally, {}).error)
+        self.assertIn("smaller", self.problem(self.panel.set_rally_place, rally, {"position": 5, "field": 3}).error)
+        self.assertEqual(self.problem(self.panel.set_rally_place, 999, {"position": 1}).status, 404)
+
     def test_logged_run_joins_rally(self):
         rally = self.panel.add_rally({"game": "acr", "name": "Wales weekend"}, "test")
         base = {"game": "acr", "car": "impreza", "stage": "hafren"}
