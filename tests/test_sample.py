@@ -46,7 +46,7 @@ class Samples(unittest.TestCase):
             self.assertGreater(len(found), 20)
             for row in found:
                 trace = recorder.unpack(row["data"])
-                self.assertEqual({len(point) for point in trace}, {10})
+                self.assertEqual({len(point) for point in trace}, {11})
                 self.assertTrue(all(b[1] > a[1] and b[0] > a[0] for a, b in zip(trace, trace[1:])))
                 self.assertAlmostEqual(trace[-1][1] * 1000, row["time_ms"], delta=1500)
                 self.assertLess(max(point[2] for point in trace), 190)
@@ -99,6 +99,12 @@ class Demos(unittest.TestCase):
             self.assertTrue(all(abs(b[0] - a[0] - 10.0) < 0.01 and b[6] > a[6] for a, b in zip(rows, rows[1:])),
                             "a reading each 10 ms, with a clock that runs")
             self.assertLess(max(abs(b[2] - a[2]) for a, b in zip(rows, rows[1:])), 251, "engine speed has no step")
+            trace = json.load(open(os.path.join(out, "data", "trace-%s.json" % next(iter(state["traced"]))), encoding="utf-8"))
+            self.assertEqual((trace["columns"][-1], len(trace["rows"][0])), ("slip", 11))
+            self.assertTrue(0 < trace["median_slip"] < 10 and trace["sliding"] < 0.5, trace["median_slip"])
+            heats = [json.load(open(os.path.join(out, "data", name + ".json"), encoding="utf-8")) for name in names if name.startswith("heat-")]
+            self.assertTrue(any((part["slip"] or 0) >= 10 for heat in heats for part in heat["stretches"]),
+                            "some stretches of the sample slide 10 degrees or more")
             with open(os.path.join(out, "data", "timing.json"), encoding="utf-8") as fh:
                 self.assertTrue(any(row["key"] == "reload_s" for row in json.load(fh)))
 
