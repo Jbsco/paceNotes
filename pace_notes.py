@@ -2,6 +2,7 @@
 """paceNotes service: store, seat time watch and HTTP API on the loopback address."""
 import datetime
 import glob
+import gzip
 import json
 import os
 import re
@@ -1035,8 +1036,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def answer(self, status, doc=None, raw=None, kind="application/json; charset=utf-8"):
         body = raw if raw is not None else json.dumps(doc, separators=(",", ":")).encode("utf-8")
+        packed = len(body) > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if packed:
+            body = gzip.compress(body, 5)
         self.send_response(status)
         self.send_header("Content-Type", kind)
+        if packed:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")

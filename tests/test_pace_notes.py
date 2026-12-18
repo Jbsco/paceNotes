@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import socket
@@ -324,6 +325,14 @@ class Http(unittest.TestCase):
         state = self.ask("/api/state")[1]
         self.assertEqual(state["update"], {"kind": "checkout", "to": ""})
         self.assertEqual(self.ask("/api/state?rev=%d" % state["rev"])[1]["started"], state["started"])
+
+    def test_large_answers_are_compressed_for_clients_that_take_it(self):
+        request = urllib.request.Request("http://127.0.0.1:%d/app.js" % self.port, headers={"Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.headers["Content-Encoding"], "gzip")
+            self.assertEqual(gzip.decompress(response.read()), self.server.page_files["/app.js"])
+        with urllib.request.urlopen("http://127.0.0.1:%d/app.js" % self.port, timeout=5) as response:
+            self.assertEqual((response.headers["Content-Encoding"], response.read()), (None, self.server.page_files["/app.js"]))
 
     def test_refusals(self):
         status, doc = self.ask("/api/runs", {"game": "acr", "car": "none", "stage": "none", "time": "1:00"})
