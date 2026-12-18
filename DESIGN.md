@@ -348,3 +348,11 @@ A regimen is a titled list of plan steps. Some come with the panel, in `library.
 Applying a regimen adds its steps to the end of the plan, for a game and car when given, as library steps where they name a library item. We chose adding over replacing the plan, so a regimen never removes a step a person wrote.
 
 Export writes a document with `"paceNotes": "regimen"` and `"version": 1`, a title, a text and the steps. The page builds it in the browser, so the demo site and other devices can export too, and `GET /api/regimens/ID/export` gives the same document. Import takes that document as a file, as pasted text or through `POST /api/regimens/import`. It checks each step, keeps library ids that this panel knows, and drops others while keeping the step's own text. Sharing is by file: the panel has no account or server to share through.
+
+## D43. Which runs fill a plan step (2026-12-18)
+
+A plan step's calendar showed every run of its car. It now shows the runs its setting picks, kept in `plan.which`: its game and car, then a stage, every run or only finished or clean ones, runs under a stage time, and runs since the step was added. Clean means finished with no offs, spins or rolls counted, as the panel's lamps count it. A step that names a game but no car shows that game's runs.
+
+A step from the library counts runs from when it was added, so its calendar shows practice for that step alone. Library items where a clean or finished run is the point say so in their own `which`, and the step takes it. A regimen keeps each step's setting without its stage, since stage numbers belong to one panel.
+
+The page picks the runs from its state, so a change shows at once on every device. The Runs button on each step edits it, and `pace-notes plan runs` and `POST /api/plan/ID` with `which` do the same.
