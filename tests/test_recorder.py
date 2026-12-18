@@ -148,6 +148,12 @@ class Slips(unittest.TestCase):
         self.assertEqual(g.run["trace"][-1][8:], [None, None, None], "no place and no slip below 2 m/s")
         self.assertIsNone(recorder.measures(g.run["trace"])["sliding"])
 
+    def test_typical_slip_of_a_stretch(self):
+        runs = [[[m, 0.0, 20.0 if 120 <= m < 170 else 3.0] for m in range(0, 300, 5)] for _ in range(3)]
+        runs.append([[m, 0.0, None] for m in range(0, 300, 5)])
+        self.assertEqual(recorder.typical_slip(runs, 100, 200), 11.5, "half the stretch at 20, half at 3")
+        self.assertEqual(recorder.typical_slip(runs, 0, 100), 3.0)
+        self.assertIsNone(recorder.typical_slip(runs[:1], 100, 200), "one run gives no typical figure")
 
 
 class Selections(unittest.TestCase):

@@ -295,6 +295,23 @@ def stretches(traces, size=STRETCH_M, edge=2 * SAMPLE_M):
     return out
 
 
+def typical_slip(traces, start, stop):
+    """Median over traces of each one's mean heading against travel between two marks, or None under two traces.
+
+    Each trace is a list of [metres, clock, slip] rows.
+    """
+    means = []
+    for rows in traces:
+        angles = [row[2] for row in rows if row[2] is not None and start <= row[0] < stop]
+        if len(angles) >= 2:
+            means.append(sum(angles) / len(angles))
+    if len(means) < 2:
+        return None
+    means.sort()
+    middle = len(means) // 2
+    return round(means[middle] if len(means) % 2 else (means[middle - 1] + means[middle]) / 2, 1)
+
+
 def pack(trace):
     """A trace as compressed bytes for one database field."""
     return zlib.compress(json.dumps(trace, separators=(",", ":")).encode("ascii"), 6)

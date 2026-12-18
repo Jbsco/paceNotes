@@ -854,12 +854,15 @@ class Panel:
         best = min(done, key=lambda pair: pair[0]["time_ms"]) if done else None
         key = (best[0]["id"] if best else None, tuple(run["id"] for run, _ in traced))
         if self.aligned.get((stage["id"], car["id"]), (None,))[0] != key:
-            placed = traced
-            if best and all(len(row) >= 10 for _, rows in traced for row in rows):
-                placed = [(run, [[mark, row[1]] for mark, row in zip(recorder.along(rows, best[1]), rows)]) for run, rows in traced]
+            placed = [(run, [[row[0], row[1], row[10] if len(row) > 10 else None] for row in rows]) for run, rows in traced]
+            if best and all(len(row) >= 10 and row[8] is not None for _, rows in traced for row in rows):
+                placed = [(run, [[mark, row[1], row[10] if len(row) > 10 else None] for mark, row in zip(recorder.along(rows, best[1]), rows)])
+                          for run, rows in traced]
             self.aligned[(stage["id"], car["id"])] = (key, placed)
         placed = self.aligned[(stage["id"], car["id"])][1]
         parts = recorder.stretches([rows for _, rows in placed])
+        for part in parts:
+            part["slip"] = recorder.typical_slip([rows for _, rows in placed], part["from"], part["to"])
         gain = None
         if parts and best:
             mine = next(rows for run, rows in placed if run["id"] == best[0]["id"])
