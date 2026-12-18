@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """paceNotes service: store, seat time watch and HTTP API on the loopback address."""
+import collections
 import datetime
 import glob
 import gzip
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind 
 CAPTURE_NAME = re.compile(r"^[a-z0-9_]+-\d{8}-\d{6}\.pncap\.gz$")
 KEPT_NAME = re.compile(r"^pace-notes-before-restore-\d{8}-\d{6}\.tar\.gz$")
 KEEP_MB = (10, 1000000)
+TRACES_HELD = 48
 BACKUP_FILES = ("manifest.json", "pace-notes.db", "timing.json", "storage.json", "config.json")
 BACKUP_MAX = 20 * 1000 ** 3
 
@@ -338,7 +340,7 @@ class Store:
                                     ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
                                     ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
-                                    ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER")):
+                                    ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -370,6 +372,12 @@ class Store:
     def one(self, sql, args=()):
         found = self.rows(sql, args)
         return found[0] if found else None
+
+    def keep(self, sql, args=()):
+        """Writes a figure worked out from rows already stored, with no new revision, since nothing a person sees changed."""
+        with self.lock:
+            self.db.execute(sql, args)
+            self.db.commit()
 
     def write(self, sql, args=()):
         with self.lock:
@@ -458,9 +466,9 @@ class Panel:
         self.telemetry = None
         self.importer = None
         self.updater = None
-        self.aligned = {}
+        self.aligned = collections.OrderedDict()
         self.started = time.time()
-        self.traced = {}
+        self.traced = collections.OrderedDict()
         self.costed = {}
 
     def game(self, body, required=True):
@@ -1140,34 +1148,50 @@ class Panel:
         return found.pop() if len(found) == 1 else None
 
     def trace_of(self, run):
-        """A run's trace rows with their figures and its incident marks, kept after its first read, or None."""
-        if run not in self.traced:
-            found = self.store.one("SELECT * FROM traces WHERE run = ?", (run,))
-            if not found:
-                return None
-            rows = recorder.unpack(found["data"])
-            figures = {"metres": found["metres"], "pauses": found["pauses"], "stops": found["stops"],
-                       "top_kmh": found["top_kmh"]}
-            figures.update(recorder.measures(rows) or {})
-            self.traced[run] = (rows, figures, json.loads(found["incidents"]) if found["incidents"] else [])
+        """A run's trace rows with their figures and its incident marks, or None. The latest 48 read stay in memory."""
+        if run in self.traced:
+            self.traced.move_to_end(run)
+            return self.traced[run]
+        found = self.store.one("SELECT * FROM traces WHERE run = ?", (run,))
+        if not found:
+            return None
+        rows = recorder.unpack(found["data"])
+        figures = {"metres": found["metres"], "pauses": found["pauses"], "stops": found["stops"],
+                   "top_kmh": found["top_kmh"]}
+        figures.update(recorder.measures(rows) or {})
+        self.traced[run] = (rows, figures, json.loads(found["incidents"]) if found["incidents"] else [])
+        while len(self.traced) > TRACES_HELD:
+            self.traced.popitem(last=False)
         return self.traced[run]
+
+    def marked(self):
+        """Runs whose traces have incident marks."""
+        return {row["run"] for row in self.store.rows("SELECT run FROM traces WHERE incidents IS NOT NULL AND incidents != '[]'")}
 
     def costs(self, run):
         """Seconds lost to each marked incident of a run, against the fastest other finished run of its stage and car
         that has a trace, or against its own speed before each incident where no such run exists. None without marks.
+        Each result is kept with its trace until its reference or its marks change.
         """
-        found = self.trace_of(run["id"])
-        if not found or not found[2]:
+        kept = self.store.one("SELECT incidents, costs FROM traces WHERE run = ?", (run["id"],))
+        marks = json.loads(kept["incidents"]) if kept and kept["incidents"] else []
+        if not marks:
             return None
-        others = self.store.rows("SELECT id, at, time_ms FROM runs WHERE stage = ? AND car = ? AND finished = 1 AND id != ? "
-                                 "ORDER BY time_ms, at", (run["stage"], run["car"], run["id"]))
-        ref = next((row for row in others if self.trace_of(row["id"])), None)
-        key = (run["id"], ref and ref["id"], len(found[2]))
-        if key not in self.costed:
-            items = recorder.incident_costs(found[0], found[2], self.trace_of(ref["id"])[0] if ref else None)
-            self.costed[key] = {"against": dict(ref) if ref else None, "items": items,
-                                "seconds": round(sum(item["seconds"] for item in items), 1)}
-        return self.costed[key]
+        ref = self.store.one("SELECT runs.id, runs.at, runs.time_ms FROM runs JOIN traces ON traces.run = runs.id WHERE runs.stage = ? "
+                             "AND runs.car = ? AND runs.finished = 1 AND runs.id != ? ORDER BY runs.time_ms, runs.at LIMIT 1",
+                             (run["stage"], run["car"], run["id"]))
+        key = [ref and ref["id"], len(marks)]
+        if run["id"] in self.costed and self.costed[run["id"]][0] == key:
+            return self.costed[run["id"]][1]
+        saved = json.loads(kept["costs"]) if kept["costs"] else None
+        if saved and saved.get("key") == key:
+            doc = saved["doc"]
+        else:
+            items = recorder.incident_costs(self.trace_of(run["id"])[0], marks, self.trace_of(ref["id"])[0] if ref else None)
+            doc = {"against": dict(ref) if ref else None, "items": items, "seconds": round(sum(item["seconds"] for item in items), 1)}
+            self.store.keep("UPDATE traces SET costs = ? WHERE run = ?", (json.dumps({"key": key, "doc": doc}), run["id"]))
+        self.costed[run["id"]] = (key, doc)
+        return doc
 
     def trace(self, ident):
         run = self.row("runs", ident)
@@ -1197,6 +1221,9 @@ class Panel:
                 placed = [(run, [[mark, row[1], row[10] if len(row) > 10 else None] for mark, row in zip(recorder.along(rows, best[1]), rows)])
                           for run, rows in traced]
             self.aligned[(stage["id"], car["id"])] = (key, placed)
+            while len(self.aligned) > 4:
+                self.aligned.popitem(last=False)
+        self.aligned.move_to_end((stage["id"], car["id"]))
         placed = self.aligned[(stage["id"], car["id"])][1]
         parts = recorder.stretches([rows for _, rows in placed])
         for part in parts:
@@ -1219,7 +1246,7 @@ class Panel:
         stage = self.row("stages", ident)
         runs = self.store.rows("SELECT runs.*, cars.name AS car_name, cars.drive AS car_drive FROM runs JOIN cars ON "
                                "cars.id = runs.car WHERE runs.stage = ? ORDER BY runs.at, runs.id", (stage["id"],))
-        cars = {}
+        cars, traced = {}, {row["run"] for row in self.store.rows("SELECT run FROM traces")}
         for run in runs:
             cars.setdefault(run["car"], []).append(run)
         out = []
@@ -1230,7 +1257,7 @@ class Panel:
             out.append({"car": car, "name": mine[0]["car_name"], "drive": mine[0]["car_drive"], "runs": len(mine),
                         "finished": len(done), "best_ms": best and best["time_ms"], "best_run": best and best["id"],
                         "best_at": best and best["at"], "latest_ms": done[-1]["time_ms"] if done else None,
-                        "traced": sum(1 for run in mine if self.trace_of(run["id"])),
+                        "traced": sum(1 for run in mine if run["id"] in traced),
                         "lost_s": round(sum(cost["seconds"] for cost in costs if cost), 1) if any(costs) else None})
         fastest = min((row["best_ms"] for row in out if row["best_ms"] is not None), default=None)
         for row in out:
@@ -1626,8 +1653,9 @@ class Panel:
         doc["traced"] = {row["run"]: {"metres": row["metres"], "pauses": row["pauses"], "stops": row["stops"],
                                       "top_kmh": row["top_kmh"]}
                          for row in self.store.rows("SELECT run, metres, pauses, stops, top_kmh FROM traces")}
+        marked = self.marked()
         for run in doc["runs"]:
-            lost = self.costs(run) if run["id"] in doc["traced"] else None
+            lost = self.costs(run) if run["id"] in marked else None
             if lost:
                 doc["traced"][run["id"]]["lost_s"] = lost["seconds"]
         doc["lookback"] = {game: self.lookback(game) for game in self.games}
