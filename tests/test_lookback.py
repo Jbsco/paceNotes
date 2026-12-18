@@ -59,6 +59,36 @@ class Stretches(unittest.TestCase):
             panel.heat({"stage": stage})
 
 
+class Alignment(unittest.TestCase):
+    def test_runs_line_up_by_place_on_the_road(self):
+        best = [[float(m), m / 20.0, 72.0, 0.5, 0.0, 0.0, "3", 4000, float(m), 0.0] for m in range(0, 1001, 5)]
+        spun, clock, metres = [], 0.0, 0.0
+        for x in [float(m) for m in range(0, 501, 5)] + [495.0, 490.0, 485.0, 480.0] + [float(m) for m in range(485, 1001, 5)]:
+            if spun:
+                metres += abs(x - spun[-1][8])
+            spun.append([metres, clock, 60.0, 0.5, 0.0, 0.0, "2", 3500, x, 3.0])
+            clock += 0.3
+        marks = recorder.along(spun, best)
+        self.assertAlmostEqual(spun[-1][0], 1040.0)
+        self.assertEqual((marks[0], marks[-1]), (0.0, 1000.0))
+        self.assertTrue(all(b >= a for a, b in zip(marks, marks[1:])))
+        placed = [[mark, row[1]] for mark, row in zip(marks, spun)]
+        got = recorder.stretches([[[row[0], row[1]] for row in best], placed])
+        self.assertEqual(len(got), 10)
+        self.assertGreater(got[4]["typical"], got[3]["typical"], "time spent going back counts in its own stretch")
+        self.assertAlmostEqual(got[9]["typical"], (5.0 + 6.0) / 2, delta=0.05)
+
+    def test_trace_that_begins_part_way_counts_only_where_it_was(self):
+        whole = [[float(m), m / 10.0] for m in range(0, 1001, 5)]
+        quicker = [[float(m), m / 12.0] for m in range(0, 1001, 5)]
+        late = [[float(m), 0.0 + (m - 300) / 20.0] for m in range(300, 1001, 5)]
+        got = recorder.stretches([whole, quicker, late])
+        self.assertEqual([part["runs"] for part in got[:4]], [2, 2, 2, 3])
+        self.assertAlmostEqual(got[0]["best"], 100 / 12.0, places=2)
+        self.assertGreater(got[0]["best"], 1.0, "no stretch is counted as driven in no time")
+        self.assertEqual(recorder.stretches([whole]), [])
+
+
 class Figures(unittest.TestCase):
     def test_measures(self):
         got = recorder.measures(trace(100.0, 1000.0, throttle=0.95))

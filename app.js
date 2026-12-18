@@ -748,7 +748,7 @@ async function renderAllRuns(box, run, modes, turn) {
     put(box, head, empty("Two traces that reach the same stretch are needed, one of a finished run."));
     return true;
   }
-  const rows = best.rows, end = parts[parts.length - 1].to, loss = parts.map((part) => Math.max(0, part.typical - part.best));
+  const rows = best.rows, end = parts[parts.length - 1].to, loss = parts.map((part) => (part.best == null ? 0 : Math.max(0, part.typical - part.best)));
   const most = Math.max(0.1, ...loss), level = (i) => (i < loss.length ? 1 + Math.min(3, Math.floor(4 * loss[i] / (most + 1e-9))) : 0);
   const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
   const room = box.clientWidth - 28, stacked = room < 440;
@@ -814,7 +814,8 @@ async function renderAllRuns(box, run, modes, turn) {
       const p = place(near);
       here.setAttribute("cx", p[0]); here.setAttribute("cy", p[1]); here.setAttribute("visibility", "visible");
     }
-    readout.textContent = named(i) + ": best " + part.best.toFixed(2) + " s, typical " + part.typical.toFixed(2) + " s over "
+    readout.textContent = part.best == null ? named(i) + ": fewer than two runs cover this stretch"
+      : named(i) + ": best " + part.best.toFixed(2) + " s, typical " + part.typical.toFixed(2) + " s over "
       + part.runs + " runs, " + loss[i].toFixed(2) + " s to gain";
   });
   svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
