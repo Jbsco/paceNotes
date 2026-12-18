@@ -43,6 +43,7 @@ From a terminal:
     pace-notes run add acr impreza hafren dnf --at 2026-01-31T18:30
     pace-notes change add rig "Wheel rotation" 900 --was 1440 --why "overcorrection"
     pace-notes run rally 12 1 --leg 2
+    pace-notes rally place 1 2 --field 31
     pace-notes rally show 1
 
 `pace-notes --help` lists every form. `--json` gives one JSON document. Errors read `error: <what>. fix: <what to do>`. Exit codes are 0 for success, 2 for no answer, 3 for a refusal and 4 for not found. `GET /api` describes the HTTP API.
