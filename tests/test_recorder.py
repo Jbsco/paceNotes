@@ -486,6 +486,9 @@ class Records(unittest.TestCase):
         traced = self.panel.state()["traced"]
         self.assertEqual((traced[slow]["lost_s"], "lost_s" in traced[clean]), (10.0, False))
         self.assertIsNone(self.panel.trace(clean)["incidents"], "watched with none marked")
+        again = pace_notes.Panel(self.panel.config, self.panel.store)
+        self.assertEqual(again.state()["traced"][slow]["lost_s"], 10.0)
+        self.assertEqual(len(again.traced), 0, "a service started again reads costs kept with the trace, and unpacks no trace")
 
     def test_splits_from_telemetry_kept(self):
         listed = {"length": 7777.0, "max_rpm": 7000.0, "idle_rpm": 800.0, "gears": 4, "start_z": 1.0}
