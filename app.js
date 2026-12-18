@@ -1194,6 +1194,11 @@ async function openSettings() {
         live.built = false;
         render();
       }),
+      ui.doc.read_only ? null : [h("div", { class: "tgroup", text: "Other devices" }),
+        ui.doc.lan && !ui.doc.lan.fault ? h("div", { class: "srow" }, h("span", { text: ui.doc.lan.writes ? "Open, may change" : "Open, may look" }),
+          h("code", { text: ui.doc.lan.address }))
+          : h("p", { class: "thelp", text: ui.doc.lan ? "Not open: " + ui.doc.lan.address + ", " + ui.doc.lan.fault + "."
+            : "Off. Set lan address in the config to this machine's address on its network." })],
       h("div", { class: "tgroup srow" }, h("span", { text: "Sections" }), moved ? h("button", { type: "button", text: "Reset",
         onclick: () => place((now) => { now.order = standard.slice(); now.folded = []; now.hidden = []; }) }) : null),
       partRows,
