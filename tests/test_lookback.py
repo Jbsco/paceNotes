@@ -21,6 +21,44 @@ def trace(seconds, metres=5000.0, throttle=0.6, slow_after=None):
     return rows
 
 
+class Stretches(unittest.TestCase):
+    def test_best_and_typical_time_of_each_stretch(self):
+        even, late, short = trace(100.0, 1000.0), trace(100.0, 1000.0, slow_after=(500.0, 2.0)), trace(30.0, 250.0)
+        got = recorder.stretches([even, late, short])
+        self.assertEqual([(part["from"], part["to"], part["runs"]) for part in got][:3], [(0, 100, 3), (100, 200, 3), (200, 300, 2)])
+        self.assertEqual(len(got), 10)
+        self.assertEqual((got[0]["best"], got[0]["typical"]), (10.0, 10.0))
+        self.assertEqual((got[1]["best"], got[1]["typical"]), (10.0, 10.0))
+        self.assertEqual((got[7]["best"], got[7]["typical"]), (10.0, 15.0))
+        self.assertEqual(recorder.stretches([even]), [])
+        self.assertEqual(recorder.stretches([even, []]), [])
+
+    def test_stage_and_car_view(self):
+        store = pace_notes.Store(":memory:")
+        self.addCleanup(store.db.close)
+        panel = pace_notes.Panel(pace_notes.load_config(os.devnull + ".none"), store)
+        car = panel.add_car({"game": "acr", "name": "Mini"}, "t")["id"]
+        other = panel.add_car({"game": "acr", "name": "Fiat"}, "t")["id"]
+        stage = panel.add_stage({"game": "acr", "name": "Hafren"}, "t")["id"]
+        early, later = trace(100.0, 1000.0, slow_after=(500.0, 1.2)), trace(100.0, 1000.0, slow_after=(500.0, 0.8))
+        first = [row[:1] + [row[1] * 1.1] + row[2:] if row[0] <= 500.0 else row[:1] + [row[1] + 5.0] + row[2:] for row in later]
+        ids = []
+        for rows, moment in ((early, "2026-01-02T10:00"), (first, "2026-01-03T10:00")):
+            run = panel.add_run({"game": "acr", "car": car, "stage": stage, "time": "%.3f" % rows[-1][1], "at": moment}, "t")
+            store.insert("traces", {"run": run["id"], "data": recorder.pack(rows), "metres": 1000.0, "pauses": 0, "stops": 0,
+                                    "top_kmh": 72.0})
+            ids.append(run["id"])
+        got = panel.heat({"stage": stage, "car": car})
+        self.assertEqual((got["runs"], got["finished"], got["best_run"], len(got["stretches"])), (2, 2, ids[1], 10))
+        self.assertEqual(got["best_ms"], round(1000 * first[-1][1]))
+        self.assertEqual(got["gain_ms"], 5000, "the other run is 1 s faster through each of the first five stretches")
+        self.assertEqual((got["stretches"][0]["best"], got["stretches"][0]["typical"]), (10.0, 10.5))
+        empty = panel.heat({"stage": stage, "car": other})
+        self.assertEqual((empty["runs"], empty["stretches"], empty["gain_ms"], empty["best_run"]), (0, [], None, None))
+        with self.assertRaises(pace_notes.Problem):
+            panel.heat({"stage": stage})
+
+
 class Figures(unittest.TestCase):
     def test_measures(self):
         got = recorder.measures(trace(100.0, 1000.0, throttle=0.95))
