@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  python:
     if: ${{ vars.FORK_PULL_REQUESTS == 'run' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ${{ fromJSON(vars.RUNS_ON || '["self-hosted", "linux"]') }}
     timeout-minutes: 10
@@ -28,3 +28,12 @@ jobs:
 
       - name: Run tests
         run: bash test.do
+
+  test:
+    if: ${{ always() && (vars.FORK_PULL_REQUESTS == 'run' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    needs: python
+    runs-on: ${{ fromJSON(vars.RUNS_ON || '["self-hosted", "linux"]') }}
+    timeout-minutes: 5
+    steps:
+      - name: Every Python version passed
+        run: test "${{ needs.python.result }}" = success
