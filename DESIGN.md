@@ -518,3 +518,12 @@ A restart of the same stage set the game's clock from 42.785 s back to 0.000. Th
 ## D61. Reset after a roll (2026-12-18)
 
 A roll can stay on the course, or it can kick the car off the road, often at speed off a bump at the edge. A roll that stays on the course needs no reset and counts as a roll only. When the game puts the car back after a roll, the car was off the course, and the follower counts a roll and an off.
+
+## D62. Tyres of each rally leg (2026-12-18)
+
+AC Rally publishes no tyre compound through shared memory. During a rally weekend the save keeps the player's tyre set: each tyre by compound and number, the tyre on each of the four wheels, and the spares. The game writes the save when a stage's result is left, before any service, and drops that state when the weekend ends.
+
+The first save after leg N gives leg N's tyres, and later saves change none. The last leg has no save of its own with its result. The last save that kept the weekend gives its tyres, where that save was written after the last leg began. A save from before then could only show the tyres of the leg before it.
+
+Car condition and repairs are in that save as well, and the panel leaves them out.
+

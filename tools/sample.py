@@ -211,10 +211,13 @@ def build(path, now=None, seed=1977):
         sittings.append(sitting)
         rally = insert("rallies", at=sitting["start"] + 300, game=game, name=name, car=cars[car], position=place[0], field=place[1],
                        legs=len(legs), entered=1)
+        fitted = {"Wales Weekend Short": ("GravelSoft", "GravelSoft", "GravelMedium"), "Greek Gravel Sprint": ("GravelHard", "GravelHard")}
         for leg, (stage, text, position, penalty) in enumerate(legs, 1):
+            tyres = fitted.get(name, ())[leg - 1:leg]
             sitting["runs"].append({"game": game, "car": cars[car], "stage": stages[stage], "finished": 1, "time_ms": ms(text),
                                     "position": position, "field": place[1], "rally": rally, "leg": leg, "penalty_ms": penalty or None,
-                                    "offs": 0, "spins": 0, "rolls": 0})
+                                    "offs": 0, "spins": 0, "rolls": 0,
+                                    "tyres": json.dumps({"wheels": [tyres[0]] * 4, "spares": ["GravelSoft"]}) if tyres else None})
     for sitting in sittings:
         clock = sitting["start"] + 420
         for run in sitting["runs"]:

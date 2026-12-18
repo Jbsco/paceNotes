@@ -1456,6 +1456,16 @@ function renderChanges() {
       row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7, text: row.why })) : null];
     }));
 }
+function tyresText(text) {
+  let tyres = null;
+  try { tyres = text ? JSON.parse(text) : null; } catch (error) { tyres = null; }
+  if (!tyres || !tyres.wheels) return "";
+  const word = (code) => code.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase(), counts = new Map();
+  tyres.wheels.forEach((code) => counts.set(code, (counts.get(code) || 0) + 1));
+  const fitted = counts.size === 1 ? word(tyres.wheels[0]) : [...counts].map(([code, n]) => n + " " + word(code)).join(", ");
+  const spares = (tyres.spares || []).map(word), out = fitted + (spares.length ? ", spare " + spares.join(" and ") : "");
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
 function renderRallies() {
   const rallies = ui.doc.rallies.filter(inGame), cars = byId("cars"), stages = byId("stages"), box = $("#rallies");
   if (!rallies.length) {
@@ -1478,7 +1488,7 @@ function renderRallies() {
       } catch (error) { fault(error.message); }
     };
     pick.onchange = () => { if (pick.value) move(pick.value, rally.id); };
-    const done = legs.filter((run) => run.finished);
+    const done = legs.filter((run) => run.finished), tyred = legs.some((run) => tyresText(run.tyres));
     const total = done.reduce((t, run) => t + run.time_ms + (run.penalty_ms || 0), 0);
     return h("div", { class: "rally" },
       h("header", {}, h("h3", { text: rally.name }),
@@ -1489,12 +1499,13 @@ function renderRallies() {
         h("button", { type: "button", text: "Add a stage run", onclick: () => formRun(rally) }), pick, delButton("rallies", rally.id)),
       rally.note ? h("p", { class: "empty", text: rally.note }) : null,
       legs.length ? h("div", { class: "wrap" }, h("table", {},
-        h("tr", {}, h("th", { class: "n", text: "Leg" }), h("th", { text: "Stage" }), h("th", { class: "n", text: "Time" }),
+        h("tr", {}, h("th", { class: "n", text: "Leg" }), h("th", { text: "Stage" }), tyred ? h("th", { text: "Tyres" }) : null, h("th", { class: "n", text: "Time" }),
           h("th", { class: "n", text: "Place on stage" }),
           h("th", { class: "n", text: "Penalty" }), h("th", { class: "n", text: "Running total" }), h("th", { text: "Note" }), h("th", {})),
         legs.map((run) => {
           if (run.finished) sum += run.time_ms + (run.penalty_ms || 0);
           return h("tr", {}, h("td", { class: "n", text: run.leg || "" }), h("td", { text: stages.get(run.stage).name }),
+            tyred ? h("td", { text: tyresText(run.tyres) }) : null,
             h("td", { class: "n", text: run.finished ? fmtMs(run.time_ms) : "did not finish" }),
             h("td", { class: "n", text: run.position ? run.position + (run.field ? " of " + run.field : "") : "" }),
             h("td", { class: "n", text: fmtMs(run.penalty_ms) }), h("td", { class: "n", text: run.finished ? fmtMs(sum) : "" }),
