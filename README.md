@@ -149,9 +149,13 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 The Storage button beside Settings shows where each file is, how large the database and the captures are, and how much of the capture limit is in use. Its limit field sets the megabytes of captures kept, in `storage.json` beside the database, in place of `keep_mb` of config. A limit that would remove captures asks first. Each capture downloads from there, on the panel's own machine. `pace-notes storage` and `pace-notes storage limit MB` do the same.
 
-Export backup in the same dialog writes one `.tar.gz` file of the database, the Settings intervals, the capture limit and the config, with the captures where asked. Import backup takes such a file in place of the panel's rows and settings, and adds its captures that are missing. It keeps the data from before as a backup in `backups/` beside the database first, and leaves the config file as it is. `pace-notes backup [FILE] [--captures]` and `pace-notes restore FILE --yes` do the same.
+Export backup in the same dialog writes one `.tar.gz` file of the database, the Settings intervals, the keeping settings and the config, with the captures where asked. Import backup takes such a file in place of the panel's rows and settings, and adds its captures that are missing. It keeps the data from before as a backup in `backups/` beside the database first, and leaves the config file as it is. `pace-notes backup [FILE] [--captures]` and `pace-notes restore FILE --yes` do the same.
 
 Captures can be selected and deleted there, and so can backups kept before restores, each after a confirmation that says what goes and how large it is. Runs and traces made from a capture stay. A capture still being written cannot be deleted. `pace-notes storage delete NAME... --yes` does the same, and rows go one at a time with their own Delete buttons.
+
+Its Keeping part sets how long data is kept, and every part starts off. Captures can go once they are a number of days old, as well as past the size limit, and a capture's Keep button keeps it past both. Traces of runs older than a number of days can be thinned to one row every 25 m or 100 m. Personal bests and runs with incidents stay in full unless their boxes are cleared. A thinned trace keeps the figures of its whole rows.
+
+Saving names what goes or is thinned now and asks first, and the service applies the settings a minute after it starts and every six hours. `pace-notes storage age`, `storage keep NAME` and `storage unkeep NAME` do the same.
 
 ## Gates
 

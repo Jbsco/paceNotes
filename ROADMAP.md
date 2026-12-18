@@ -10,4 +10,4 @@ Mission: one place that shows whether sim driving practice is working, with seat
 - Phase 3. Whole setups: a named setup per car and surface, the setup each run used, and runs compared across two setups.
 - Phase 4. Longer rallies: service notes between legs, tyre choice, damage and running position.
 - Phase 5, complete 2026-12-18. Comparison views: time lost to each off, spin and roll, one stage across cars, and sector times from the split times a game gives.
-- Phase 6, complete 2026-12-18. Data: a Storage view of the panel's files and their sizes, with the capture limit, backups exported and imported as compressed files, and captures and kept backups deleted from the view.
+- Phase 6, complete 2026-12-18. Data: a Storage view of the panel's files and their sizes, with the capture limit, backups exported and imported as compressed files, captures and kept backups deleted from the view, and how long captures and whole traces are kept.
