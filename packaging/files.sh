@@ -2,4 +2,4 @@
 programs=(pace_notes.py telemetry.py recorder.py imports.py decode.py update.py names_dr2.py)
 page=(index.html app.js app.css look.js)
 beside=(config.example.json library.json)
-documents=(docs/install.md)
+documents=(docs/install.md docs/library.md)

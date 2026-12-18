@@ -47,7 +47,7 @@ On the page, "Log a run" records one stage run: game, car, stage, time, and offs
 
 Each plan step that names a game or a car shows a small calendar of its runs by day. Its Runs button sets which runs count: a stage, every run or only finished or clean ones, runs under a time, and runs since the step was added. A step from the library counts from when it was added, and some count only clean or finished runs. `pace-notes plan runs` sets the same.
 
-The plan's Library button opens the included lessons, drills and setup lessons, from first drives to realistic training. They are grouped in categories that fold, with filters for level and kind and a search. Each item says what to do and when to move on, and Add to plan makes it a step. `pace-notes library` lists them, and `pace-notes plan lesson ID` adds one. They are kept in `library.json`.
+The plan's Library button opens the included lessons, drills and setup lessons, from first drives to realistic training. They are grouped in categories that fold, with filters for level and kind and a search. Each item says what to do and when to move on, and Add to plan makes it a step. `pace-notes library` lists them, and `pace-notes plan lesson ID` adds one. They are kept in `library.json`, and [Included library](docs/library.md) lists every item and regimen with what it asks.
 
 New item adds one of your own, in any category. Move puts any item in another category, and Put back returns it. Hide keeps an item out of the list until the Hidden box shows it again. `pace-notes library add`, `edit`, `move`, `hide` and `unhide` do the same.
 
@@ -145,7 +145,7 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
     bash verify.do
 
-`style.do` checks that sources parse, that Python sources pass pyflakes where it is installed, that markdown passes `tools/prose_check.py`, and that `DESIGN.md` numbers its entries from D1 without a gap. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests. `e2e.do` opens the page in headless Firefox, on a service with sample data and on a static demo site, and is skipped where Node or Firefox is missing. `tools/drive.py` feeds that service live readings meanwhile.
+`style.do` checks that sources parse, that Python sources pass pyflakes where it is installed, that markdown passes `tools/prose_check.py`, that `DESIGN.md` numbers its entries from D1 without a gap, and that `docs/library.md` matches `library.json`. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests. `e2e.do` opens the page in headless Firefox, on a service with sample data and on a static demo site, and is skipped where Node or Firefox is missing. `tools/drive.py` feeds that service live readings meanwhile.
 
 `packaging/release.sh` builds a release tarball, and `packaging/aur.sh` updates a clone of the AUR package to a release. Workflow `Release` publishes a release for each merge to `main` that changes what a release installs, once repository variable `RELEASES` is `on`. Versions start at v0.1.0 and each release raises the last number. Variable `RELEASE_LINE`, such as `0.2`, starts another version line. Workflow `AUR` updates the package named by variable `AUR_PACKAGE` each night when such a release is newer.
 
@@ -168,12 +168,13 @@ These gates run as workflows `Style`, `Tests` and `End to end` on each pull requ
 | `index.html`, `app.js`, `app.css`, `look.js` | page, and its palettes |
 | `tests/` | unit tests |
 | `tools/prose_check.py` | prose gate for markdown |
+| `tools/library_doc.py` | writes `docs/library.md` from `library.json` |
 | `tools/sample.py`, `tools/demo.py`, `tools/demo.js` | sample database, and a static demo site built on it |
 | `library.json` | included lessons, drills, setup lessons and regimens |
 | `tools/drive.py` | invented drive sent to the service as telemetry, for the live strip with no game |
 | `tools/firefox.mjs`, `tools/check_page.mjs` | headless Firefox, and the page check of the end to end gate |
 | `packaging/` | user unit, release tarball script, AUR package files |
-| `docs/` | install and configuration, and pictures of the page for this document |
+| `docs/` | install and configuration, the included library, and pictures of the page for this document |
 | `DESIGN.md`, `ROADMAP.md` | design decisions and planned work |
 
 ## License
