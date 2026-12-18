@@ -130,7 +130,7 @@ class Laps(unittest.TestCase):
         self.assertEqual(ended, [])
         run = follower.feed(now + 0.02, lap(0.0, metres, done=70.03784))
         self.assertEqual((run["finished"], run["time_ms"], run["penalty_ms"], run["shown_ms"]), (True, 60037, 10000, 70037))
-        self.assertEqual(run["signature"], {"length": 3000.0, "max_rpm": 7330.4, "idle_rpm": 837.8, "gears": 4})
+        self.assertEqual(run["signature"], {"length": 3000.0, "max_rpm": 7330.4, "idle_rpm": 837.8, "gears": 4, "start_z": -4.4})
         self.assertEqual(run["trace"][0][:2], [0.0, 0.0])
         self.assertAlmostEqual(run["trace"][-1][1], 60.0, delta=0.3)
         self.assertEqual(len(run["trace"][-1]), 10)
@@ -186,16 +186,25 @@ class Records(unittest.TestCase):
                 "pauses": 2, "stops": 0, "top_kmh": 124.0, "trace": [[0.0, 0.05, 10.0, 0.5, 0.0, 0.1, "1", 3000, 1.0, 2.0]]}
 
     def test_car_and_stage_known_by_what_telemetry_says(self):
-        sign = {"length": 11507.44, "max_rpm": 7330.38, "idle_rpm": 837.76, "gears": 4}
+        listed = {"length": 11507.44, "max_rpm": 7000.0, "idle_rpm": 800.0, "gears": 4, "start_z": -4415.1}
+        found = self.panel.row("runs", self.panel.record("dr2", dict(self.ended(time_ms=600000, start=self.start - 9000),
+                                                                    penalty_ms=0, shown_ms=600000, signature=listed)))
+        car, stage = self.panel.row("cars", found["car"]), self.panel.row("stages", found["stage"])
+        self.assertEqual((car["name"], stage["name"], stage["location"]), ("Mini Cooper S", "Te Awanga Forward", "Hawkes Bay, New Zealand"))
+        sign = {"length": 7777.0, "max_rpm": 7330.38, "idle_rpm": 837.76, "gears": 4, "start_z": 1.0}
+        self.assertEqual(self.panel.record("acr", dict(self.ended(time_ms=600000, start=self.start - 5000), penalty_ms=0,
+                                                       shown_ms=600000, signature=listed)) > 0, True)
+        self.assertNotEqual(self.panel.row("stages", self.panel.row("runs", 2)["stage"])["name"], "Te Awanga Forward",
+                            "another game's stage of that length is not on the list")
         first = self.panel.record("dr2", dict(self.ended(time_ms=630037), penalty_ms=10000, shown_ms=640037, signature=sign))
         run = self.panel.row("runs", first)
         car, stage = self.panel.row("cars", run["car"]), self.panel.row("stages", run["stage"])
-        self.assertEqual((car["name"], stage["name"], stage["km"]), ("Car of 7330 rpm and 4 gears", "Stage of 11.51 km", 11.507))
+        self.assertEqual((car["name"], stage["name"], stage["km"]), ("Car of 7330 rpm and 4 gears", "Stage of 7.78 km", 7.777))
         self.assertEqual((run["time_ms"], run["penalty_ms"]), (630037, 10000))
         self.assertEqual(run["note"], "Penalty of 10.0 s. The game shows 10:40.037.")
-        self.assertEqual(self.panel.rename("cars", car["id"], {"name": "Mini Cooper S"})["name"], "Mini Cooper S")
-        named = self.panel.rename("stages", stage["id"], {"name": "Te Awanga (forward)", "location": "New Zealand"})
-        self.assertEqual((named["name"], named["location"]), ("Te Awanga (forward)", "New Zealand"))
+        self.assertEqual(self.panel.rename("cars", car["id"], {"name": "Renault 5 Turbo"})["name"], "Renault 5 Turbo")
+        named = self.panel.rename("stages", stage["id"], {"name": "Quarry Lane (forward)", "location": "Wales"})
+        self.assertEqual((named["name"], named["location"]), ("Quarry Lane (forward)", "Wales"))
         later = self.panel.record("dr2", dict(self.ended(time_ms=622500, start=self.start + 9000), penalty_ms=0,
                                               shown_ms=622500, signature=sign))
         again = self.panel.row("runs", later)
