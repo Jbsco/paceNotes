@@ -1,6 +1,6 @@
 #!/bin/bash
 # Style gate: sources parse and pass lint, markdown passes the prose gate, the design ledger counts up without
-# a gap, and tracked files pass a hygiene scan.
+# a gap, docs/library.md matches library.json, and tracked files pass a hygiene scan.
 exec >&2
 FAIL=0
 
@@ -46,6 +46,8 @@ if [ -f DESIGN.md ]; then
         FAIL=1
     fi
 fi
+
+python3 tools/library_doc.py --check || FAIL=1
 
 echo "== 4/4  Hygiene scan of tracked files"
 FILES=$(git ls-files | grep -v -E '^(LICENSE|style\.do)$')
