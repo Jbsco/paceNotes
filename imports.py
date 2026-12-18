@@ -25,6 +25,9 @@ PLACES = {"Weles": "Wales", "MonteCarlo": "Monte Carlo"}
 TICKS_1970 = 621355968000000000
 
 
+SESSION_GAP_S = 24 * 3600
+
+
 def steam_sessions(paths, apps):
     """Closed sessions of the given Steam app ids as (app, start, end), oldest first."""
     events = []
@@ -39,9 +42,12 @@ def steam_sessions(paths, apps):
         except OSError:
             continue
     events.sort(key=lambda e: e[0])
-    sessions, live, started = [], {}, {}
+    sessions, live, started, latest = [], {}, {}, {}
     for at, app, adding, pid in events:
         pids = live.setdefault(app, set())
+        if pids and at - latest[app] > SESSION_GAP_S:
+            pids.clear()
+        latest[app] = at
         if adding:
             if not pids:
                 started[app] = at
