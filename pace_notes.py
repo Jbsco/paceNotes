@@ -1060,9 +1060,7 @@ class Handler(BaseHTTPRequestHandler):
         query = {key: values[-1] for key, values in parse_qs(url.query).items()}
         path = url.path.rstrip("/") or "/"
         if path in STATIC:
-            name, kind = STATIC[path]
-            with open(os.path.join(HERE, name), "rb") as fh:
-                return self.answer(200, raw=fh.read(), kind=kind)
+            return self.answer(200, raw=self.server.page_files[path], kind=STATIC[path][1])
         if path == "/api":
             return self.answer(200, panel.describe())
         if path == "/api/state":
@@ -1140,12 +1138,22 @@ class Handler(BaseHTTPRequestHandler):
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
 
 
+def page_files(here=HERE):
+    """The page's files as they are at start, so a running service and the page it serves are one version."""
+    found = {}
+    for path, (name, _) in STATIC.items():
+        with open(os.path.join(here, name), "rb") as fh:
+            found[path] = fh.read()
+    return found
+
+
 def serve(config, db_path, timing_path, watch=True):
     store = Store(db_path)
     panel = Panel(config, store, timing_path)
     server = ThreadingHTTPServer(("127.0.0.1", config["port"]), Handler)
     server.daemon_threads = True
     server.panel = panel
+    server.page_files = page_files()
     if watch:
         watcher = Watcher(store, config["games"], panel.timing)
         threading.Thread(target=watcher.run, daemon=True).start()
