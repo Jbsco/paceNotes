@@ -32,6 +32,8 @@ That writes the systemd user unit `pace-notes.service` for this checkout, starts
 
 Open <http://127.0.0.1:8772/>. [Install and configuration](docs/install.md) has every step, every config key and each game's setup.
 
+A phone, tablet or laptop on the same network can show the page too, read only unless the config allows changes. [Install and configuration](docs/install.md#other-devices) has the steps.
+
 The page shows an "Update to" button when a newer version waits. A click applies it and restarts the service.
 
 ## Use

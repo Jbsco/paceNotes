@@ -45,6 +45,10 @@ From a checkout, run `python3 pace_notes.py --check` in it.
 | `telemetry.capture` | `true` | keep every datagram in gzip files under the state folder |
 | `telemetry.keep_mb` | `2000` | size limit of kept captures, in megabytes |
 | `telemetry.bridge` | empty | path of another bridge program, where the installed one is not wanted |
+| `lan.address` | empty | this machine's address on its network, where other devices may open the page |
+| `lan.port` | `port` | TCP port on that address |
+| `lan.names` | none | host names other devices may use for that address, such as `rig-pc.local` |
+| `lan.writes` | `false` | whether other devices may change anything |
 
 A config file's `games` list replaces the default list, so keep each game you want in it. Each game has these keys:
 
@@ -60,6 +64,19 @@ A config file's `games` list replaces the default list, so keep each game you wa
 Only `id` and `name` are required. A game with neither `telemetry` nor `save` still gets seat time from `processes`, and runs logged by hand.
 
 Steam in another place, such as a second library folder, needs its own paths in `steam_localconfig`, `steam_logs` and each `save`.
+
+## Other devices
+
+A phone, tablet or laptop on the same network can show the page, such as a screen mounted in a rig.
+
+1. Find this machine's address on its network: `ip -brief address` lists it, such as `192.0.2.10`.
+2. Write it as `lan.address` in the config, and restart the service.
+3. Let that port through this machine's firewall, from the local network only.
+4. Open `http://ADDRESS:8772/` on the other device, with ADDRESS as in step 1.
+
+Other devices only look by default. Each one keeps its own look, units and section order. `lan.writes` set to `true` lets them add and change rows too. Updates are applied on this machine only. The page's Settings dialog shows the address that other devices open.
+
+The service listens on that one address and never on every interface, so a VPN or another network does not reach it. Its traffic is plain HTTP, so open it on a network you trust.
 
 ## Assetto Corsa Rally
 
