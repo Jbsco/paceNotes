@@ -213,6 +213,35 @@ class Bridges(unittest.TestCase):
                          "a child's own server connection and load settings are not passed on")
 
 
+class UdpRuns(unittest.TestCase):
+    def test_stage_of_a_game_that_sends_udp_becomes_a_run(self):
+        config = pace_notes.load_config(os.devnull + ".none")
+        tel = telemetry.Telemetry(config, None, os.devnull)
+        self.addCleanup(lambda: [listener.sock.close() for listener in tel.listeners.values() if getattr(listener, "sock", None)])
+        got = []
+        tel.sink = lambda game, run: got.append((game, run))
+
+        def packet(clock, metres, **more):
+            f = [0.0] * 66
+            f[1], f[2], f[7], f[29], f[33], f[37], f[60], f[61], f[63], f[64], f[65] = clock, metres, 20.0, 0.7, 3.0, 500.0, 1.0, 2000.0, 733.0, 83.8, 4.0
+            for index, value in more.items():
+                f[int(index[1:])] = value
+            return struct.pack("<66f", *f)
+
+        now = 5000.0
+        tel.heard("dr2", now, packet(0.0, 0.0, f7=0.0))
+        for step in range(1, 2001):
+            tel.heard("dr2", now + step * 0.02, packet(step * 0.02, step * 0.4))
+        self.assertEqual(got, [])
+        tel.heard("dr2", now + 40.04, packet(0.0, 800.4, f59=1.0, f62=40.0312))
+        tel.heard("dr2", now + 40.06, packet(0.0, 800.8, f59=1.0, f62=40.0312))
+        self.assertEqual(len(got), 1)
+        game, run = got[0]
+        self.assertEqual((game, run["finished"], run["time_ms"], run["penalty_ms"]), ("dr2", True, 40031, 0))
+        self.assertEqual(run["signature"]["gears"], 4)
+        self.assertGreater(len(run["trace"]), 150)
+
+
 class SharedCopies(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()

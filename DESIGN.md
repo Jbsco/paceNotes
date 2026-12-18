@@ -211,3 +211,13 @@ The trace frame has a switch between one run and all runs. All runs means every 
 The stage is cut into 100 m stretches. Each stretch has its best time over those runs and its typical time, which is their median. A median leaves one crash out, so a tall bar marks a stretch that costs time run after run. Runs that did not finish count for each stretch they reached.
 
 The best times of every stretch add up to a time that no run has set yet. The frame shows it beside the best run's time, with the three stretches that have most to gain.
+
+## D29. Runs from DiRT Rally 2.0 (2026-12-17)
+
+DiRT Rally 2.0 says in its own datagrams when a stage is done and what its time was. The service takes that time as the game shows it, cut to whole milliseconds, and needs no rule of its own for a finish. A stage that is left, or started again, becomes a run that did not finish.
+
+The game adds penalty time to its stage clock in one step, such as 10 s for a jump start. A step of the clock larger than the time between two datagrams is kept as a penalty. A run's time is its driven time, and its trace has no such step, so stretches of one run compare with those of another.
+
+Those datagrams name no car and no stage. A car is known by its top engine speed, idle speed and gear count, and a stage by its length. Each gets a placeholder name at its first run, and a person names it once. That name stays with those figures, so later runs join it.
+
+Position is in every datagram, so a run's trace has its map.

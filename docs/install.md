@@ -98,6 +98,8 @@ DiRT Rally 2.0 sends UDP itself, once its config says so.
 2. Open `hardware_settings_config.xml`. Under Proton it is in `~/.local/share/Steam/steamapps/compatdata/690790/pfx/drive_c/users/steamuser/Documents/My Games/DiRT Rally 2.0/hardwaresettings/`.
 3. Set its `udp` line to `<udp enabled="true" extradata="3" ip="127.0.0.1" port="20777" delay="1" />`.
 4. Start the game and drive. The page's Telemetry line counts its datagrams.
+5. Finish a stage. Its run appears with its time and a trace, under a placeholder car and stage.
+6. Name both once. `pace-notes cars` and `pace-notes stages` list their numbers. Then run `pace-notes car rename ID "Mini Cooper S"` and `pace-notes stage rename ID "Te Awanga (forward)" --location "New Zealand"`. Later runs in that car or on that stage find those names.
 
 ## Another game
 

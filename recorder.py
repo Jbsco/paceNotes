@@ -15,6 +15,8 @@ STRETCH_M = 100.0
 class Follower:
     """One game's stage clock, fed with decoded readings. Each call returns a finished or abandoned run, or None."""
 
+    by_distance = False
+
     def __init__(self):
         self.run = None
         self.done = False
@@ -78,7 +80,9 @@ class Follower:
         speed = reading["speed_kmh"]
         run["top_kmh"] = max(run["top_kmh"], speed)
         position = reading.get("position")
-        if position and run["last_xyz"]:
+        if self.by_distance and reading.get("distance") is not None:
+            run["metres"] = max(0.0, reading["distance"])
+        elif position and run["last_xyz"]:
             step = math.dist(position, run["last_xyz"])
             if step < 50.0:
                 run["metres"] += step
@@ -95,10 +99,53 @@ class Follower:
             run["stopped_since"] = None
         if run["metres"] >= run["next_m"]:
             run["next_m"] = run["metres"] + SAMPLE_M
-            run["trace"].append([round(run["metres"], 1), round(run["clock"], 3), round(speed, 1),
+            run["trace"].append([round(run["metres"], 1), round(run["clock"] - run.get("penalty", 0.0), 3), round(speed, 1),
                                  round(reading["throttle"], 3), round(reading["brake"], 3),
                                  round(reading["steer"], 3), reading["gear"], int(reading["rpm"])]
                                 + ([round(position[0], 1), round(position[2], 1)] if position else []))
+
+
+class LapFollower(Follower):
+    """A stage clock of a game that reports each finish itself, with its time, and gives distance along the stage."""
+
+    by_distance = True
+
+    def feed(self, now, reading):
+        clock, done, run = reading.get("stage_time"), reading.get("finished_s"), self.run
+        if run is None:
+            if reading.get("length") and clock is not None and not done:
+                self.begin(now, reading)
+                self.run.update(penalty=0.0, seen=now, shown=None, start=now - clock, signature={
+                    key: reading.get(key) for key in ("length", "max_rpm", "idle_rpm", "gears")})
+            return None
+        if done:
+            run["shown"] = int(done * 1000 + 1e-6)
+            return self.close(True)
+        if not reading.get("length") or clock is None or clock < run["clock"] - 1.0:
+            ended = self.close(False)
+            if reading.get("length") and clock is not None:
+                self.feed(now, reading)
+            return ended
+        gap, moved = now - run["seen"], clock - run["clock"]
+        if gap < 1.0 and moved - gap > 0.5:
+            run["penalty"] += round(moved - gap, 1)
+        elif gap > 2.0 and moved < 0.5:
+            run["pauses"] += 1
+        run["seen"] = now
+        if moved:
+            if run["clock"] <= 0:
+                run["start"] = now - (clock - run["penalty"])
+            run["clock"], run["changed"] = clock, now
+            self.sample(now, reading)
+        return None
+
+    def close(self, finished):
+        run = self.run
+        shown = run["shown"] if finished else int(round(run["clock"] * 1000))
+        penalty = int(round(run["penalty"] * 1000))
+        ended = super().close(finished)
+        ended.update(time_ms=shown - penalty, penalty_ms=penalty, shown_ms=shown, signature=run["signature"])
+        return ended
 
 
 def measures(trace):

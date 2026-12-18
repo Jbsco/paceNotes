@@ -285,6 +285,8 @@ class Telemetry:
             capture = Capture(folder, game["id"], options.get("keep_mb", 2000)) if folder and options.get("capture") else None
             self.listeners[game["id"]] = Listener(game["id"], want["port"], capture, self.heard)
             self.kinds[game["id"]] = want.get("kind")
+            if want.get("kind") == "udp":
+                self.followers[game["id"]] = recorder.LapFollower()
             if want.get("kind") == "ac-shm":
                 self.followers[game["id"]] = recorder.Follower()
                 exe = shared_copy(os.path.expanduser(options.get("bridge") or os.path.join(
@@ -312,7 +314,15 @@ class Telemetry:
         followers = self.followers if followers is None else followers
         pages = self.pages if pages is None else pages
         sink = sink or self.sink
-        if game not in followers or data[:4] != b"PNSM" or len(data) < 5:
+        if game not in followers:
+            return
+        if isinstance(followers[game], recorder.LapFollower):
+            reading = decode.dr2(data)
+            ended = followers[game].feed(now, reading) if reading else None
+            if ended and sink:
+                sink(game, ended)
+            return
+        if data[:4] != b"PNSM" or len(data) < 5:
             return
         latest = pages.setdefault(game, {})
         latest[data[4:5]] = data
@@ -328,7 +338,7 @@ class Telemetry:
         path = os.path.join(self.folder or "", os.path.basename(name))
         if game not in self.followers or not os.path.isfile(path):
             return None
-        followers, pages, ended = {game: recorder.Follower()}, {}, []
+        followers, pages, ended = {game: type(self.followers[game])()}, {}, []
         try:
             for at, data in read_capture(path):
                 self.heard(game, at, data, followers, pages, lambda g, run: ended.append(run))
