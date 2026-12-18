@@ -1062,7 +1062,8 @@ class Panel:
     def record(self, game, ended, capture=None):
         """Stores a run that telemetry saw end: its trace on a matching run, or a new run.
 
-        A run read back from a kept capture names that capture. Its car and stage are not known then.
+        A run read back from a kept capture names that capture. Its car and stage then come from the names the
+        capture has and from its course.
         """
         store, now = self.store, time.time()
         if not ended["finished"] and ended["time_ms"] < 30000:
@@ -1083,12 +1084,15 @@ class Panel:
                             "AND rolls IS NULL", (ended["offs"], ended["spins"], ended["rolls"], run))
         else:
             chosen = None
+            names = ended.get("names") or (None, None)
             if self.importer and not capture:
                 saved = self.importer.saved_run(game, ended["time_ms"], ended["start"]) if ended["finished"] else None
                 chosen = saved or self.importer.selection(game)
                 course = None if saved or not chosen else self.stage_by_course(game, ended)
                 if course:
                     chosen = (chosen[0], course)
+                if chosen and not saved and names[0]:
+                    chosen = (self.car_named(game, names[0]), chosen[1])
             sign = ended.get("signature") or {}
             if sign.get("length"):
                 km = sign["length"] / 1000
@@ -1108,8 +1112,10 @@ class Panel:
             elif chosen:
                 car, stage = chosen
             else:
-                car = self.importer.named("cars", game, "UnknownCar", "Unknown car", {})
-                stage = self.importer.named("stages", game, "UnknownStage", "Unknown stage", {})
+                car = self.car_named(game, names[0]) if names[0] else \
+                    self.importer.named("cars", game, "UnknownCar", "Unknown car", {})
+                stage = self.stage_by_course(game, ended) or (self.place_stage(game, names[1]) if names[1] else
+                                                              self.importer.named("stages", game, "UnknownStage", "Unknown stage", {}))
             notes = ["" if ended["finished"] else "Left the stage at %s after %.1f km." % (
                 format_ms(ended["time_ms"]), ended["metres"] / 1000),
                 "Penalty of %.1f s. The game shows %s." % (ended["penalty_ms"] / 1000, format_ms(ended["shown_ms"]))
@@ -1132,6 +1138,21 @@ class Panel:
             store.write("UPDATE traces SET incidents = ? WHERE run = ?", (marks, run))
             self.traced.pop(run, None)
         return run
+
+    def car_named(self, game, name):
+        """A game's car row for a name that telemetry gives, matched by name or code with case and spaces ignored, else added."""
+        key = re.sub(r"[^a-z0-9]", "", name.lower())
+        for row in self.store.rows("SELECT id, name, code FROM cars WHERE game = ? ORDER BY id", (game,)):
+            if key in (re.sub(r"[^a-z0-9]", "", row["name"].lower()), re.sub(r"[^a-z0-9]", "", (row["code"] or "").lower())):
+                return row["id"]
+        return self.store.insert("cars", {"game": game, "name": name, "who": "telemetry", "created": time.time()})
+
+    def place_stage(self, game, place):
+        """A game's stage row for runs at a place that telemetry names, kept under that place when renamed."""
+        known = [row["location"] for row in self.store.rows("SELECT DISTINCT location FROM stages WHERE game = ? AND "
+                                                            "location IS NOT NULL", (game,))]
+        location = next((where for where in known if place.startswith(where + " ")), None)
+        return self.importer.named("stages", game, "place-" + place, "Unknown stage at " + place, {"location": location})
 
     def stage_by_course(self, game, ended, near=30.0):
         """Stage of earlier finished runs whose traces start and end within near metres of this run's, or None.

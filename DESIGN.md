@@ -82,7 +82,7 @@ Field positions come from public descriptions of each format, and each value is 
 
 Assetto Corsa Rally's stage clock shows where a run starts and ends. It stands at zero before the start. A pause stops it with engine speed at zero. A finish stops it with the engine still running. Leaving a stage removes it. We read these patterns from captures of real drives in two event types.
 
-A follower turns them into runs. A finish becomes a run with its time. Leaving a stage after 30 s or more becomes a run that did not finish. Car and stage come from the game's save, or from placeholder rows when the save gives none (D38). When an import later finds a save record of that run, it adds its splits to the run and adds no second one.
+A follower turns them into runs. A finish becomes a run with its time. Leaving a stage after 30 s or more becomes a run that did not finish. Car and stage come from the game's save, or from placeholder rows when the save gives none (D38, D58). When an import later finds a save record of that run, it adds its splits to the run and adds no second one.
 
 Each run keeps a trace: one row for each 5 m driven, with clock, speed, pedals, steering, gear, engine speed and position. Pauses and stops are counted from telemetry and kept with the trace. Counts entered by a person stay separate, as D4 decides.
 
@@ -492,3 +492,11 @@ A path set on the page is used whether or not it reads, so a wrong one shows as 
 Settings lists each file under Game files with a check mark or a cross, where its path came from, and what was read: stage records with the latest date, log files with sittings, or games with play time. A save must begin with Unreal's `GVAS` header to count. A path can be checked before it is used, and Find it again goes back to the search. Paths set there go in `sources.json` beside the database, since the page writes nothing into the config file. `GET` and `POST /api/sources` and `pace-notes sources` do the same.
 
 Only the running service searches the home folder. Panels made in tests search nothing unless a test gives them a folder, so no test reads a person's own files.
+
+## D58. Car and place from shared memory (2026-12-18)
+
+AC Rally's static shared memory page names the car driven and a place on the stage, such as "Mini Cooper S 1275" and "Wales Banc Gwyn". The place has no layout or direction in it, so it cannot name a stage alone. Seven captured runs over five layouts gave one place per layout, and no two layouts shared one.
+
+A run that no save record names takes its car from that page. It matches a car row by name or code, with case and spaces ignored, and is added when new. The last car named in the save is used only when the page names none.
+
+Where no save is found and no earlier course matches, the stage is a placeholder named for the place and coded by it. A name given to that row keeps the place's later runs. A run read back from a capture takes its names from the capture the same way.

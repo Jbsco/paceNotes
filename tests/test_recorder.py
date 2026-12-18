@@ -570,6 +570,39 @@ class Records(unittest.TestCase):
         self.assertEqual(self.panel.row("cars", run["car"])["name"], "Unknown car")
         self.assertEqual(pace_notes.Problem, type(self._problem(self.panel.trace, 999)))
 
+    def test_names_from_telemetry_when_no_save(self):
+        os.remove(self.save)
+        wales = self.panel.store.insert("stages", {"game": "acr", "name": "Cwmbiga - Afon Biga", "location": "Wales",
+                                                   "who": "t", "created": 1.0})
+        named = dict(self.ended(), names=("Mini Cooper S 1275", "Wales Banc Gwyn"))
+        run = self.panel.row("runs", self.panel.record("acr", named))
+        car, stage = self.panel.row("cars", run["car"]), self.panel.row("stages", run["stage"])
+        self.assertEqual((car["name"], stage["name"], stage["location"]),
+                         ("Mini Cooper S 1275", "Unknown stage at Wales Banc Gwyn", "Wales"))
+        self.panel.rename("stages", stage["id"], {"name": "Hafren North (cut 2, forward)"})
+        again = self.panel.row("runs", self.panel.record("acr", dict(named, start=self.start + 9000)))
+        self.assertEqual((again["car"], again["stage"]), (car["id"], stage["id"]), "a renamed place keeps its runs")
+        elsewhere = self.panel.row("runs", self.panel.record("acr", dict(named, start=self.start + 18000,
+                                                                          names=("mini cooper s 1275", None))))
+        self.assertEqual(elsewhere["car"], car["id"], "case and spaces do not matter")
+        self.assertEqual(self.panel.row("stages", elsewhere["stage"])["name"], "Unknown stage")
+        self.assertNotEqual(stage["id"], wales)
+
+    def test_telemetry_car_over_save_choice(self):
+        mini = self.panel.store.insert("cars", {"game": "acr", "name": "Mini", "code": "MiniCooperS1275", "who": "t", "created": 1.0})
+        same = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), names=("Mini Cooper S 1275", "Wales Banc Gwyn"))))
+        self.assertEqual(same["car"], mini, "a car the save names keeps the name a person gave it")
+        other = self.panel.row("runs", self.panel.record("acr", dict(self.ended(start=self.start + 9000),
+                                                                      names=("Fiat 131 Abarth", "Wales Banc Gwyn"))))
+        self.assertEqual(self.panel.row("cars", other["car"])["name"], "Fiat 131 Abarth", "telemetry knows the car driven")
+        self.assertEqual(self.panel.row("stages", other["stage"])["name"], "Hafren North (cut 2, forward)")
+
+    def test_capture_read_back_takes_its_names(self):
+        new = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), names=("Alpine A110", "Wales Ospreys")),
+                                                       "acr-1.pncap.gz"))
+        self.assertEqual((self.panel.row("cars", new["car"])["name"], self.panel.row("stages", new["stage"])["name"]),
+                         ("Alpine A110", "Unknown stage at Wales Ospreys"))
+
     def _problem(self, call, *args):
         try:
             call(*args)
