@@ -450,6 +450,21 @@ class Records(unittest.TestCase):
         self.assertEqual((len(runs), runs[0]["id"], runs[0]["source"]), (1, ident, "save"))
         self.assertEqual(self.panel.trace(ident)["metres"], 5376.0)
 
+    def test_incident_marks_kept_with_trace_and_costed(self):
+        clean = self.panel.record("acr", dict(self.ended(time_ms=75000), trace=straight(), incidents=[]))
+        later = dict(self.ended(time_ms=85000, start=self.start + 900), trace=straight(True))
+        slow = self.panel.record("acr", dict(later, incidents=None))
+        self.assertIsNone(self.panel.trace(slow)["incidents"], "no marks, no costs")
+        self.panel.record("acr", dict(later, incidents=[[35.0, "off", 500.0]]), "acr-2.pncap.gz")
+        lost = self.panel.trace(slow)["incidents"]
+        self.assertEqual((lost["against"]["id"], lost["seconds"], lost["items"][0]["kinds"]), (clean, 10.0, ["off"]),
+                         "a capture read back marks a run that had none, costed against the faster run")
+        self.panel.record("acr", dict(later, incidents=[[20.0, "spin", 300.0]]), "acr-2.pncap.gz")
+        self.assertEqual(self.panel.trace(slow)["incidents"]["items"][0]["kinds"], ["off"], "marks once kept stay")
+        traced = self.panel.state()["traced"]
+        self.assertEqual((traced[slow]["lost_s"], "lost_s" in traced[clean]), (10.0, False))
+        self.assertIsNone(self.panel.trace(clean)["incidents"], "watched with none marked")
+
     def test_left_stage(self):
         self.assertIsNone(self.panel.record("acr", self.ended(finished=False, time_ms=12000)), "a short try is not kept")
         ident = self.panel.record("acr", self.ended(finished=False, time_ms=134017))
