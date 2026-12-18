@@ -250,6 +250,17 @@ class Records(unittest.TestCase):
         with self.assertRaises(pace_notes.Problem):
             self.panel.rename("cars", other["id"], {"name": "mini cooper s"})
 
+    def test_listed_name_takes_over_a_row_known_by_its_figures(self):
+        stage = self.panel.store.insert("stages", {"game": "dr2", "name": "My home stage", "code": "length-11507", "who": "t", "created": 1.0})
+        car = self.panel.store.insert("cars", {"game": "dr2", "name": "Car of 7000 rpm and 4 gears", "code": "engine-7000-800-4",
+                                               "who": "t", "created": 1.0})
+        sign = {"length": 11507.44, "max_rpm": 7000.0, "idle_rpm": 800.0, "gears": 4, "start_z": -4415.1}
+        run = self.panel.row("runs", self.panel.record("dr2", dict(self.ended(time_ms=630037), penalty_ms=0, shown_ms=630037, signature=sign)))
+        self.assertEqual((run["stage"], run["car"]), (stage, car))
+        self.assertEqual(self.panel.row("stages", stage)["name"], "My home stage", "a name a person gave stays")
+        self.assertEqual(self.panel.row("cars", car)["name"], "Mini Cooper S", "a placeholder takes the list's name")
+        self.assertEqual(self.panel.row("stages", stage)["code"], "listed-Hawkes Bay, New Zealand Te Awanga Forward")
+
     def test_run_named_from_choice_then_joined_by_save(self):
         ident = self.panel.record("acr", self.ended())
         run = self.panel.row("runs", ident)

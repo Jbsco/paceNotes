@@ -545,6 +545,21 @@ class Panel:
             "created": time.time()})
         return self.row("changes", ident)
 
+    def adopt(self, table, game, placeholder, code, name):
+        """Gives a car or stage row known by its figures alone the code of the list entry that now names it.
+
+        A name a person gave stays. A placeholder name becomes the list's name, unless a row of that name exists.
+        """
+        row = self.store.one("SELECT * FROM %s WHERE game = ? AND code = ?" % table, (game, placeholder))
+        if not row or self.store.one("SELECT id FROM %s WHERE game = ? AND code = ?" % table, (game, code)):
+            return None
+        keep = not re.match(r"(Stage of [0-9.]+ km|Car of [0-9]+ rpm and [0-9]+ gears)$", row["name"])
+        taken = self.store.one("SELECT id FROM %s WHERE game = ? AND lower(name) = lower(?) AND id != ?" % table,
+                               (game, name, row["id"]))
+        self.store.write("UPDATE %s SET code = ?, name = ? WHERE id = ?" % table,
+                         (code, row["name"] if keep or taken else name, row["id"]))
+        return row["id"]
+
     def rename(self, table, ident, body):
         """Gives a car or a stage another name. Its runs and what telemetry knows it by stay with it."""
         row, name = self.row(table, ident), clean(body, "name", 80, True)
@@ -702,6 +717,10 @@ class Panel:
                 listed = str(self.games.get(game, {}).get("steam_app")) == DR2_APP
                 where = names_dr2.stage(sign["length"], sign.get("start_z")) if listed else None
                 model = names_dr2.car(*engine) if listed else None
+                if where:
+                    self.adopt("stages", game, "length-%d" % round(sign["length"]), "listed-" + " ".join(where), where[1])
+                if model:
+                    self.adopt("cars", game, "engine-%d-%d-%d" % engine, "listed-" + model, model)
                 stage = self.importer.named("stages", game, "listed-" + " ".join(where) if where else "length-%d" % round(sign["length"]),
                                             where[1] if where else "Stage of %.2f km" % km,
                                             {"km": round(km, 3), "location": where[0] if where else None})
