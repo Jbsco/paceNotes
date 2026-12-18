@@ -243,6 +243,15 @@ class Laps(unittest.TestCase):
         self.assertIsNone(follower.feed(now + 0.04, lap(0.0, metres, done=70.03784)))
         self.assertIsNone(follower.feed(now + 0.06, lap(0.0, 0.0, speed=0.0, length=None)))
 
+    def test_sectors_passed_are_splits(self):
+        follower, now, clock, metres = recorder.LapFollower(), 1000.0, 0.0, 0.0
+        follower.feed(now, dict(lap(0.0, 0.0, speed=0.0), sector=0))
+        for _ in range(3000):
+            now, clock, metres = now + 0.02, round(clock + 0.02, 2), metres + 1.0
+            self.assertIsNone(follower.feed(now, dict(lap(clock, metres), sector=int(metres // 750))))
+        run = follower.feed(now + 0.02, dict(lap(0.0, metres, done=60.0), sector=0))
+        self.assertEqual(run["splits_ms"], [15000, 30000, 45000], "driven time at each new sector, none at the finish")
+
     def test_stage_left_or_started_again(self):
         follower = recorder.LapFollower()
         follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
