@@ -401,8 +401,9 @@ class Panel:
         if timing_path and os.path.exists(timing_path):
             try:
                 with open(timing_path, encoding="utf-8") as fh:
-                    self.set_timing(json.load(fh), save=False)
-            except (OSError, ValueError, Problem):
+                    saved = json.load(fh)
+                self.set_timing({key: value for key, value in saved.items() if key in self.timing}, save=False)
+            except (OSError, ValueError, AttributeError, Problem):
                 pass
         self.steam_cache = (0.0, {})
         self.telemetry = None

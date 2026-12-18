@@ -146,6 +146,21 @@ class Lan(unittest.TestCase):
                 load(bad)
 
 
+class SavedTiming(unittest.TestCase):
+    def test_saved_values_load_beside_a_key_no_longer_known(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "timing.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"reload_s": 9, "live_ms": 100}, fh)
+            store = pace_notes.Store(os.path.join(folder, "t.db"))
+            self.addCleanup(store.db.close)
+            panel = pace_notes.Panel(pace_notes.load_config(os.devnull + ".none"), store, path)
+            self.assertEqual(panel.timing["reload_s"], 9)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump([1, 2], fh)
+            self.assertEqual(pace_notes.Panel(panel.config, store, path).timing["reload_s"], 5, "a file that is no object")
+
+
 class PageFiles(unittest.TestCase):
     def test_page_is_served_as_it_was_at_start(self):
         with tempfile.TemporaryDirectory() as folder:
