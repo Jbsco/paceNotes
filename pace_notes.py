@@ -582,10 +582,13 @@ class Panel:
         return self.row("runs", self.store.insert("runs", values))
 
     def step_for(self, game, car):
-        """The plan's first active step that fits a run's game and car, or None."""
-        found = self.store.one("SELECT id FROM plan WHERE status = 'active' AND (game IS NULL OR game = ?) AND "
-                               "(car IS NULL OR car = ?) ORDER BY pos, id", (game, car))
-        return found["id"] if found else None
+        """The plan's first active step of runs that fits a run's game and car, or None. A step whose calendar counts
+        seat time, changes or notes is not one a run is driven for."""
+        for step in self.store.rows("SELECT id, which FROM plan WHERE status = 'active' AND (game IS NULL OR game = ?) AND "
+                                    "(car IS NULL OR car = ?) ORDER BY pos, id", (game, car)):
+            if (json.loads(step["which"]) if step["which"] else {}).get("fill", "runs") == "runs":
+                return step["id"]
+        return None
 
     def step_of(self, body, game, car):
         """A run's plan step from a request: a step's id, none, or left out for the active step that fits."""

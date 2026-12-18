@@ -460,3 +460,5 @@ A plan step's calendar counted runs only, so a step about seat time, the rig or 
 Library items name their source in the `which` they already pass to a step. Regular seat time, Breaks between runs and Structure of a sitting count seat time. Force feedback, wheel rotation and brake pedal count rig changes, most setup lessons count setup changes, One change at a time counts both, and drill blocks and weekly reviews count notes. `docs/library.md` names each source.
 
 Seat time is drawn in minutes a day with the steps of the seat time calendar of the page, and changes and notes by their count a day. Each calendar keeps to the step's game and car where a row names one, and to the days since the step was added where it says so. The summary line under a step gives the time in the seat and the sittings, or the changes and how many have a verdict, or the notes. The Calendar button sets the source, and `pace-notes plan runs --fill` does the same.
+
+A new run names only a step of runs, so an active step of seat time with no car does not collect the runs of every car.
