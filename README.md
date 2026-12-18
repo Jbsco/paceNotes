@@ -24,7 +24,12 @@ Pictures in this document show sample data.
 
 ## Install
 
-paceNotes needs Python 3.11 or later, and building its shared memory bridge also needs zig. In a checkout:
+paceNotes needs Python 3.11 or later. On Arch Linux, install it from the AUR and start it for your user:
+
+    paru -S pace-notes-bin
+    systemctl --user enable --now pace-notes.service
+
+From a checkout, building its shared memory bridge also needs zig:
 
     ./install-service.sh
 
@@ -34,7 +39,7 @@ Open <http://127.0.0.1:8772/>. [Install and configuration](docs/install.md) has 
 
 A phone, tablet or laptop on the same network can show the page too, read only unless the config allows changes. [Install and configuration](docs/install.md#other-devices) has the steps.
 
-The page shows an "Update to" button when a newer version waits. A click applies it and restarts the service.
+The page shows an "Update to" button when a newer version waits. From a checkout, a click applies it and restarts the service. A package install gets its update command, and restarts by itself once the package is updated.
 
 ## Use
 
