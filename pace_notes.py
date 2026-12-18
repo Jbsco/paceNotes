@@ -927,12 +927,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         if kind.startswith("text/html"):
             self.send_header("Content-Security-Policy", PAGE_POLICY)
         self.end_headers()
         self.wfile.write(body)
 
     def refuse(self, problem):
+        """Answers a refusal and ends the connection, so an unread body is never read as a next request."""
+        self.close_connection = True
         self.answer(problem.status, {"error": problem.error, "fix": problem.fix})
 
     def guarded(self, work):

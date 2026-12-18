@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import sys
 import tempfile
 import threading
@@ -260,6 +261,24 @@ class Http(unittest.TestCase):
         self.assertEqual(self.ask("/api/cars", {"game": "acr", "name": "x"}, {"Origin": "http://other.example"})[0], 403)
         self.assertEqual(self.ask("/api/state", headers={"Host": "other.example"})[0], 403)
         self.assertEqual(self.ask("/api/nothing")[0], 404)
+
+    def test_refused_body_is_not_a_next_request(self):
+        inner = json.dumps({"game": "acr", "name": "Smuggled"}).encode()
+        hidden = (b"POST /api/cars HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nX-Pace-Notes: 1\r\n"
+                  b"Content-Type: application/json\r\nContent-Length: %d\r\n\r\n" % (self.port, len(inner))) + inner
+        outer = (b"POST /api/cars HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nOrigin: http://other.example\r\n"
+                 b"Content-Type: text/plain\r\nContent-Length: %d\r\n\r\n" % (self.port, len(hidden))) + hidden
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
+            sock.sendall(outer)
+            got = b""
+            while True:
+                part = sock.recv(65536)
+                if not part:
+                    break
+                got += part
+        self.assertEqual((got.count(b"HTTP/1.1 "), got.split(b" ", 2)[1]), (1, b"403"), "one answer, then the connection ends")
+        names = [car["name"] for car in self.ask("/api/cars")[1]]
+        self.assertNotIn("Smuggled", names)
 
     def test_page_files(self):
         for path in ("/", "/app.js", "/app.css", "/api", "/timing"):
