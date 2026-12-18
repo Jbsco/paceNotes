@@ -63,6 +63,8 @@ TIMING = [
 ]
 DRIVES = ("fwd", "rwd", "awd")
 GEARS = ("auto", "sequential", "h-pattern", "paddles")
+RUN_KINDS = ("all", "finished", "clean")
+SINCE = ("any", "added")
 VERDICTS = ("better", "worse", "same")
 STATUSES = ("todo", "active", "done")
 CHANGE_KINDS = ("setup", "rig")
@@ -313,7 +315,7 @@ class Store:
         for table, column, kind in (("cars", "code", "TEXT"), ("stages", "code", "TEXT"), ("runs", "splits", "TEXT"),
                                     ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
-                                    ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT")):
+                                    ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -664,6 +666,35 @@ class Panel:
                           None if verdict == "none" else time.time(), row["id"]))
         return self.row("changes", row["id"])
 
+    def which_of(self, which, game):
+        """Which runs fill a plan step's calendar: stage, runs (all, finished or clean), under a time, since the step
+        was added. Returns the stored text, or None when every part is left at its default."""
+        if which in (None, "", {}):
+            return None
+        if isinstance(which, str):
+            try:
+                which = json.loads(which)
+            except ValueError:
+                which = None
+        if not isinstance(which, dict):
+            raise Problem("which is not an object", "send which as an object of stage, runs, under and since")
+        out = {}
+        if which.get("stage") not in (None, ""):
+            if not game:
+                raise Problem("a stage needs its game", "send game with which.stage")
+            out["stage"] = self.resolve("stages", game, which["stage"])["id"]
+        runs = choice(which, "runs", RUN_KINDS)
+        if runs and runs != "all":
+            out["runs"] = runs
+        if which.get("under") not in (None, ""):
+            out["under_ms"] = parse_time_ms(which["under"], "which.under")
+        elif which.get("under_ms") not in (None, ""):
+            out["under_ms"] = count(which, "under_ms", 1, 36000000)
+        since = choice(which, "since", SINCE)
+        if since == "added":
+            out["since"] = since
+        return json.dumps(out, separators=(",", ":")) if out else None
+
     def add_plan(self, body, who):
         game = self.game(body, required=False)
         car = None
@@ -676,7 +707,8 @@ class Panel:
             lesson = next((item for item in self.library["items"] if item["id"] == body.get("lesson")), None)
             if not lesson:
                 raise Problem("library item %r is not known" % body.get("lesson"), "GET /api/library lists each item", 404)
-            body = dict({"title": lesson["title"], "drill": lesson["text"], "criterion": lesson.get("criterion")},
+            body = dict({"title": lesson["title"], "drill": lesson["text"], "criterion": lesson.get("criterion"),
+                         "which": dict(lesson.get("which") or {}, since="added")},
                         **{key: value for key, value in body.items() if value not in (None, "")})
         last = self.store.one("SELECT max(pos) AS pos FROM plan")["pos"] or 0
         now = time.time()
@@ -684,7 +716,8 @@ class Panel:
             "pos": last + 1, "game": game, "car": car["id"] if car else None,
             "title": clean(body, "title", 120, True), "drill": clean(body, "drill", 600),
             "criterion": clean(body, "criterion", 300), "status": choice(body, "status", STATUSES) or "todo",
-            "lesson": lesson["id"] if lesson else None, "who": who, "created": now, "changed": now})
+            "lesson": lesson["id"] if lesson else None, "which": self.which_of(body.get("which"), game),
+            "who": who, "created": now, "changed": now})
         return self.row("plan", ident)
 
     def regimen(self, ident):
@@ -693,7 +726,8 @@ class Panel:
         if shipped:
             items = {item["id"]: item for item in self.library["items"]}
             return {"title": shipped["title"], "text": shipped["text"], "steps": [
-                {"lesson": step, "title": items[step]["title"], "drill": items[step]["text"], "criterion": items[step].get("criterion")}
+                {"lesson": step, "title": items[step]["title"], "drill": items[step]["text"], "criterion": items[step].get("criterion"),
+                 "which": items[step].get("which")}
                 for step in shipped["steps"]]}
         row = self.row("regimens", ident)
         return {"title": row["title"], "text": row["text"], "steps": json.loads(row["steps"])}
@@ -706,14 +740,22 @@ class Panel:
         for step in steps:
             if not isinstance(step, dict):
                 raise Problem("a step is not an object", "send each step as an object with a title")
+            which = step.get("which")
+            if isinstance(which, str):
+                try:
+                    which = json.loads(which)
+                except ValueError:
+                    which = None
+            which = {key: value for key, value in which.items() if key != "stage"} if isinstance(which, dict) else None
+            which = self.which_of(which, None)
             out.append({"lesson": step.get("lesson") if step.get("lesson") in known else None,
                         "title": clean(step, "title", 120, True), "drill": clean(step, "drill", 600),
-                        "criterion": clean(step, "criterion", 300)})
+                        "criterion": clean(step, "criterion", 300), "which": json.loads(which) if which else None})
         return out
 
     def add_regimen(self, body, who):
         if body.get("plan"):
-            rows = self.store.rows("SELECT lesson, title, drill, criterion FROM plan ORDER BY pos, id")
+            rows = self.store.rows("SELECT lesson, title, drill, criterion, which FROM plan ORDER BY pos, id")
             if not rows:
                 raise Problem("the plan has no steps", "add steps to the plan first, or send steps")
             steps = [dict(row) for row in rows]
@@ -746,6 +788,22 @@ class Panel:
 
     def set_plan(self, ident, body):
         row = self.row("plan", ident)
+        if any(key in body for key in ("game", "car", "which")):
+            game = row["game"]
+            if "game" in body:
+                game = self.game(body, required=False) if body["game"] not in (None, "") else None
+            car = row["car"] if game == row["game"] else None
+            if "car" in body:
+                car = None
+                if body["car"] not in (None, ""):
+                    if not game:
+                        raise Problem("a car needs its game", "send game with car")
+                    car = self.resolve("cars", game, body["car"])["id"]
+            which = row["which"] if game == row["game"] else None
+            if "which" in body:
+                which = self.which_of(body["which"], game)
+            self.store.write("UPDATE plan SET game = ?, car = ?, which = ?, changed = ? WHERE id = ?",
+                             (game, car, which, time.time(), row["id"]))
         if body.get("status") not in (None, ""):
             self.store.write("UPDATE plan SET status = ?, changed = ? WHERE id = ?",
                              (choice(body, "status", STATUSES), time.time(), row["id"]))
@@ -1157,7 +1215,8 @@ class Panel:
                 "/api/rallies/ID/place": "position; optional field, note. For a result that no save keeps",
                 "/api/plan": "title, or lesson (a library id) that gives title, drill and criterion; optional game, car, drill, "
                              "criterion, status (%s)" % "/".join(STATUSES),
-                "/api/plan/ID": "status and, or, pos (1 is first)",
+                "/api/plan/ID": "status, pos (1 is first), game, car, or which: which runs fill the step's calendar, an object of "
+                                "stage, runs (%s), under (a stage time) and since (%s)" % ("/".join(RUN_KINDS), "/".join(SINCE)),
                 "/api/regimens": "title, and steps (a list of objects with title, and optional lesson, drill, criterion) or plan "
                                  "(true: the plan's steps); optional text",
                 "/api/regimens/apply": "regimen (an id that comes with the panel, or a number of the store); optional game, car: "
