@@ -2,6 +2,25 @@
 
 paceNotes runs as a systemd user service on Linux and needs Python 3.11 or later. It was checked on Arch-family Linux with Steam's native package and Proton.
 
+## Install on Arch Linux
+
+Its AUR package is `pace-notes-bin`. Install it with an AUR helper, such as `paru -S pace-notes-bin`, or by hand:
+
+    git clone https://aur.archlinux.org/pace-notes-bin.git
+    cd pace-notes-bin
+    makepkg -si
+
+Then start it for your user, now and at each login:
+
+    systemctl --user enable --now pace-notes.service
+
+| Path | Content |
+|---|---|
+| `/usr/lib/pace-notes` | service, page, bridge program, example config |
+| `/usr/bin/pace-notes` | command |
+| `/usr/lib/systemd/user/pace-notes.service` | user unit |
+| `/usr/share/doc/pace-notes/install.md` | this document |
+
 ## Install from a checkout
 
     git clone https://github.com/Jbsco/paceNotes.git
@@ -83,7 +102,7 @@ The service listens on that one address and never on every interface, so a VPN o
 Nothing is set in the game. While it runs under Proton, the service starts its bridge program with the game's own Wine. The page's Telemetry line then reads "running", and a live strip appears on a stage.
 
 1. Drive a stage to its finish. Its run appears on the page with its time and a trace.
-2. If Telemetry reads "bridge program is not built", install zig and run `./install-service.sh` again.
+2. If Telemetry reads "bridge program is not built", install zig and run `./install-service.sh` again. An AUR install has that program already.
 3. If Telemetry reads "bridge could not reach the game", read `~/.local/state/pace-notes/bridge.log`. It records each start and its result.
 
 Car and stage of a run come from the game's save. Its layout was read from game version 0.7, and a save that no longer matches gives no rows.
@@ -119,6 +138,7 @@ To back up, stop the service and copy the state folder. Look, units and section 
 
 Every 6 h the service looks for a newer version, and the page then shows an "Update to" button beside its game switch. No button shows while a game runs.
 
+- AUR package: the service asks the AUR for the package's version. A click on the button shows the command that updates it, since a package install needs root. Once the new files are in place and no game runs, the service restarts by itself.
 - Checkout: the service fetches `main` from the checkout's origin. A click on the button moves the checkout forward to that commit, checks that the new code compiles, builds the bridge program again where it changed, and restarts the service. A checkout on another branch, or with changes of its own, gets the command to run by hand instead.
 
 After a restart, an open page loads again by itself. The page's footer shows a release's version.
@@ -127,6 +147,7 @@ After a restart, an open page loads again by itself. The page's footer shows a r
 
 ## Remove
 
-Run `./install-service.sh remove` in the checkout.
+- AUR package: `systemctl --user disable --now pace-notes.service`, then `pacman -R pace-notes-bin`.
+- Checkout: `./install-service.sh remove`.
 
 Config and data stay. Delete `~/.config/pace-notes` and `~/.local/state/pace-notes` to remove them too.
