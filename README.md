@@ -45,6 +45,8 @@ The page shows an "Update to" button when a newer version waits. From a checkout
 
 On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same. Each plan step that names a car shows a small calendar of that car's runs by day.
 
+The plan's Library button opens the lessons, drills and setup lessons that come with the panel, from first drives to realistic training. They stand in categories that fold, with filters for level and kind and a search. Each item says what to do and when to move on, and Add to plan makes it a step. `pace-notes library` lists them, and `pace-notes plan lesson ID` adds one. They are kept in `library.json`.
+
 The page fills its window, with sections in one to three columns by its width. A Settings dialog at the bottom of the page sets its look and units: light or dark scheme, four sets of colours, colours for red-green and blue-yellow colour vision, and metric or imperial distances and speeds. It also sets the order of the page's sections, and shows, collapses or hides each one. A button beside each section's title collapses it too.
 
 ![Settings: scheme, colours, colour vision, units and section order](docs/settings.png)
@@ -153,6 +155,7 @@ These gates run as workflows `Style`, `Tests` and `End to end` on each pull requ
 | `tests/` | unit tests |
 | `tools/prose_check.py` | prose gate for markdown |
 | `tools/sample.py`, `tools/demo.py`, `tools/demo.js` | sample database, and a static demo site built on it |
+| `library.json` | lessons, drills and setup lessons that come with the panel |
 | `tools/drive.py` | invented drive sent to the service as telemetry, for the live strip with no game |
 | `tools/firefox.mjs`, `tools/check_page.mjs` | headless Firefox, and the page check of the end to end gate |
 | `packaging/` | user unit, release tarball script, AUR package files |
