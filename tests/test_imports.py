@@ -137,6 +137,10 @@ class Importer(unittest.TestCase):
         self.assertEqual(len(logged), 1, "a session that a row already covers is not imported")
         rest = [row for row in seat if row["source"] == "steam-rest"]
         self.assertEqual(round(rest[0]["seconds"]), 100 * 60 - 30 * 60 - 5 * 60)
+        self.panel.add_seat({"game": "acr", "minutes": 20, "undated": True}, "test")
+        self.importer.remainders(now)
+        rest = [row for row in self.panel.listing("seat", {}) if row["source"] == "steam-rest"]
+        self.assertEqual(round(rest[0]["seconds"]), 100 * 60 - 30 * 60 - 5 * 60 - 20 * 60, "an undated total entered by hand counts too")
         runs = self.panel.listing("runs", {})
         self.assertEqual((len(runs), runs[0]["time_ms"], runs[0]["source"]), (1, 786646, "save"))
         cars = self.panel.listing("cars", {})

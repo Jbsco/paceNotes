@@ -288,9 +288,9 @@ class Importer:
             count = steam.get(game["id"])
             if not count:
                 continue
-            dated = store.one("SELECT coalesce(sum(seconds), 0) AS s FROM seat WHERE game = ? AND start IS NOT NULL "
-                              "AND source != 'steam-rest'", (game["id"],))["s"]
-            rest = max(0.0, count["minutes"] * 60 - dated)
+            known = store.one("SELECT coalesce(sum(seconds), 0) AS s FROM seat WHERE game = ? AND "
+                              "source != 'steam-rest'", (game["id"],))["s"]
+            rest = max(0.0, count["minutes"] * 60 - known)
             row = store.one("SELECT * FROM seat WHERE game = ? AND source = 'steam-rest'", (game["id"],))
             if row is None and rest >= 60:
                 store.insert("seat", {"game": game["id"], "start": None, "last_seen": None, "seconds": rest,
