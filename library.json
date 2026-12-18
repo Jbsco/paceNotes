@@ -41,7 +41,7 @@
      "criterion": "Three runs whose brake applications in the run trace start within 10 m of each other at every marker."},
     {"id": "trail-braking", "kind": "drill", "path": ["Driving", "Braking"], "level": 3, "title": "Trail braking into the corner",
      "text": "Keep some brake on as you turn in, and release it as you add steering, so the front tyres stay loaded and the car turns. Start with a light trail into medium corners.",
-     "criterion": "The run trace shows brake falling while steering rises at the turn-in of most medium corners, and your time holds or improves."},
+     "criterion": "The run trace shows brake falling while steering rises at the turn-in of most medium corners, and your time stays the same or improves."},
     {"id": "left-foot-braking-intro", "kind": "drill", "path": ["Driving", "Braking"], "level": 3, "title": "Left-foot braking, first steps",
      "text": "On a quiet stretch, keep light throttle with your right foot and press the brake gently with your left. Feel the nose dip. Build up until you can brake with your left foot alone into slow corners without locking.",
      "criterion": "A whole stage braked with the left foot with no lock and no more than one second lost against your right-foot best."},
