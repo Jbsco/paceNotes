@@ -7,6 +7,9 @@ name: Release
 # at v0.1.0, and each release raises the last number (packaging/next-version.sh). Repository variable
 # RELEASE_LINE, such as 0.2 or 1.0, names the version line of the next releases, and its first is v0.2.0 or
 # v1.0.0. The job runs on a GitHub-hosted runner in an Arch container, which has zig for the bridge program.
+# After a release, job demo publishes the page with sample data (tools/demo.py) to GitHub Pages, when repository
+# variable PAGES_DEPLOY is true and Pages builds from GitHub Actions. That site is public, whatever this
+# repository's visibility. Workflow End to end has checked that site's page on every pull request.
 on:
   push:
     branches: [main]
@@ -25,6 +28,8 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
     defaults:
       run:
         shell: bash
@@ -72,6 +77,7 @@ jobs:
             | grep -x "pace-notes-$VERSION/lib/pace-notes/bridge/build/pace-notes-bridge.exe"
 
       - name: Publish
+        id: publish
         if: steps.version.outputs.next != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,3 +86,36 @@ jobs:
           git push origin "$VERSION"
           gh release create "$VERSION" dist/*.tar.gz dist/*.sha256 --verify-tag --title "paceNotes $VERSION" \
             --generate-notes
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  demo:
+    needs: release
+    if: needs.release.outputs.version != '' && vars.PAGES_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.version }}
+
+      - name: Build the demo site
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: python3 tools/demo.py site "$VERSION" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to Pages
+        id: deploy
+        uses: actions/deploy-pages@v4

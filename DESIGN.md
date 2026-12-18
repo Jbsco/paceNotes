@@ -231,3 +231,13 @@ This entry extends D29.
 Some cars share one engine and gear count. Such a run is named for all of them, joined by "or", and a person may rename it. Content that is not listed keeps the placeholder of D29.
 
 Those tables give engine speed in radians a second. The live strip and each trace now show it in revolutions a minute.
+
+## D31. Sample data, a demo site and an end to end gate (2026-12-17)
+
+`tools/sample.py` builds a database of invented driving: eleven months of sittings, runs that get quicker, rallies, a plan, changes and notes. Its stages are invented roads, and each trace is a run of such a road at a speed its bends allow. One seed gives one history, and its dates end on the day of the build.
+
+That database has two uses. The end to end gate starts the service on it and opens the page in headless Firefox: sections, a trace, the all runs view, a collapsed section, Settings and a write. `tools/demo.py` builds a static site from it: the page's own files, each answer the page asks for as a file, and a script that gives the page those answers.
+
+The static site only looks. Its state says read only, and the page then hides each control that writes. The same switch serves any reader that may not write. The site shifts its dates to the day it is opened, and plays a live strip from one trace.
+
+The gate checks that static site too, so a release publishes a site that was opened and used in a browser first.

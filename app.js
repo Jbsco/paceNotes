@@ -586,8 +586,9 @@ function clockAt(rows, metres) {
   const a = rows[lo], b = rows[hi];
   return a[1] + (b[1] - a[1]) * (metres - a[0]) / (b[0] - a[0] || 1);
 }
+let traceTurn = 0;
 async function renderTrace(set) {
-  const box = $("#trace"), traced = ui.doc.traced || {}, runs = set.filter((run) => traced[run.id]);
+  const box = $("#trace"), traced = ui.doc.traced || {}, runs = set.filter((run) => traced[run.id]), turn = ++traceTurn;
   box.hidden = !runs.length;
   if (!runs.length) return;
   if (!runs.some((run) => run.id === ui.trace)) ui.trace = runs[runs.length - 1].id;
@@ -602,7 +603,7 @@ async function renderTrace(set) {
   const modes = h("span", { class: "seg", role: "group", "aria-label": "Runs the trace shows", hidden: sameCar < 2 });
   seg(modes, [["run", "One run"], ["all", "All runs"]], all ? "all" : "run", (key) => { ui.traceMode = key; renderProgress(); }, true);
   if (all) {
-    if (await renderAllRuns(box, chosen, modes)) box.dataset.sig = sig;
+    if (await renderAllRuns(box, chosen, modes, turn)) box.dataset.sig = sig;
     return;
   }
   const label = (run) => fmtWhen(run.at) + ", " + (run.finished ? fmtMs(run.time_ms) : "did not finish");
@@ -619,6 +620,7 @@ async function renderTrace(set) {
     main = await traceOf(runs.find((run) => run.id === ui.trace));
     if (ui.compare) other = await traceOf(runs.find((run) => run.id === ui.compare));
   } catch (error) { fault(error.message); return; }
+  if (turn !== traceTurn) return;
   const rows = main.rows, shown = runs.find((run) => run.id === ui.trace), info = traced[ui.trace];
   const end = Math.max(rows[rows.length - 1][0], other ? other.rows[other.rows.length - 1][0] : 0);
   const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
@@ -734,12 +736,13 @@ async function heatOf(run) {
   }
   return heats.get(key);
 }
-async function renderAllRuns(box, run, modes) {
+async function renderAllRuns(box, run, modes, turn) {
   let heat, best;
   try {
     heat = await heatOf(run);
     best = heat.best_run ? await traceOf(ui.doc.runs.find((one) => one.id === heat.best_run)) : null;
   } catch (error) { fault(error.message); return false; }
+  if (turn !== traceTurn) return false;
   const parts = heat.stretches, head = h("h3", { class: "trace-head" }, "Run trace", modes);
   if (!parts.length || !best) {
     put(box, head, empty("Two traces that reach the same stretch are needed, one of a finished run."));
@@ -1188,8 +1191,9 @@ async function openSettings() {
       h("div", { class: "tgroup srow" }, h("span", { text: "Sections" }), moved ? h("button", { type: "button", text: "Reset",
         onclick: () => place((now) => { now.order = standard.slice(); now.folded = []; now.hidden = []; }) }) : null),
       partRows,
-      h("p", { class: "thelp", text: "Sections fill each column from its top in this order. Look, units and sections are kept in this browser. Timing below is kept by the service." }),
-      [...new Set(rows.map((row) => row.group))].flatMap((name) => rows.filter((row) => row.group === name)).map((row) => {
+      h("p", { class: "thelp", text: "Sections fill each column from its top in this order. Look, units and sections are kept in this browser."
+        + (ui.doc.read_only ? "" : " Timing below is kept by the service.") }),
+      (ui.doc.read_only ? [] : [...new Set(rows.map((row) => row.group))]).flatMap((name) => rows.filter((row) => row.group === name)).map((row) => {
         const input = h("input", { type: "number", min: row.min, max: row.max, value: row.value, "aria-label": row.label });
         const send = async (value) => {
           try { draw(await call("/timing", { [row.key]: value })); await load(true); } catch (error) { fault(error.message); }
@@ -1300,6 +1304,7 @@ async function applyUpdate() {
 function render() {
   if (ui.game !== "all" && !ui.doc.games.some((g) => g.id === ui.game)) ui.game = "all";
   arrange();
+  document.body.classList.toggle("readonly", !!ui.doc.read_only);
   renderUpdate();
   $("#version").textContent = ui.doc.version ? "paceNotes " + ui.doc.version : "";
   seg($("#game-filter"), [["all", "All games"]].concat(ui.doc.games.map((g) => [g.id, g.name])), ui.game, (key) => {
