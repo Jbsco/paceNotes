@@ -107,7 +107,7 @@ A trace also keeps the car's heading against its direction of travel, as a band 
 
 ![Stage chart and run trace, with one run set against another](docs/run-trace.png)
 
-With two or more traced runs of a stage in one car, a switch in that frame shows all of them at once. Each 100 m stretch gets a bar for the seconds between its typical time and its best time, and the map is coloured by that figure. `GET /api/heat` gives those figures.
+With two or more traced runs of a stage in one car, a switch above the trace shows all of them at once. Each 100 m stretch gets a bar for the seconds between its typical time and its best time, and the map is coloured by that figure. `GET /api/heat` gives those figures.
 
 ![Every traced run of one stage at once, with seconds to gain in each stretch](docs/all-runs.png)
 
@@ -115,7 +115,7 @@ A section at the top of the page looks back at the latest sitting. Each run is s
 
 While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where a game gives its length. Each value is range checked, and a reading out of range shows as received but not decoded.
 
-The service sends each reading as it arrives, and the strip draws every frame of its display on a line between the two readings around it. A 144 Hz display then moves on every frame, from a game that sends 100 readings a second.
+The service sends each reading as it arrives, and the strip draws each frame of the display at a value interpolated between the two readings around it. A 144 Hz display then moves on every frame, from a game that sends 100 readings a second.
 
 Where a game gives its position, the strip also draws the course driven so far, coloured by speed against the fastest yet. Its Larger switch opens that course wide below the live values, and each device keeps its own choice. `GET /api/live/stream` gives the readings and the course as an event stream, and `GET /api/live` answers with one reading. `tools/drive.py` sends an invented drive to the service, to see the strip with no game running.
 
@@ -141,7 +141,7 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 `packaging/release.sh` builds a release tarball, and `packaging/aur.sh` updates a clone of the AUR package to a release. Workflow `Release` publishes a release for each merge to `main` that changes what a release installs, once repository variable `RELEASES` is `on`. Versions start at v0.1.0 and each release raises the last number. Variable `RELEASE_LINE`, such as `0.2`, starts another version line. Workflow `AUR` updates the package named by variable `AUR_PACKAGE` each night when such a release is newer.
 
-`tools/sample.py` builds that sample database: an invented driving history with invented stages and traces. `tools/demo.py` builds a static copy of the page on it, which answers from files and refuses every write. Workflow `End to end` publishes that site to GitHub Pages from `main`, once repository variable `PAGES_DEPLOY` is `true`.
+`tools/sample.py` builds the sample database: an invented driving history with invented stages and traces. `tools/demo.py` builds a static copy of the page on it, which answers from files and refuses every write. Workflow `End to end` publishes that site to GitHub Pages from `main`, once repository variable `PAGES_DEPLOY` is `true`.
 
 These gates run as workflows `Style`, `Tests` and `End to end` on each pull request and on `main`, on GitHub-hosted runners with Python 3.11 to 3.14. Three repository variables change that. `RUNS_ON` names another runner, such as `["self-hosted", "linux"]`. `PYTHON_VERSIONS` lists other Python versions for `Tests`, and `["system"]` uses the runner's own. A pull request from a fork runs where `RUNS_ON` is not set. Where it is set, such a pull request runs only when `FORK_PULL_REQUESTS` is `run`, since a self-hosted runner would run its code. `FORK_PULL_REQUESTS` set to `skip` skips it anywhere.
 
@@ -153,8 +153,8 @@ These gates run as workflows `Style`, `Tests` and `End to end` on each pull requ
 | `telemetry.py` | UDP listeners, capture files, bridge starter |
 | `decode.py`, `recorder.py` | live values from telemetry, and runs with traces from the stage clock |
 | `imports.py` | past sittings from Steam's log, stage records from saves |
-| `names_dr2.py` | DiRT Rally 2.0 stages and cars by what its telemetry gives of them |
-| `update.py` | newer version of this install: found, and applied where it can be |
+| `names_dr2.py` | DiRT Rally 2.0 stages and cars, matched by stage length and engine figures |
+| `update.py` | finds a newer version of this install, and applies it where it can |
 | `bridge/` | shared memory bridge for Assetto Corsa titles, in C |
 | `pace-notes` | command, a client of the API |
 | `index.html`, `app.js`, `app.css`, `look.js` | page, and its palettes |
