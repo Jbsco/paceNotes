@@ -5,6 +5,7 @@ const SVG = "http://www.w3.org/2000/svg";
 const ui = {
   doc: null, fetched: 0, allRuns: false, stage: null, car: null,
   game: localStorage.getItem("pn-game") || "all",
+  units: localStorage.getItem("pn-units") === "imperial" ? "imperial" : "metric",
   heat: localStorage.getItem("pn-heat") || "seat",
 };
 const AREAS = {
@@ -135,6 +136,11 @@ function loop() {
   }, wait);
 }
 
+const UNITS = { metric: { per: 1, far: "km", fast: "km/h", step: 50 }, imperial: { per: 0.621371, far: "mi", fast: "mph", step: 25 } };
+const unit = () => UNITS[ui.units];
+const far = (metres, digits) => (metres / 1000 * unit().per).toFixed(digits);
+const fmtFar = (metres, digits) => far(metres, digits) + " " + unit().far;
+const fmtFast = (kmh) => Math.round(kmh * unit().per) + " " + unit().fast;
 function seg(el, options, value, pick, small) {
   el.classList.toggle("small", !!small);
   put(el, ...options.map(([key, label]) => h("button", {
@@ -232,7 +238,7 @@ function buildLive() {
   const bar = (cls, unit) => h("div", { class: "live-cell " + cls }, h("div", { class: "lbar" }, h("i", {})), h("span", { text: unit }));
   put($("#live"),
     h("div", { class: "live-cell live-id" }, h("b", {}), h("span", {})),
-    gauge("live-gear", "gear"), gauge("live-speed", "km/h"), bar("live-rpm", "rpm"),
+    gauge("live-gear", "gear"), gauge("live-speed", unit().fast), bar("live-rpm", "rpm"),
     h("div", { class: "live-cell live-pedals" }, h("div", { class: "lped" }, h("i", { class: "thr" })),
       h("div", { class: "lped" }, h("i", { class: "brk" })), h("span", { text: "throttle, brake" })),
     gauge("live-clock", "stage time"), bar("live-progress", "of stage"));
@@ -250,7 +256,7 @@ function renderLive(doc) {
   $(".live-id span").textContent = r ? (r.status && r.status !== "live" ? r.status : "live") : "receiving, not decoded";
   if (!r) return true;
   liveText(".live-gear", r.gear);
-  liveText(".live-speed", String(Math.max(0, Math.round(r.speed_kmh))).padStart(3, "\u2007"));
+  liveText(".live-speed", String(Math.max(0, Math.round(r.speed_kmh * unit().per))).padStart(3, "\u2007"));
   const top = r.max_rpm || 9000;
   $(".live-rpm i").style.width = Math.min(100, 100 * r.rpm / top).toFixed(1) + "%";
   $(".live-rpm span").textContent = String(Math.round(r.rpm)).padStart(5, "\u2007") + " rpm";
@@ -517,7 +523,7 @@ function renderLookback() {
   if (!doc) { put(box, empty("No sitting yet. One opens by itself when a game starts.")); return; }
   const seat = doc.sitting, totals = doc.totals;
   const head = h("h3", { text: fmtWhen(seat.start) + ", " + gameName(seat.game) + ", " + fmtSpan(seat.seconds) + " in the seat"
-    + (totals.metres ? ", " + (totals.metres / 1000).toFixed(1) + " km on stage" : "") });
+    + (totals.metres ? ", " + fmtFar(totals.metres, 1) + " on stage" : "") });
   if (!doc.runs.length) { put(box, head, empty("No runs in this sitting.")); return; }
   const cell = (cls, text) => h("td", { class: cls, text: text == null ? "" : text });
   const share = (value) => Math.round(100 * value) + " %";
@@ -537,12 +543,12 @@ function renderLookback() {
       const size = Math.max(1, (mid - 2) * Math.abs(p.seconds) / reach);
       const bar = s("rect", { x: i * wide + 1, width: wide - 2, y: p.seconds > 0 ? mid - size : mid, height: size,
         fill: p.seconds > 0 ? "var(--bad)" : "var(--good)" });
-      bar.append(s("title", { text: (p.from / 1000).toFixed(1) + " to " + (p.to / 1000).toFixed(1) + " km: "
+      bar.append(s("title", { text: far(p.from, 1) + " to " + fmtFar(p.to, 1) + ": "
         + (p.seconds > 0 ? "+" : "\u2212") + Math.abs(p.seconds).toFixed(1) + " s" }));
       svg.append(bar);
     });
     const worst = parts.reduce((a, b) => (b.seconds > a.seconds ? b : a)), finest = parts.reduce((a, b) => (b.seconds < a.seconds ? b : a));
-    const named = (p) => (p.from / 1000).toFixed(1) + " to " + (p.to / 1000).toFixed(1) + " km, "
+    const named = (p) => far(p.from, 1) + " to " + fmtFar(p.to, 1) + ", "
       + (p.seconds > 0 ? "+" : "\u2212") + Math.abs(p.seconds).toFixed(1) + " s";
     return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 10 },
       h("div", { class: "sections" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
@@ -556,7 +562,7 @@ function renderLookback() {
       const t = run.trace;
       return [h("tr", {}, cell("t", fmtWhen(run.at)), cell("", run.car_name), cell("", run.stage_name),
         cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"), gap(run),
-        cell("n", t ? Math.round(t.top_kmh) + " km/h" : ""), cell("n", t ? share(t.median_throttle) : ""),
+        cell("n", t ? fmtFast(t.top_kmh) : ""), cell("n", t ? share(t.median_throttle) : ""),
         cell("n", t ? share(t.full_throttle) : ""), cell("n", t ? t.brake_applications : ""),
         cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), h("td", { class: "act" }, t ? traceButton(run, run.against && run.against.run) : null)),
       run.against && run.against.sections.length ? strip(run) : null];
@@ -585,7 +591,7 @@ async function renderTrace(set) {
   if (ui.compare !== 0 && !others.some((run) => run.id === ui.compare)) {
     ui.compare = others.length ? others.reduce((a, b) => (a.time_ms <= b.time_ms ? a : b)).id : 0;
   }
-  const sig = [ui.trace, ui.compare, box.clientWidth, runs.map((run) => run.id + ":" + run.time_ms).join()].join("|");
+  const sig = [ui.trace, ui.compare, ui.units, box.clientWidth, runs.map((run) => run.id + ":" + run.time_ms).join()].join("|");
   if (box.dataset.sig === sig) return;
   const label = (run) => fmtWhen(run.at) + ", " + (run.finished ? fmtMs(run.time_ms) : "did not finish");
   const pickA = h("select", { "aria-label": "Run to show" }), pickB = h("select", { "aria-label": "Run to compare with" });
@@ -606,7 +612,7 @@ async function renderTrace(set) {
   const wide = box.clientWidth > 900, mapSize = wide ? 280 : Math.min(320, box.clientWidth - 28);
   const width = Math.max(300, box.clientWidth - 28 - (wide ? mapSize + 18 : 0)), m = { l: 44, r: 10 };
   const x = (metres) => m.l + (width - m.l - m.r) * metres / end;
-  const bands = [["Speed, km/h", 104], ["Throttle above, brake below", 66], ["Steering", 56], ["Gear", 46]]
+  const bands = [["Speed, " + unit().fast, 104], ["Throttle above, brake below", 66], ["Steering", 56], ["Gear", 46]]
     .concat(other ? [["Behind (+) or ahead (\u2212) of the other run, s", 60]] : []);
   let top = 6;
   const tops = bands.map(([, height]) => { const at = top; top += height + 22; return at; });
@@ -621,9 +627,10 @@ async function renderTrace(set) {
     fill: "none", stroke, "stroke-width": w, "stroke-linejoin": "round" });
   const tick = (i, value, y, text) => svg.append(s("line", { x1: m.l, x2: width - m.r, y1: y, y2: y, stroke: "var(--hair)" }),
     s("text", { x: m.l - 6, y: y + 4, "text-anchor": "end", text }));
-  const speedTop = Math.ceil(Math.max(info.top_kmh, other ? (ui.doc.traced[ui.compare] || {}).top_kmh || 0 : 0) / 50) * 50 || 50;
+  const fastest = Math.max(info.top_kmh, other ? (ui.doc.traced[ui.compare] || {}).top_kmh || 0 : 0) * unit().per;
+  const shownTop = Math.ceil(fastest / unit().step) * unit().step || unit().step, speedTop = shownTop / unit().per;
   const b0 = band(0), ySpeed = (v) => b0.y1 - (b0.y1 - b0.y0) * v / speedTop;
-  for (let v = 50; v <= speedTop; v += 50) tick(0, v, ySpeed(v), v);
+  for (let v = unit().step; v <= shownTop; v += unit().step) tick(0, v, ySpeed(v / unit().per), v);
   if (other) svg.append(line(other.rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--text-muted)", 1.5));
   svg.append(line(rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--series-1)", 2));
   const b1 = band(1), mid = (b1.y0 + b1.y1) / 2, half = (b1.y1 - b1.y0) / 2;
@@ -651,8 +658,9 @@ async function renderTrace(set) {
       s("text", { x: m.l - 6, y: b4.y1, "text-anchor": "end", text: "\u2212" + reach.toFixed(reach < 10 ? 1 : 0) }),
       line(rows.map((r, i) => [x(r[0]), gaps[i]]).filter((p) => p[1] != null).map((p) => [p[0], yGap(p[1])]), "var(--series-1)", 2));
   }
-  for (let km = 0; km * 1000 <= end; km += end > 12000 ? 2 : 1) {
-    svg.append(s("text", { x: x(km * 1000), y: height - 2, "text-anchor": km ? "middle" : "start", text: km + (km ? "" : " km") }));
+  for (let mark = 0; mark * 1000 / unit().per <= end; mark += end > 12000 ? 2 : 1) {
+    svg.append(s("text", { x: x(mark * 1000 / unit().per), y: height - 2, "text-anchor": mark ? "middle" : "start",
+      text: mark + (mark ? "" : " " + unit().far) }));
   }
   const cross = s("line", { y1: 16, y2: height - 16, stroke: "var(--text-primary)", "stroke-width": 1, visibility: "hidden" });
   svg.append(cross);
@@ -674,7 +682,7 @@ async function renderTrace(set) {
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
       s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: shown.finished ? "finish" : "left" }), here);
   }
-  const facts = (info.metres / 1000).toFixed(2) + " km, top " + Math.round(info.top_kmh) + " km/h, " + info.pauses + (info.pauses === 1 ? " pause, " : " pauses, ")
+  const facts = fmtFar(info.metres, 2) + ", top " + fmtFast(info.top_kmh) + ", " + info.pauses + (info.pauses === 1 ? " pause, " : " pauses, ")
     + info.stops + (info.stops === 1 ? " stop" : " stops") + ". Median throttle " + Math.round(100 * main.median_throttle) + " %, above 90 % for "
     + Math.round(100 * main.full_throttle) + " % of the distance, coasting for " + Math.round(100 * main.coasting) + " %, "
     + main.brake_applications + " brake applications.";
@@ -686,7 +694,7 @@ async function renderTrace(set) {
     const r = rows[i];
     cross.setAttribute("x1", x(r[0])); cross.setAttribute("x2", x(r[0])); cross.setAttribute("visibility", "visible");
     if (place) { const p = place(r); here.setAttribute("cx", p[0]); here.setAttribute("cy", p[1]); here.setAttribute("visibility", "visible"); }
-    readout.textContent = (r[0] / 1000).toFixed(2) + " km, " + fmtMs(Math.round(r[1] * 1000)) + ", " + Math.round(r[2]) + " km/h, gear " + r[6] + ", "
+    readout.textContent = fmtFar(r[0], 2) + ", " + fmtMs(Math.round(r[1] * 1000)) + ", " + fmtFast(r[2]) + ", gear " + r[6] + ", "
       + r[7] + " rpm, throttle " + Math.round(100 * r[3]) + " %, brake " + Math.round(100 * r[4]) + " %, steering " + Math.round(100 * r[5]) + " %"
       + (gaps && gaps[i] != null ? ", " + (gaps[i] >= 0 ? "+" : "\u2212") + Math.abs(gaps[i]).toFixed(2) + " s against the other run" : "");
   };
@@ -1030,6 +1038,12 @@ function render() {
     render();
   });
   $("#game-filter").hidden = ui.doc.games.length < 2;
+  seg($("#units"), [["metric", "Metric"], ["imperial", "Imperial"]], ui.units, (key) => {
+    ui.units = key;
+    localStorage.setItem("pn-units", key);
+    live.built = false;
+    render();
+  });
   renderSeat();
   renderLamps();
   renderLookback();
