@@ -631,7 +631,11 @@ async function renderTrace(set) {
   const shownTop = Math.ceil(fastest / unit().step) * unit().step || unit().step, speedTop = shownTop / unit().per;
   const b0 = band(0), ySpeed = (v) => b0.y1 - (b0.y1 - b0.y0) * v / speedTop;
   for (let v = unit().step; v <= shownTop; v += unit().step) tick(0, v, ySpeed(v / unit().per), v);
-  if (other) svg.append(line(other.rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--text-muted)", 1.5));
+  if (other) {
+    const theirs = line(other.rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--text-muted)", 1.5);
+    theirs.setAttribute("stroke-dasharray", "5 3");
+    svg.append(theirs);
+  }
   svg.append(line(rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--series-1)", 2));
   const b1 = band(1), mid = (b1.y0 + b1.y1) / 2, half = (b1.y1 - b1.y0) / 2;
   const area = (col, sign, colour) => s("path", { fill: colour, d: "M" + x(rows[0][0]) + "," + mid
@@ -1010,21 +1014,42 @@ const FORMS = {
   ], (v) => call("/api/rallies", trimmed({ game: v.game, name: v.name, car: v.car, at: v.at, note: v.note })), "Save rally"),
 };
 
-async function openTiming() {
-  const dialog = $("#timing");
+async function openSettings() {
+  const dialog = $("#settings");
   const draw = (rows) => {
     let group = "";
-    put(dialog, h("form", { method: "dialog" }, h("h3", { text: "Timing" }), rows.map((row) => {
-      const input = h("input", { type: "number", min: row.min, max: row.max, value: row.value, "aria-label": row.label });
-      const send = async (value) => {
-        try { draw(await call("/timing", { [row.key]: value })); await load(true); } catch (error) { fault(error.message); }
-      };
-      input.addEventListener("change", () => send(Number(input.value)));
-      const head = row.group !== group ? h("div", { class: "tgroup", text: row.group }) : null;
-      group = row.group;
-      return [head, h("div", { class: "trow" }, h("span", { text: row.label }), input, h("span", { text: row.unit }),
-        h("button", { type: "button", text: "Reset", onclick: () => send(row.default) })), h("p", { class: "thelp", text: row.help })];
-    }), h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
+    const choice = (label, options, value, pick) => {
+      const el = h("div", { class: "seg", role: "group", "aria-label": label });
+      seg(el, options, value, (key) => { pick(key); draw(rows); });
+      return h("div", { class: "srow" }, h("span", { text: label }), el);
+    };
+    const look = (key, label, names) => choice(label, Look.keys[key].map((name) => [name, names(name)]), Look.read(key),
+      (name) => Look.set(key, name));
+    put(dialog, h("form", { method: "dialog" }, h("h3", { text: "Settings" }),
+      h("div", { class: "tgroup", text: "Look" }),
+      look("scheme", "Scheme", (name) => ({ system: "As the system", light: "Light", dark: "Dark" })[name]),
+      look("look", "Colours", (name) => Look.palettes.looks[name].name),
+      look("vision", "Colour vision", (name) => Look.palettes.visions[name].name),
+      h("p", { class: "thelp", text: "Colour vision changes the colours of gains and losses, throttle and brake, and run lines." }),
+      h("div", { class: "tgroup", text: "Units" }),
+      choice("Distances and speeds", [["metric", "Metric"], ["imperial", "Imperial"]], ui.units, (key) => {
+        ui.units = key;
+        localStorage.setItem("pn-units", key);
+        live.built = false;
+        render();
+      }),
+      h("p", { class: "thelp", text: "Look and units are kept in this browser. Timing below is kept by the service." }),
+      [...new Set(rows.map((row) => row.group))].flatMap((name) => rows.filter((row) => row.group === name)).map((row) => {
+        const input = h("input", { type: "number", min: row.min, max: row.max, value: row.value, "aria-label": row.label });
+        const send = async (value) => {
+          try { draw(await call("/timing", { [row.key]: value })); await load(true); } catch (error) { fault(error.message); }
+        };
+        input.addEventListener("change", () => send(Number(input.value)));
+        const head = row.group !== group ? h("div", { class: "tgroup", text: "Timing: " + row.group }) : null;
+        group = row.group;
+        return [head, h("div", { class: "trow" }, h("span", { text: row.label }), input, h("span", { text: row.unit }),
+          h("button", { type: "button", text: "Reset", onclick: () => send(row.default) })), h("p", { class: "thelp", text: row.help })];
+      }), h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
   };
   try { draw(await call("/timing")); dialog.showModal(); } catch (error) { fault(error.message); }
 }
@@ -1038,12 +1063,6 @@ function render() {
     render();
   });
   $("#game-filter").hidden = ui.doc.games.length < 2;
-  seg($("#units"), [["metric", "Metric"], ["imperial", "Imperial"]], ui.units, (key) => {
-    ui.units = key;
-    localStorage.setItem("pn-units", key);
-    live.built = false;
-    render();
-  });
   renderSeat();
   renderLamps();
   renderLookback();
@@ -1061,7 +1080,7 @@ document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-form]");
   if (button && ui.doc) FORMS[button.dataset.form]();
 });
-$("#timing-open").addEventListener("click", openTiming);
+$("#settings-open").addEventListener("click", openSettings);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 let resizeTimer = null;
 addEventListener("resize", () => {
