@@ -1629,18 +1629,21 @@ const FORMS = {
 
 // Library: shipped lessons, drills and setup lessons in categories that fold, with filters and search.
 async function openLibrary() {
-  const dialog = $("#library");
+  const dialog = $("#library"), scroll = dialog.open ? dialog.scrollTop : ui.libraryScroll || 0;
+  ui.libraryScroll = 0;
   if (!ui.library || ui.libraryRev !== ui.doc.rev) {
     try { ui.library = await call("/api/library"); } catch (error) { fault(error.message); return; }
     ui.libraryRev = ui.doc.rev;
   }
-  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [], view: "items", hidden: false, state: "" });
+  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [], subs: [], view: "items", hidden: false, state: "" });
+  pick.subs = pick.subs || [];
+  const aside = () => { ui.libraryScroll = dialog.scrollTop; dialog.close(); };
   const write = !ui.doc.read_only, again = async () => { ui.library = null; await openLibrary(); };
   const tops = () => [...new Set(lib.items.map((one) => one.path[0]))];
   const subsOf = (top) => [...new Set(lib.items.filter((one) => one.path[0] === top).map((one) => one.path[1]))];
   const then = (work) => async (v) => { await work(v); ui.library = null; setTimeout(openLibrary); };
   const itemForm = (one) => {
-    dialog.close();
+    aside();
     openForm(one ? "Edit " + one.title : "New library item", [
       { key: "kind", label: "Kind", type: "select", options: Object.entries(lib.kinds), value: one ? one.kind : "drill" },
       { key: "top", label: "Category", value: one ? one.path[0] : "", list: tops },
@@ -1654,7 +1657,7 @@ async function openLibrary() {
       { kind: v.kind, top: v.top, sub: v.sub, level: v.level, title: v.title, text: v.text, criterion: v.criterion })), one ? "Save item" : "Add item");
   };
   const moveForm = (one) => {
-    dialog.close();
+    aside();
     openForm("Move " + one.title, [
       { key: "top", label: "Category", value: one.path[0], list: tops },
       { key: "sub", label: "Subcategory", value: one.path[1], list: (v) => subsOf(v.top) },
@@ -1667,7 +1670,7 @@ async function openLibrary() {
     try { await call("/api/library/done", { item: one.id, done: !one.done }); await again(); } catch (error) { fault(error.message); }
   };
   const resetForm = () => {
-    dialog.close();
+    aside();
     const marked = lib.items.filter((one) => one.done).length;
     openForm("Clear every done mark?", [{ key: "about", type: "note",
       label: marked + (marked === 1 ? " item is" : " items are") + " marked done. Plan steps keep their status." }],
@@ -1725,7 +1728,11 @@ async function openLibrary() {
       } }, h("summary", { text: top + " (" + tally(shown.filter((one) => one.path[0] === top)) + ")" }),
         subs.map((sub) => {
           const list = shown.filter((one) => one.path[0] === top && one.path[1] === sub);
-          return h("details", { class: "lib-sub", open: pick.find ? true : null }, h("summary", { text: sub + " (" + tally(list) + ")" }),
+          const key = top + "\n" + sub;
+          return h("details", { class: "lib-sub", open: pick.find || pick.subs.includes(key) ? true : null, ontoggle: (event) => {
+            if (pick.find) return;
+            pick.subs = event.target.open ? [...new Set([...pick.subs, key])] : pick.subs.filter((name) => name !== key);
+          } }, h("summary", { text: sub + " (" + tally(list) + ")" }),
             h("ul", {}, list.map(item)));
         }));
     }) : empty("Nothing in the library matches."));
@@ -1740,6 +1747,7 @@ async function openLibrary() {
     h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
   draw();
   if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = scroll;
 }
 function checkMark() {
   return s("svg", { class: "lib-check", width: 14, height: 14, viewBox: "0 0 14 14", role: "img", "aria-label": "Done" },
