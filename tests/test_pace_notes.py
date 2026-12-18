@@ -494,6 +494,8 @@ class Rows(unittest.TestCase):
         self.assertEqual(json.loads(mine["steps"])[0]["which"], {"runs": "clean"}, "a stage of this panel stays out of a regimen")
 
     def test_step_calendar_sources(self):
+        seat = self.panel.add_plan({"lesson": "seat-time-week"}, "test")
+        self.assertEqual(json.loads(seat["which"]), {"fill": "seat", "since": "added"}, "seat time from the library item")
         rig = self.panel.add_plan({"title": "Force feedback", "which": {"fill": "changes", "kind": "rig"}}, "test")
         self.assertEqual(json.loads(rig["which"]), {"fill": "changes", "kind": "rig"})
         self.assertIsNone(self.panel.add_plan({"title": "Plain", "which": {"fill": "runs"}}, "test")["which"], "runs is the default")

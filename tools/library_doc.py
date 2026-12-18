@@ -31,6 +31,10 @@ def render(lib):
             out += ["### " + sub, ""]
             for item in (one for one in items if one["path"] == [top, sub]):
                 tags = [kinds[item["kind"]].lower(), "level %d" % item["level"]] + (["for " + " or ".join(item["drive"])] if item.get("drive") else [])
+                fill = (item.get("which") or {}).get("fill")
+                if fill:
+                    tags.append("calendar of " + {"seat": "seat time", "notes": "notes"}.get(fill) if fill != "changes"
+                                else "calendar of %s changes" % (item["which"].get("kind") or "setup and rig"))
                 out += ["**%s**, %s, id `%s`" % (item["title"], ", ".join(tags), item["id"]), "", item["text"], ""]
                 if item.get("criterion"):
                     out += ["Move on when: " + item["criterion"], ""]

@@ -320,7 +320,7 @@ Hold the wheel at nine and three with relaxed fingers and let the force feedback
 
 Move on when: A stage where your forearms do not tire.
 
-**Breaks between runs**, lesson, level 1, id `breaks`
+**Breaks between runs**, lesson, level 1, calendar of seat time, id `breaks`
 
 Stand up for a few minutes every 45 to 60 minutes of driving, drink some water, and look at something far away.
 
@@ -328,19 +328,19 @@ Move on when: A week where every sitting over an hour had a break.
 
 ### Rig
 
-**Force feedback strength**, setup lesson, level 2, id `ffb-level`
+**Force feedback strength**, setup lesson, level 2, calendar of rig changes, id `ffb-level`
 
 Raise force feedback until you can feel the front tyres lose grip, and lower it if the wheel clips or tires you out. Most bases show clipping in their own software. Note each change in the panel.
 
 Move on when: A level where a slide is felt before it is seen, with no clipping on bumps.
 
-**Wheel rotation**, setup lesson, level 2, id `wheel-rotation`
+**Wheel rotation**, setup lesson, level 2, calendar of rig changes, id `wheel-rotation`
 
 Match the wheel's rotation to the car's real lock, often 540 to 900 degrees for rally cars, or let the game set it. A lower rotation makes catching slides quicker, at the cost of finer control.
 
 Move on when: Slides caught without hand-over-hand steering in most corners.
 
-**Brake pedal pressure**, setup lesson, level 2, id `brake-pedal-feel`
+**Brake pedal pressure**, setup lesson, level 2, calendar of rig changes, id `brake-pedal-feel`
 
 Set the brake to reach full at a firm push you can hold for a long stop. A load cell pedal braking by pressure is easier to repeat than one braking by travel.
 
@@ -348,7 +348,7 @@ Move on when: Threshold stops repeat within a car length.
 
 ### Habits
 
-**Regular seat time**, lesson, level 2, id `seat-time-week`
+**Regular seat time**, lesson, level 2, calendar of seat time, id `seat-time-week`
 
 Short sittings several times a week build skill faster than one long one. Aim for steady weekly time on the panel's calendar.
 
@@ -370,19 +370,19 @@ Say which happens, and at which phase: entry under braking, middle at steady spe
 
 Move on when: You can name the phase of the car's worst habit on a known stage.
 
-**One change at a time**, setup lesson, level 2, id `one-change`
+**One change at a time**, setup lesson, level 2, calendar of setup and rig changes, id `one-change`
 
 Change one setting, drive the same stage and car twice, and give the change a verdict in the panel. Two changes at once cannot be told apart.
 
 Move on when: Five changes in the panel, each with a verdict.
 
-**Keep a baseline**, setup lesson, level 2, id `baseline-setup`
+**Keep a baseline**, setup lesson, level 2, calendar of setup changes, id `baseline-setup`
 
 Save the game's default or a known good setup as your baseline, and return to it when a run of changes goes nowhere.
 
 Move on when: A named baseline saved in the game for each car you drive often.
 
-**Telemetry before and after**, setup lesson, level 3, id `trace-for-setup`
+**Telemetry before and after**, setup lesson, level 3, calendar of setup changes, id `trace-for-setup`
 
 Use the run trace and Sliding figure to compare runs before and after a change. A car that slides more on exits after a change shows it in heading against travel.
 
@@ -390,13 +390,13 @@ Move on when: A change whose verdict cites a figure from the trace.
 
 ### Anti-roll bars
 
-**Anti-roll bars for balance**, setup lesson, level 3, id `arb-balance`
+**Anti-roll bars for balance**, setup lesson, level 3, calendar of setup changes, id `arb-balance`
 
 A stiffer front bar or softer rear bar gives more understeer in the middle of corners. A softer front or stiffer rear gives more oversteer. Move one step and test.
 
 Move on when: Mid-corner balance moves the way you meant after one step.
 
-**Softer bars on rough gravel**, setup lesson, level 3, id `arb-loose`
+**Softer bars on rough gravel**, setup lesson, level 3, calendar of setup changes, id `arb-loose`
 
 On rough loose stages, softer bars let each wheel follow the ground and keep grip. On smooth tarmac, stiffer bars sharpen the response.
 
@@ -404,25 +404,25 @@ Move on when: A rough stage with fewer slides from bumps after softening the bar
 
 ### Springs and dampers
 
-**Spring rate by surface**, setup lesson, level 3, id `springs-surface`
+**Spring rate by surface**, setup lesson, level 3, calendar of setup changes, id `springs-surface`
 
 Softer springs suit bumpy gravel and snow. Stiffer springs suit smooth tarmac. Changing one end only moves the balance as the bars do.
 
 Move on when: The car lands from crests without bottoming on a rough stage.
 
-**Bump damping**, setup lesson, level 4, id `damper-bump`
+**Bump damping**, setup lesson, level 4, calendar of setup changes, id `damper-bump`
 
 Too little bump damping lets the car bottom out over big hits. Too much makes it skip over small bumps. Change in steps and drive the roughest stretch you know.
 
 Move on when: No bottoming and no skipping on that stretch.
 
-**Rebound damping**, setup lesson, level 4, id `damper-rebound`
+**Rebound damping**, setup lesson, level 4, calendar of setup changes, id `damper-rebound`
 
 Too much rebound stops the wheel returning to the ground over a series of bumps, and the car sinks and loses grip. Too little lets it bounce and float.
 
 Move on when: The car stays settled through a run of bumps.
 
-**Ride height**, setup lesson, level 3, id `ride-height`
+**Ride height**, setup lesson, level 3, calendar of setup changes, id `ride-height`
 
 Raise the car for jumps and rough gravel so it does not hit the ground. Lower it on smooth tarmac for less body roll. Keep front and rear changes equal unless you mean to move the balance.
 
@@ -430,19 +430,19 @@ Move on when: No underbody hits on the roughest stage you drive.
 
 ### Differentials
 
-**Locking under power**, setup lesson, level 4, id `diff-power`
+**Locking under power**, setup lesson, level 4, calendar of setup changes, id `diff-power`
 
 More locking under power puts more traction down out of slow corners, and can make the car push in the middle of corners. Less locking lets it turn more freely and spin an inside wheel. Change in small steps.
 
 Move on when: Exits from slow corners improve in the trace with no new push mid-corner.
 
-**Locking off throttle**, setup lesson, level 4, id `diff-coast`
+**Locking off throttle**, setup lesson, level 4, calendar of setup changes, id `diff-coast`
 
 More locking off the throttle steadies the car into corners. Less lets it rotate on a lift. Use it to tune how the car turns in.
 
 Move on when: Turn-in behaves the way you meant after one step.
 
-**Centre split in four-wheel drive**, setup lesson, level 4, for awd, id `diff-centre`
+**Centre split in four-wheel drive**, setup lesson, level 4, for awd, calendar of setup changes, id `diff-centre`
 
 Sending more drive to the rear helps the car rotate on power. Sending more to the front steadies it and pulls it straight. Not every car lets you change it.
 
@@ -450,13 +450,13 @@ Move on when: Exit balance moves the way you meant after one step.
 
 ### Brakes
 
-**Brake bias**, setup lesson, level 3, id `brake-bias`
+**Brake bias**, setup lesson, level 3, calendar of setup changes, id `brake-bias`
 
 Bias to the front gives stable braking and more understeer on entry. Bias to the rear helps the car rotate on the brakes and locks the rear sooner. Move it a step at a time.
 
 Move on when: Entry rotation moves the way you meant with no rear lock in a straight line.
 
-**Brake pressure**, setup lesson, level 3, id `brake-pressure`
+**Brake pressure**, setup lesson, level 3, calendar of setup changes, id `brake-pressure`
 
 If you lock the wheels at the pedal travel you can control, lower brake pressure so full pedal sits just short of locking.
 
@@ -464,13 +464,13 @@ Move on when: Hard stops with full pedal and no lock.
 
 ### Gearing
 
-**Final drive**, setup lesson, level 3, id `final-drive`
+**Final drive**, setup lesson, level 3, calendar of setup changes, id `final-drive`
 
 A shorter final drive gives more pull in twisty stages and hits the limiter sooner. A longer one gives more top speed on fast stages. Aim to touch top gear's limit only at the fastest point of the stage.
 
 Move on when: The run trace reaches top gear near its highest speed with little time at the limiter.
 
-**Gears for slow corners**, setup lesson, level 4, id `gear-spacing`
+**Gears for slow corners**, setup lesson, level 4, calendar of setup changes, id `gear-spacing`
 
 Where a game allows each gear, set first and second so slow corners exit without a shift right after the apex.
 
@@ -478,13 +478,13 @@ Move on when: Hairpin exits need one shift less in the trace.
 
 ### Tyres
 
-**Tyre for the surface**, setup lesson, level 2, id `tyre-choice`
+**Tyre for the surface**, setup lesson, level 2, calendar of setup changes, id `tyre-choice`
 
 Choose the compound for the surface and the weather: softer for cold and wet, harder for heat and rough gravel that cuts tyres. Gravel, tarmac and snow tyres are not interchangeable.
 
 Move on when: A stage finished with the tyre you chose, noted in the panel.
 
-**Tyre pressure**, setup lesson, level 4, id `tyre-pressure`
+**Tyre pressure**, setup lesson, level 4, calendar of setup changes, id `tyre-pressure`
 
 Where pressures can be set, lower pressure gives a larger footprint and more grip on loose surfaces, and a vaguer response. Higher pressure sharpens response on tarmac.
 
@@ -492,13 +492,13 @@ Move on when: One change of pressure with a verdict in the panel.
 
 ### Alignment
 
-**Toe**, setup lesson, level 4, id `toe`
+**Toe**, setup lesson, level 4, calendar of setup changes, id `toe`
 
 Front toe-out sharpens turn-in and makes the car wander on straights. Rear toe-in steadies the rear. Small steps matter a lot here.
 
 Move on when: Turn-in sharper with no new wandering on straights.
 
-**Camber**, setup lesson, level 4, id `camber`
+**Camber**, setup lesson, level 4, calendar of setup changes, id `camber`
 
 More negative camber adds cornering grip on tarmac, and can cost braking and traction if overdone. Loose surfaces want less.
 
@@ -506,7 +506,7 @@ Move on when: A tarmac stage faster through medium corners with no longer stops.
 
 ### Steering
 
-**Steering lock and ratio**, setup lesson, level 3, id `steering-lock`
+**Steering lock and ratio**, setup lesson, level 3, calendar of setup changes, id `steering-lock`
 
 More steering lock helps tight hairpins and big slides. A quicker ratio needs less hand movement and makes the car nervous at speed.
 
@@ -516,13 +516,13 @@ Move on when: Hairpins taken without running out of lock.
 
 ### Sittings
 
-**Structure of a sitting**, lesson, level 3, id `session-structure`
+**Structure of a sitting**, lesson, level 3, calendar of seat time, id `session-structure`
 
 Warm up on a known stage, spend 20 minutes on one drill, drive two full stages at race pace, then read the look back before you stop.
 
 Move on when: Five sittings that follow the four parts.
 
-**Drill block**, drill, level 4, id `deliberate-block`
+**Drill block**, drill, level 4, calendar of notes, id `deliberate-block`
 
 Pick one corner type or one technique and drive it for a fixed time with no stage times in mind. Stop the block when the drill feels automatic or after 20 minutes.
 
@@ -536,13 +536,13 @@ Move on when: A new stage finished clean on all three runs, each faster than the
 
 ### Review
 
-**Weekly review**, lesson, level 3, id `weekly-review`
+**Weekly review**, lesson, level 3, calendar of notes, id `weekly-review`
 
 Once a week, read the panel's calendar, clean share and stage charts. Choose one thing to work on next week and add it to the plan.
 
 Move on when: Four weeks with one plan step added after each review.
 
-**Before an event**, lesson, level 5, id `event-prep`
+**Before an event**, lesson, level 5, calendar of setup changes, id `event-prep`
 
 In the days before an online event or a long rally, drive the event's surfaces and car type, settle your setup, and stop changing it the day before.
 
