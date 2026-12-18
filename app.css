@@ -244,3 +244,17 @@ dialog details .inner{display:grid;gap:12px}
   font-size:13px;box-shadow:0 3px 10px rgba(0,0,0,.25);display:none;z-index:5;font-variant-numeric:tabular-nums;max-width:320px}
 .tip b{font-weight:600}
 .tip div{white-space:nowrap}
+#library{width:min(760px,calc(100vw - 24px))}
+.lib-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lib-filters select,.lib-filters input{background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
+.lib-filters input{flex:1;min-width:10em}
+.lib-count{color:var(--text-muted);font-size:13px;white-space:nowrap}
+.lib-body{display:grid;gap:4px}
+#library details.lib-top>summary{font-weight:600;cursor:pointer}
+#library details.lib-sub{margin-left:14px}
+#library details.lib-sub>summary{cursor:pointer}
+.lib-body ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.lib-item{background:var(--surface-2);border:1px solid var(--hair);border-radius:4px;padding:8px 10px;display:grid;gap:4px}
+.lib-item p{margin:0;font-size:14px}
+.lib-head{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.lib-tags,.lib-rule{color:var(--text-secondary);font-size:13px}

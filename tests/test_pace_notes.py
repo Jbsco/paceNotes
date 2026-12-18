@@ -373,6 +373,33 @@ class Rows(unittest.TestCase):
         self.assertEqual([row["id"] for row in self.panel.listing("plan", {})], [ids[2], ids[0], ids[1]])
         self.assertEqual(self.panel.set_plan(ids[0], {"status": "active"})["status"], "active")
 
+    def test_library_items_are_sound(self):
+        lib = self.panel.library
+        self.assertGreater(len(lib["items"]), 60)
+        self.assertEqual({one["kind"] for one in lib["items"]}, set(lib["kinds"]))
+        self.assertTrue(all(str(one["level"]) in lib["levels"] and len(one["path"]) == 2 for one in lib["items"]))
+        self.assertEqual({one["path"][0] for one in lib["items"]} >= {"Driving", "Setup", "Routines"}, True)
+
+    def test_plan_step_from_library(self):
+        lib = self.panel.library
+        flick = next(one for one in lib["items"] if one["id"] == "scandinavian-flick")
+        step = self.panel.add_plan({"lesson": "scandinavian-flick", "game": "acr", "car": "131"}, "test")
+        self.assertEqual((step["title"], step["drill"], step["criterion"], step["lesson"]),
+                         (flick["title"], flick["text"], flick["criterion"], "scandinavian-flick"))
+        own = self.panel.add_plan({"lesson": "brake-bias", "title": "Bias on the 131"}, "test")
+        self.assertEqual((own["title"], own["lesson"]), ("Bias on the 131", "brake-bias"), "a title given wins")
+        self.assertEqual(self.problem(self.panel.add_plan, {"lesson": "no-such-item"}, "test").status, 404)
+
+    def test_library_is_checked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "library.json")
+            item = {"id": "a", "kind": "drill", "path": ["Driving", "Braking"], "level": 1, "title": "A", "text": "Brake."}
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"levels": {"1": "First"}, "kinds": {"drill": "Drill"}, "items": [item, dict(item, title="B")]}, fh)
+            with self.assertRaises(ValueError):
+                pace_notes.load_library(path)
+            self.assertEqual(pace_notes.load_library(os.path.join(folder, "none.json"))["items"], [])
+
     def test_delete_guard(self):
         self.panel.add_run({"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:00"}, "test")
         self.assertEqual(self.problem(self.panel.delete, {"table": "cars", "id": self.car["id"]}).status, 409)

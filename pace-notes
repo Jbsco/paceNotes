@@ -32,6 +32,10 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   changes [--kind setup|rig] [--limit N]
   plan add TITLE [--game G] [--car CAR] [--drill TEXT] [--until TEXT] [--status todo|active|done]
   plan set ID todo|active|done | plan move ID POSITION | plan
+  plan lesson ID [--game G] [--car CAR] [--status todo|active|done]
+                                          add a step from the library; ID is a library item's id
+  library [--kind drill|lesson|setup] [--level N] [--find TEXT]
+                                          lessons, drills and setup lessons that come with the panel
   note add TEXT [--kind lesson|goal|note] [--game G] [--car CAR] [--stage STAGE] [--at TIME]
   notes [--kind K] [--limit N]
   rally add GAME NAME [--car CAR] [--at TIME] [--note TEXT] | rally show ID | rallies
@@ -301,6 +305,22 @@ def cmd_run_counts(args):
                                                          for key in ("offs", "spins", "rolls")])))
 
 
+def cmd_plan_lesson(args):
+    body = given(args, "game", "car", "status")
+    body["lesson"] = args.id
+    show(args, call("/api/plan", body), said("plan step"))
+
+
+def cmd_library(args):
+    doc = call("/api/library")
+    items = [item for item in doc["items"] if (not args.kind or item["kind"] == args.kind)
+             and (not args.level or str(item["level"]) == str(args.level))
+             and (not args.find or args.find.lower() in (item["title"] + " " + item["text"] + " " + " ".join(item["path"])).lower())]
+    show(args, items, lambda rows: table(rows, [
+        ("ID", lambda r: r["id"]), ("LEVEL", lambda r: r["level"]), ("KIND", lambda r: r["kind"]),
+        ("CATEGORY", lambda r: " / ".join(r["path"])), ("TITLE", lambda r: r["title"])]))
+
+
 def cmd_change_verdict(args):
     body = given(args, "verdict", "note")
     show(args, call("/api/changes/%d/verdict" % args.id, body), lambda row: print("change %d: %s" % (
@@ -460,6 +480,8 @@ def build():
     leaf(plan, "add", cmd_plan_add, ("title",), ("game", "car", "drill", "until", "status"))
     leaf(plan, "set", cmd_plan_set, (whole, "status"))
     leaf(plan, "move", cmd_plan_move, (whole, ("position", {"type": int})))
+    leaf(plan, "lesson", cmd_plan_lesson, ("id",), ("game", "car", "status"))
+    leaf(top, "library", cmd_library, options=("kind", "level", "find"))
     leaf(branch("note"), "add", cmd_note_add, ("text",), ("kind", "game", "car", "stage", "at"))
     rally = branch("rally")
     leaf(rally, "add", cmd_rally_add, ("game", "name"), ("car", "at", "note"))

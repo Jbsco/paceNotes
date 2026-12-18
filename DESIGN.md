@@ -332,3 +332,11 @@ For All runs, each stretch gets its typical slip: each run's mean slip through t
 Rings mark stretches of 10 degrees or more on the map, over the colours of time to gain, so a ring on a dark stretch is time lost while sliding. We kept rings apart from colours because one path cannot show two values in one colour scale, and a second axis on the stretch chart would mislead.
 
 The sample data gives each trace a slip that grows with cornering load, and more at the trouble spots of slower runs. Its demo then shows rings where its runs lose time.
+
+## D41. Library of lessons and drills (2026-12-18)
+
+The panel comes with a library of lessons, drills and setup lessons in `library.json`, beside the program. Each item has an id, a kind, a category and subcategory, a level from 1 (first drives) to 5 (realistic training), a title, what to do, and a rule for when to move on. Some name the drive types they suit.
+
+We wrote each rule as something the panel can show where it could: clean runs, a time within a share of the best, coasting or Sliding in a trace, brake applications at a marker, a change with a verdict. Setup lessons say which way a change moves a car and ask for one change at a time, since games differ in what they let a driver change. Driving items follow common rally technique: threshold and trail braking, left-foot braking, weight transfer, pace notes and stage risk.
+
+The service reads the library at start and checks each item, and `GET /api/library` serves it. A plan step from the library keeps that item's id in `plan.lesson` and takes its title, drill and rule unless the request gives its own. The page opens it in a dialog with categories that fold, filters for level and kind, and a search. Read only devices and the demo site can read it and add nothing.
