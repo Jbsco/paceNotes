@@ -311,7 +311,7 @@ class Store:
         for table, column, kind in (("cars", "code", "TEXT"), ("stages", "code", "TEXT"), ("runs", "splits", "TEXT"),
                                     ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
-                                    ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER")):
+                                    ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -669,13 +669,20 @@ class Panel:
             if not game:
                 raise Problem("a car needs its game", "send game with car")
             car = self.resolve("cars", game, body.get("car"))
+        lesson = None
+        if body.get("lesson") not in (None, ""):
+            lesson = next((item for item in self.library["items"] if item["id"] == body.get("lesson")), None)
+            if not lesson:
+                raise Problem("library item %r is not known" % body.get("lesson"), "GET /api/library lists each item", 404)
+            body = dict({"title": lesson["title"], "drill": lesson["text"], "criterion": lesson.get("criterion")},
+                        **{key: value for key, value in body.items() if value not in (None, "")})
         last = self.store.one("SELECT max(pos) AS pos FROM plan")["pos"] or 0
         now = time.time()
         ident = self.store.insert("plan", {
             "pos": last + 1, "game": game, "car": car["id"] if car else None,
             "title": clean(body, "title", 120, True), "drill": clean(body, "drill", 600),
             "criterion": clean(body, "criterion", 300), "status": choice(body, "status", STATUSES) or "todo",
-            "who": who, "created": now, "changed": now})
+            "lesson": lesson["id"] if lesson else None, "who": who, "created": now, "changed": now})
         return self.row("plan", ident)
 
     def set_plan(self, ident, body):
@@ -1087,7 +1094,8 @@ class Panel:
                 "/api/runs/ID/rally": "rally (an id, or none to take the run out); optional leg (next one when left "
                                       "out), penalty",
                 "/api/rallies/ID/place": "position; optional field, note. For a result that no save keeps",
-                "/api/plan": "title; optional game, car, drill, criterion, status (%s)" % "/".join(STATUSES),
+                "/api/plan": "title, or lesson (a library id) that gives title, drill and criterion; optional game, car, drill, "
+                             "criterion, status (%s)" % "/".join(STATUSES),
                 "/api/plan/ID": "status and, or, pos (1 is first)",
                 "/api/notes": "text; optional kind (%s), game, car, stage, at" % "/".join(NOTE_KINDS),
                 "/api/rallies": "game, name; optional car, at, note",
