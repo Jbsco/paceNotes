@@ -331,8 +331,10 @@ class Rows(unittest.TestCase):
         later = self.panel.add_plan({"title": "Later", "game": "acr"}, "test")
         run = lambda car, **more: self.panel.add_run(dict({"game": "acr", "car": car, "stage": "hafren", "time": "8:00.000",
                                                            "again": True}, **more), "test")
+        habit = self.panel.add_plan({"title": "Regular seat time", "status": "active", "which": {"fill": "seat"}}, "test")
+        self.panel.set_plan(habit["id"], {"pos": 1})
         first = run("impreza")
-        self.assertEqual(first["step"], warm["id"], "the first active step that fits")
+        self.assertEqual(first["step"], warm["id"], "the first active step of runs that fits, past a seat time step")
         self.panel.set_plan(warm["id"], {"status": "done"})
         self.assertEqual(run("131")["step"], fiat["id"])
         self.assertIsNone(run("impreza")["step"], "no active step fits another car")
