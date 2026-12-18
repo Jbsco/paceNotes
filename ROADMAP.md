@@ -13,4 +13,3 @@ Mission: one place that shows whether sim driving practice is working, with seat
 ## Later
 
 - Runs that name their plan step, so a step without a car gets its own calendar.
-- Units toggle on the page between metric and imperial, with metric as its default.
