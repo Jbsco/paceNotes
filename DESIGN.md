@@ -155,3 +155,11 @@ The page uses its window's full width. Sections are placed in one, two or three 
 Column count comes from window width and from each section's least width, so no table needs sideways scrolling in its column. Sections are split between columns by a fixed nominal height for each, never by a measured height. A new row or an open trace therefore moves no section to another column.
 
 A run's trace keeps its map beside its plots at every width above 440 px, with that map sized as a share of the width. Long text of a run or a change is on a line of its own under that row, and plan steps reflow by their column's width.
+
+## D22. Sections arranged by the person (2026-12-17)
+
+This entry extends D19 and D21.
+
+Each titled section has a button beside its title that collapses it to that title. The Settings dialog lists every section with its place in the order and one of three states: shown, collapsed or hidden. Order, collapsed sections and hidden sections are kept by each browser.
+
+Hidden sections leave the column split of D21, and the rest are split again. A collapsed section keeps its place in its column, so collapsing one moves no other section to another column.
