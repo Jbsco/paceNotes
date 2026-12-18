@@ -26,7 +26,7 @@ fi
 mkdir -p "$(dirname "$unit")" "$(dirname "$bin")"
 cat > "$unit" <<UNIT
 [Unit]
-Description=Serve the Pace Notes panel on the loopback address
+Description=Serve the paceNotes panel on the loopback address
 
 [Service]
 Type=simple

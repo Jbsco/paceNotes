@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pace Notes service: store, seat time watch and HTTP API on the loopback address."""
+"""paceNotes service: store, seat time watch and HTTP API on the loopback address."""
 import datetime
 import glob
 import json
