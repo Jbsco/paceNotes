@@ -288,6 +288,12 @@ def build(path, now=None, seed=1977):
                   drill="Start each sitting with two runs at seventy percent before pushing.", criterion="two clean runs at the start of a sitting")
     for run in tonight["runs"]:
         db.execute("UPDATE runs SET step = ? WHERE id = ?", (warm, run["id"]))
+    insert("plan", pos=8, game="acr", title="Regular seat time", lesson="seat-time-week", status="active", which='{"fill":"seat"}',
+           drill="Drive three or more sittings a week, each with a warm-up and a cool-down.", criterion="Four weeks with at least three sittings each.",
+           changed=stamp(today - datetime.timedelta(days=30), 20))
+    insert("plan", pos=9, title="One change at a time", lesson="one-change", status="todo", which='{"fill":"changes"}',
+           drill="Change one setting, drive the same stage, and give the change a verdict.", criterion="Five changes in the panel, each with a verdict.",
+           changed=stamp(today - datetime.timedelta(days=30), 20))
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json"), encoding="utf-8") as fh:
         firsts = [item["id"] for item in json.load(fh)["items"] if item["level"] == 1][:7]
     for back_days, item in zip((80, 74, 66, 59, 47, 38, 21), firsts):

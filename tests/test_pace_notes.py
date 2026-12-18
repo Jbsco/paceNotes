@@ -493,6 +493,16 @@ class Rows(unittest.TestCase):
         mine = self.panel.add_regimen({"title": "Mine", "steps": [{"title": "A", "which": {"stage": 1, "runs": "clean"}}]}, "test")
         self.assertEqual(json.loads(mine["steps"])[0]["which"], {"runs": "clean"}, "a stage of this panel stays out of a regimen")
 
+    def test_step_calendar_sources(self):
+        seat = self.panel.add_plan({"lesson": "seat-time-week"}, "test")
+        self.assertEqual(json.loads(seat["which"]), {"fill": "seat", "since": "added"}, "seat time from the library item")
+        rig = self.panel.add_plan({"title": "Force feedback", "which": {"fill": "changes", "kind": "rig"}}, "test")
+        self.assertEqual(json.loads(rig["which"]), {"fill": "changes", "kind": "rig"})
+        self.assertIsNone(self.panel.add_plan({"title": "Plain", "which": {"fill": "runs"}}, "test")["which"], "runs is the default")
+        self.assertEqual(json.loads(self.panel.set_plan(rig["id"], {"which": {"fill": "notes"}})["which"]), {"fill": "notes"})
+        for body in ({"which": {"fill": "laps"}}, {"which": {"fill": "changes", "kind": "paint"}}):
+            self.problem(self.panel.set_plan, rig["id"], body)
+
     def test_library_of_your_own(self):
         mine = self.panel.add_lesson({"kind": "drill", "top": "My drills", "sub": "Hafren", "title": "Hafren North exits",
                                       "text": "Full throttle out of the two hairpins.", "which": {"stage": 3, "runs": "clean"}}, "test")

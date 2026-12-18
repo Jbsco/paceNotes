@@ -37,11 +37,19 @@ try {
   check("page is named paceNotes", seen.title === "paceNotes" && seen.name === "paceNotes", seen);
   check("seven sections stand in columns", seen.sections === 7, seen.sections);
   check("runs, days, plan, rallies, notes and changes are drawn",
-    seen.runs > 10 && seen.days > 300 && seen.steps === 7 && seen.rallies === 4 && seen.notes === 5 && seen.changes > 7, seen);
+    seen.runs > 10 && seen.days > 300 && seen.steps === 9 && seen.rallies === 4 && seen.notes === 5 && seen.changes > 7, seen);
   check("latest sitting sets runs against earlier ones", seen.sitting >= 2, seen.sitting);
   check("stage chart has its runs", seen.chart > 5, seen.chart);
   check("seat time counter has a value", /hours and minutes/.test(seen.total || ""), seen.total);
   check("nothing is wider than the window", seen.wide, seen.wide);
+  const fills = await read(`(() => {
+    const step = (title) => [...document.querySelectorAll("#plan li")].find((el) => (el.querySelector("h3") || {}).textContent?.startsWith(title));
+    const look = (li) => li && { which: li.querySelector("p.which").textContent,
+      lit: [...li.querySelectorAll(".pulse rect")].filter((rect) => rect.getAttribute("fill") !== "var(--heat-0)").length };
+    return { seat: look(step("Regular seat time")), change: look(step("One change at a time")) };
+  })()`);
+  check("plan steps fill their calendars from seat time and from changes", !!fills.seat && fills.seat.lit > 0
+    && /^Counts seat time of /.test(fills.seat.which) && !!fills.change && /^Counts setup and rig changes/.test(fills.change.which), fills);
 
   await press("#lookback button.quiet");
   await page.until("document.querySelectorAll('#trace .trace-body svg').length === 2");

@@ -68,6 +68,7 @@ TIMING = [
 DRIVES = ("fwd", "rwd", "awd")
 GEARS = ("auto", "sequential", "h-pattern", "paddles")
 RUN_KINDS = ("all", "finished", "clean")
+FILLS = ("runs", "seat", "changes", "notes")
 SINCE = ("any", "added")
 VERDICTS = ("better", "worse", "same")
 STATUSES = ("todo", "active", "done")
@@ -734,8 +735,9 @@ class Panel:
         return self.row("changes", row["id"])
 
     def which_of(self, which, game):
-        """Which runs fill a plan step's calendar: stage, runs (all, finished or clean), under a time, since the step
-        was added. Returns the stored text, or None when every part is left at its default."""
+        """What fills a plan step's calendar: runs, seat time, changes of a kind or notes, and for runs a stage, runs
+        (all, finished or clean) and a time to beat, since the step was added or ever. Returns the stored text, or None
+        when every part is left at its default."""
         if which in (None, "", {}):
             return None
         if isinstance(which, str):
@@ -746,6 +748,11 @@ class Panel:
         if not isinstance(which, dict):
             raise Problem("which is not an object", "send which as an object of stage, runs, under and since")
         out = {}
+        fill = choice(which, "fill", FILLS)
+        if fill and fill != "runs":
+            out["fill"] = fill
+        if fill == "changes" and which.get("kind") not in (None, ""):
+            out["kind"] = choice(which, "kind", CHANGE_KINDS)
         if which.get("stage") not in (None, ""):
             if not game:
                 raise Problem("a stage needs its game", "send game with which.stage")
@@ -1703,8 +1710,9 @@ class Panel:
                 "/api/rallies/ID/place": "position; optional field, note. For a result that no save keeps",
                 "/api/plan": "title, or lesson (a library id) that gives title, drill and criterion; optional game, car, drill, "
                              "criterion, status (%s)" % "/".join(STATUSES),
-                "/api/plan/ID": "status, pos (1 is first), game, car, or which: which runs fill the step's calendar, an object of "
-                                "stage, runs (%s), under (a stage time) and since (%s)" % ("/".join(RUN_KINDS), "/".join(SINCE)),
+                "/api/plan/ID": "status, pos (1 is first), game, car, or which: what fills the step's calendar, an object of "
+                                "fill (%s), kind (%s, for changes), stage, runs (%s), under (a stage time) and since (%s)"
+                                % ("/".join(FILLS), "/".join(CHANGE_KINDS), "/".join(RUN_KINDS), "/".join(SINCE)),
                 "/api/library/items": "kind, top, sub (category and subcategory), title, text; optional level (1 to 5), "
                                       "criterion, which: an item of your own",
                 "/api/library/items/own-N": "any of those fields: changes an item of your own",

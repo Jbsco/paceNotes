@@ -452,3 +452,11 @@ The page asks before an import, with the file's name and size and where the data
 The Storage dialog deletes captures and backups kept before restores. Captures get a box each and one Delete button for those selected, and each kept backup gets its own Delete. Both ask first, with how many files go and how large they are. `POST /api/storage/delete` takes their names, refuses a capture still being written, and deletes nothing when any name is refused.
 
 Rows already go one at a time with their own Delete buttons, and those ask too. We left out removing old traces, since on one panel the database is 0.4 MB against 125 MB of captures, so traces are not where the space is. Runs and traces made from a deleted capture stay, as they are kept in the database and not read from captures.
+
+## D54. Calendars of seat time, changes and notes (2026-12-18)
+
+A plan step's calendar counted runs only, so a step about seat time, the rig or setup had none, or one of runs that measured nothing it asked for. Its `which` now takes `fill`: runs, seat, changes or notes, with `kind` setup or rig for changes. Runs stays the default, so steps saved before keep their calendars.
+
+Library items name their source in the `which` they already pass to a step. Regular seat time, Breaks between runs and Structure of a sitting count seat time. Force feedback, wheel rotation and brake pedal count rig changes, most setup lessons count setup changes, One change at a time counts both, and drill blocks and weekly reviews count notes. `docs/library.md` names each source.
+
+Seat time is drawn in minutes a day with the steps of the seat time calendar of the page, and changes and notes by their count a day. Each calendar keeps to the step's game and car where a row names one, and to the days since the step was added where it says so. The summary line under a step gives the time in the seat and the sittings, or the changes and how many have a verdict, or the notes. The Calendar button sets the source, and `pace-notes plan runs --fill` does the same.
