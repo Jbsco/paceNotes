@@ -1919,14 +1919,70 @@ async function openStorage() {
         h("th", { text: "Ended" }), h("th", {})),
       shown.map((row) => h("tr", {}, write ? h("td", {}, pick(row)) : null, h("td", { class: "path", text: row.name }), h("td", { text: gameName(row.game) }),
         h("td", { class: "n", text: fmtBytes(row.bytes) }), h("td", { text: fmtWhen(row.at) }),
-        h("td", { class: "act" }, write ? h("a", { class: "quiet", href: "/api/storage/captures/" + encodeURIComponent(row.name),
-          download: row.name, text: "Download" }) : null))),
+        h("td", { class: "act" }, write ? keepButton(row, doc, dialog) : row.kept ? "kept" : null, " ",
+          write ? h("a", { class: "quiet", href: "/api/storage/captures/" + encodeURIComponent(row.name),
+            download: row.name, text: "Download" }) : null))),
       caps.files.length > shown.length ? h("tr", {}, h("td", { colspan: 6 }, h("button", { type: "button", text: "Show all " + caps.files.length,
         onclick: () => { ui.storageAll = true; openStorage(); } }))) : null)) : null,
     write && caps.files.length ? h("div", { class: "store-limit" }, removeSelected) : null,
+    keepingPart(doc, dialog, write),
     write ? backupPart(doc, dialog) : null,
     h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close", onclick: () => { ui.storageAll = false; } }))));
   if (!dialog.open) dialog.showModal();
+}
+function keepButton(row, doc, dialog) {
+  const age = doc.ageing, old = age.capture_days && row.at < Date.now() / 1000 - age.capture_days * 86400;
+  const send = async () => { await call("/api/storage/keep", { name: row.name, kept: !row.kept }); };
+  return h("button", { type: "button", class: "quiet write", text: row.kept ? "Kept" : "Keep",
+    title: row.kept ? "Kept past every limit. Click to let it go" : "Keep this capture past every limit", onclick: async () => {
+      if (row.kept && old) {
+        dialog.close();
+        openForm("Let this capture go?", [{ key: "about", type: "note", label: row.name + " is older than " + age.capture_days
+          + " days, so it goes as soon as it is let go." }], async () => { await send(); setTimeout(openStorage); }, "Let it go");
+        return;
+      }
+      try { await send(); await openStorage(); } catch (error) { fault(error.message); }
+    } });
+}
+function keepingText(age) {
+  return (age.capture_days ? "Captures are kept until " + age.capture_days + " days old or the size limit." : "Captures are kept until the size limit.")
+    + (age.trace_days ? " Whole traces are kept for " + age.trace_days + " days, then one row every " + age.trace_step + " m"
+      + (age.keep_best || age.keep_incidents ? ", except " + [age.keep_best ? "personal bests" : "", age.keep_incidents ? "runs with incidents" : ""]
+        .filter(Boolean).join(" and ") : "") + "." : " Whole traces are kept for good.");
+}
+function keepingPart(doc, dialog, write) {
+  const age = doc.ageing, traces = doc.traces;
+  const days = (value, label) => h("input", { type: "number", min: age.range_days[0], max: age.range_days[1], step: 1, value: value || "",
+    placeholder: "never", "aria-label": label });
+  const captureDays = days(age.capture_days, "Days captures are kept"), traceDays = days(age.trace_days, "Days whole traces are kept");
+  const step = h("select", { "aria-label": "Metres between rows of a thinned trace" },
+    age.steps.map((one) => h("option", { value: one, selected: one === age.trace_step, text: one + " m" })));
+  const box = (on, label) => { const input = h("input", { type: "checkbox", checked: on || null }); return [input, h("label", {}, input, " " + label)]; };
+  const [best, bestLabel] = box(age.keep_best, "Keep personal bests in full");
+  const [hurt, hurtLabel] = box(age.keep_incidents, "Keep runs with incidents in full");
+  const save = async () => {
+    const body = { capture_days: captureDays.value.trim() || null, trace_days: traceDays.value.trim() || null, trace_step: Number(step.value),
+      keep_best: best.checked, keep_incidents: hurt.checked };
+    let plan;
+    try { plan = await call("/api/storage/age", Object.assign({ dry: true }, body)); } catch (error) { fault(error.message); return; }
+    const now = plan.now;
+    if (!now.captures.files && !now.traces.traces) {
+      try { await call("/api/storage/age", body); await openStorage(); } catch (error) { fault(error.message); }
+      return;
+    }
+    dialog.close();
+    openForm("Remove and thin now?", [{ key: "about", type: "note", label: [
+      now.captures.files ? now.captures.files + (now.captures.files === 1 ? " capture, " : " captures, ") + fmtBytes(now.captures.bytes) + ", go for good." : "",
+      now.traces.traces ? now.traces.traces + (now.traces.traces === 1 ? " trace is" : " traces are") + " thinned to one row every " + body.trace_step
+        + " m, freeing " + fmtBytes(now.traces.saved) + ". Each keeps its figures, and its rows cannot come back." : ""].filter(Boolean).join(" ") }],
+    async () => { await call("/api/storage/age", body); setTimeout(openStorage); }, "Save and apply");
+  };
+  return [h("h3", { text: "Keeping" }),
+    h("p", { class: "store-use", text: keepingText(age) + " Traces: " + traces.count + ", " + fmtBytes(traces.bytes) + ", " + traces.thinned + " thinned." }),
+    write ? h("div", { class: "store-keep" },
+      h("label", {}, "Delete captures older than ", captureDays, " days"),
+      h("label", {}, "Thin traces older than ", traceDays, " days to one row every ", step),
+      h("div", { class: "store-limit" }, bestLabel, hurtLabel, h("button", { type: "button", class: "write", text: "Save keeping", onclick: save }))) : null];
 }
 function removeFiles(dialog, names, title, about) {
   dialog.close();
@@ -1936,7 +1992,7 @@ function removeFiles(dialog, names, title, about) {
   }, "Delete for good");
 }
 function backupPart(doc, dialog) {
-  const caps = doc.captures, withCaptures = h("input", { type: "checkbox" });
+  const caps = doc.captures, withCaptures = h("input", { type: "checkbox", "aria-label": "Include captures" });
   const link = h("a", { class: "button", href: "/api/storage/backup", download: "", text: "Export backup" });
   withCaptures.onchange = () => { link.href = "/api/storage/backup" + (withCaptures.checked ? "?captures=1" : ""); };
   const file = h("input", { type: "file", accept: ".gz,.tar.gz,application/gzip", "aria-label": "Backup file to import", onchange: () => {
@@ -1955,7 +2011,7 @@ function backupPart(doc, dialog) {
   } });
   const kept = doc.backups.files;
   return [h("h3", { text: "Backup" }),
-    h("p", { class: "store-use", text: "A backup is one .tar.gz file of the database, the Settings intervals, the capture limit and the config. "
+    h("p", { class: "store-use", text: "A backup is one .tar.gz file of the database, the Settings intervals, the keeping settings and the config. "
       + "Importing one replaces the panel's rows and settings, and adds its captures that are missing here." }),
     h("div", { class: "store-limit" }, h("label", {}, withCaptures, " With captures, " + fmtBytes(caps.bytes)), link,
       h("label", { class: "filebutton write" }, "Import backup", file)),
