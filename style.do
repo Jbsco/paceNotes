@@ -16,7 +16,7 @@ if command -v node >/dev/null 2>&1; then
 else
     echo "  node not found - app.js not checked"
 fi
-for f in install-service.sh bridge/build.sh style.do test.do verify.do; do
+for f in install-service.sh bridge/build.sh packaging/*.sh style.do test.do verify.do; do
     bash -n "$f" || FAIL=1
 done
 
