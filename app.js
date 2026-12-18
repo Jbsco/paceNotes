@@ -1182,7 +1182,8 @@ function renderPlan() {
     const at = order.indexOf(item.id);
     return h("li", { class: item.status }, switches,
       h("div", { class: "what" },
-        h("h3", {}, item.title, item.car ? h("span", { class: "car", text: "  " + cars.get(item.car).name }) : null),
+        h("h3", {}, item.title, item.car ? h("span", { class: "car", text: "  " + cars.get(item.car).name }) : null,
+          item.lesson ? h("span", { class: "car", text: "  from the library" }) : null),
         item.drill ? h("p", { text: item.drill }) : null,
         item.criterion ? h("p", { text: "Move on when: " + item.criterion }) : null,
         item.car ? h("p", { text: (runs.length ? runs.length + (runs.length === 1 ? " run" : " runs") : "No runs yet") + (counted.length
@@ -1409,14 +1410,15 @@ const FORMS = {
     { key: "why", label: "Why", type: "area" },
     { key: "at", label: "When", type: "when", help: "Empty means now." },
   ], (v) => call("/api/changes", trimmed({ kind: v.kind, area: v.area, was: v.was, now: v.now, game: v.game, car: v.game ? v.car : "", why: v.why, at: v.at })), "Save change"),
-  plan: () => openForm("Add a step", [
-    { key: "title", label: "Step", help: "Such as a car to drive next, or one habit to build." },
+  plan: (lesson) => openForm(lesson ? "Add a step from the library" : "Add a step", [
+    { key: "title", label: "Step", help: "Such as a car to drive next, or one habit to build.", value: lesson ? lesson.title : null },
     { key: "game", label: "Game", type: "select", options: gameOptions(true), value: ui.game === "all" ? "" : ui.game },
     { key: "car", label: "Car", type: "select", options: carOptions([["", "No car"]]), show: (v) => v.game !== "" },
-    { key: "drill", label: "Drill", type: "area" },
-    { key: "criterion", label: "Move on when", help: "Empty means no rule." },
+    { key: "drill", label: "Drill", type: "area", value: lesson ? lesson.text : null },
+    { key: "criterion", label: "Move on when", help: "Empty means no rule.", value: lesson ? lesson.criterion : null },
     { key: "status", label: "Status", type: "select", options: [["todo", "To do"], ["active", "Active"], ["done", "Done"]] },
-  ], (v) => call("/api/plan", trimmed({ title: v.title, game: v.game, car: v.game ? v.car : "", drill: v.drill, criterion: v.criterion, status: v.status })), "Save step"),
+  ], (v) => call("/api/plan", trimmed({ title: v.title, game: v.game, car: v.game ? v.car : "", drill: v.drill, criterion: v.criterion,
+    status: v.status, lesson: lesson ? lesson.id : "" })), "Save step"),
   note: () => openForm("Add a note", [
     { key: "kind", label: "Kind", type: "select", options: [["lesson", "Lesson"], ["goal", "Goal"], ["note", "Note"]] },
     { key: "text", label: "Text", type: "area" },
@@ -1431,6 +1433,59 @@ const FORMS = {
   ], (v) => call("/api/rallies", trimmed({ game: v.game, name: v.name, car: v.car, at: v.at, note: v.note })), "Save rally"),
 };
 
+// Library: shipped lessons, drills and setup lessons in categories that fold, with filters and search.
+async function openLibrary() {
+  const dialog = $("#library");
+  if (!ui.library) {
+    try { ui.library = await call("/api/library"); } catch (error) { fault(error.message); return; }
+  }
+  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [] });
+  const levels = Object.entries(lib.levels), kinds = Object.entries(lib.kinds);
+  const level = h("select", { "aria-label": "Level" }, h("option", { value: "", text: "Every level" }),
+    levels.map(([key, name]) => h("option", { value: key, text: key + ". " + name, selected: key === pick.level })));
+  const kind = h("select", { "aria-label": "Kind" }, h("option", { value: "", text: "Every kind" }),
+    kinds.map(([key, name]) => h("option", { value: key, text: name + "s", selected: key === pick.kind })));
+  const find = h("input", { type: "search", placeholder: "Find", "aria-label": "Find in the library", value: pick.find });
+  const body = h("div", { class: "lib-body" }), count = h("span", { class: "lib-count" });
+  const item = (one) => h("li", { class: "lib-item" },
+    h("div", { class: "lib-head" }, h("b", { text: one.title }),
+      h("span", { class: "lib-tags", text: lib.kinds[one.kind] + ", level " + one.level + ", " + lib.levels[one.level]
+        + (one.drive && one.drive.length ? ", " + one.drive.join(" or ") : "") })),
+    h("p", { text: one.text }), one.criterion ? h("p", { class: "lib-rule", text: "Move on when: " + one.criterion }) : null,
+    ui.doc.read_only ? null : h("div", { class: "buttons" }, h("button", { type: "button", class: "write", text: "Add to plan", onclick: () => {
+      dialog.close();
+      FORMS.plan(one);
+    } })));
+  const draw = () => {
+    Object.assign(pick, { level: level.value, kind: kind.value, find: find.value.trim().toLowerCase() });
+    const shown = lib.items.filter((one) => (!pick.level || String(one.level) === pick.level) && (!pick.kind || one.kind === pick.kind)
+      && (!pick.find || (one.title + " " + one.text + " " + one.path.join(" ")).toLowerCase().includes(pick.find)));
+    count.textContent = shown.length + " of " + lib.items.length;
+    const tops = [...new Set(shown.map((one) => one.path[0]))];
+    put(body, shown.length ? tops.map((top) => {
+      const subs = [...new Set(shown.filter((one) => one.path[0] === top).map((one) => one.path[1]))];
+      const open = pick.find || pick.open.includes(top);
+      return h("details", { class: "lib-top", open: open || null, ontoggle: (event) => {
+        pick.open = event.target.open ? [...new Set([...pick.open, top])] : pick.open.filter((name) => name !== top);
+      } }, h("summary", { text: top + " (" + shown.filter((one) => one.path[0] === top).length + ")" }),
+        subs.map((sub) => {
+          const list = shown.filter((one) => one.path[0] === top && one.path[1] === sub);
+          return h("details", { class: "lib-sub", open: pick.find ? true : null }, h("summary", { text: sub + " (" + list.length + ")" }),
+            h("ul", {}, list.map(item)));
+        }));
+    }) : empty("Nothing in the library matches."));
+  };
+  [level, kind].forEach((el) => { el.onchange = draw; });
+  find.oninput = draw;
+  put(dialog, h("form", { method: "dialog" },
+    h("h3", { text: "Library" }),
+    h("p", { class: "thelp", text: "Lessons, drills and setup lessons, from first drives to realistic training. Add any of them to the plan as a step." }),
+    h("div", { class: "lib-filters" }, level, kind, find, count),
+    body,
+    h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
+  draw();
+  if (!dialog.open) dialog.showModal();
+}
 async function openSettings() {
   const dialog = $("#settings");
   const draw = (rows, keep) => {
@@ -1640,6 +1695,7 @@ document.addEventListener("click", (event) => {
   if (fold && ui.doc) setParts((now) => { now.folded = now.folded.includes(id) ? now.folded.filter((other) => other !== id) : now.folded.concat(id); });
 });
 $("#settings-open").addEventListener("click", openSettings);
+$("#open-library").addEventListener("click", () => { if (ui.doc) openLibrary(); });
 $("#update").addEventListener("click", applyUpdate);
 document.addEventListener("visibilitychange", () => { if (document.hidden) liveClose(); else load(); });
 let resizeTimer = null;

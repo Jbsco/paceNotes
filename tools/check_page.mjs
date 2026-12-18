@@ -83,6 +83,32 @@ try {
   await press("#settings .seg button", "Amber");
   await page.evaluate("document.querySelector('#settings').close()");
 
+  await press("#open-library");
+  await page.until("document.querySelector('#library').open && document.querySelectorAll('#library details.lib-top').length > 2");
+  const lib = await read(`(async () => {
+    const tops = document.querySelectorAll("#library details.lib-top").length, all = document.querySelector("#library .lib-count").textContent;
+    const find = document.querySelector("#library input[type=search]");
+    find.value = "flick";
+    find.dispatchEvent(new Event("input"));
+    await new Promise((go) => setTimeout(go, 100));
+    const items = [...document.querySelectorAll("#library .lib-item")].filter((el) => el.offsetParent !== null);
+    return { tops, all, found: items.length, title: items[0] && items[0].querySelector("b").textContent,
+      adds: [...document.querySelectorAll("#library button.write")].filter((el) => el.offsetParent !== null).length };
+  })()`);
+  check("library opens in categories and finds a drill", lib.tops >= 3 && /^\d+ of \d+$/.test(lib.all) && lib.found === 1
+    && lib.title === "Scandinavian flick", lib);
+  if (kind === "service") {
+    check("a library drill can be added to the plan", lib.adds === 1, lib);
+    const steps = await read("document.querySelectorAll('#plan li').length");
+    await press("#library button.write");
+    await page.until("document.querySelector('#form').open && document.querySelector('#form input').value === 'Scandinavian flick'");
+    await page.evaluate("document.querySelector('#form button.primary').click()");
+    await page.until(`document.querySelectorAll('#plan li').length === ${steps + 1}`);
+    check("its step shows in the plan from the library", await read("[...document.querySelectorAll('#plan h3')].some((el) => /Scandinavian flick.*from the library/.test(el.textContent))"), true);
+  } else {
+    check("library offers no add where the page is read only", lib.adds === 0, lib);
+    await page.evaluate("document.querySelector('#library').close()");
+  }
   if (kind === "service") {
     const writes = await read(`{ forms: ${count("[data-form]")}, counts: ${count("#runs button.write")} }`);
     check("write controls are shown", writes.forms >= 6 && writes.counts >= 10, writes);
