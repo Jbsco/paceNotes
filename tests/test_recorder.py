@@ -122,12 +122,56 @@ class Incidents(unittest.TestCase):
         now, clock, x, _ = self.feed(f, now, clock, x, 4)
         _, _, _, ended = drive(f, now, clock, 3, x=x, running=False)
         self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (1, 2, 1))
+        marks = ended[0]["incidents"]
+        self.assertEqual([kind for _, kind, _ in marks], ["roll", "spin", "spin", "off"], "each counted one is marked")
+        self.assertEqual(marks, sorted(marks), "in the order they came")
+        self.assertAlmostEqual(marks[0][0], 5.05, places=2, msg="at the stage clock of the first reading past 70 degrees")
 
     def test_no_attitude_counts_nothing(self):
         f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
         now, clock, x, ended = drive(f, now, clock, 10)
         now, clock, x, ended = drive(f, now, clock, 3, x=x, running=False)
         self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (None, None, None))
+        self.assertIsNone(ended[0]["incidents"])
+
+
+def straight(stop=None, longer=0.0):
+    """A 1.5 km trace at 72 km/h along x, as rows of 5 m. A stop at 500 m adds 10 s, with slow rows from 495 to 525 m.
+
+    longer adds to the distance driven after the stop, as a trip off the road would, while x stays on the road.
+    """
+    slow = {495: 30.0, 500: 0.5, 505: 20.0, 510: 35.0, 515: 45.0, 520: 55.0, 525: 62.0}
+    rows = []
+    for m in range(0, 1505, 5):
+        late = stop is not None and m >= 500
+        rows.append([m + (longer if late else 0.0), m / 20.0 + (10.0 if late else 0.0),
+                     slow.get(m, 72.0) if stop is not None else 72.0, 0.5, 0.0, 0.0, "3", 4000, float(m), 0.0])
+    return rows
+
+
+class Costs(unittest.TestCase):
+    def test_stop_costs_its_seconds_against_a_reference(self):
+        lost = recorder.incident_costs(straight(True), [[35.0, "off", 500.0]], straight())
+        self.assertEqual(len(lost), 1)
+        self.assertEqual((lost[0]["kinds"], lost[0]["clock"], lost[0]["metres"]), (["off"], 35.0, 500.0))
+        self.assertEqual((lost[0]["from"], lost[0]["to"]), (490.0, 530.0), "from the last row at pace to the first back at it")
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1)
+
+    def test_stop_costs_its_seconds_against_the_speed_before(self):
+        lost = recorder.incident_costs(straight(True), [[35.0, "roll", 500.0]])
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1)
+        self.assertEqual(recorder.incident_costs(straight(True), [[0.5, "spin", 10.0]]), [], "no speed before it to judge by")
+
+    def test_reference_followed_along_its_path(self):
+        lost = recorder.incident_costs(straight(True, longer=40.0), [[35.0, "off", 500.0]], straight())
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1, msg="distance driven off the road is not stage")
+
+    def test_incidents_close_together_count_once(self):
+        lost = recorder.incident_costs(straight(True), [[35.0, "off", 500.0], [34.9, "roll", 500.0]], straight())
+        self.assertEqual(len(lost), 1)
+        self.assertEqual(lost[0]["kinds"], ["roll", "off"])
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1)
+        self.assertEqual(recorder.incident_costs(straight(), [], straight()), [])
 
 
 class Slips(unittest.TestCase):
@@ -405,6 +449,21 @@ class Records(unittest.TestCase):
         runs = self.panel.listing("runs", {})
         self.assertEqual((len(runs), runs[0]["id"], runs[0]["source"]), (1, ident, "save"))
         self.assertEqual(self.panel.trace(ident)["metres"], 5376.0)
+
+    def test_incident_marks_kept_with_trace_and_costed(self):
+        clean = self.panel.record("acr", dict(self.ended(time_ms=75000), trace=straight(), incidents=[]))
+        later = dict(self.ended(time_ms=85000, start=self.start + 900), trace=straight(True))
+        slow = self.panel.record("acr", dict(later, incidents=None))
+        self.assertIsNone(self.panel.trace(slow)["incidents"], "no marks, no costs")
+        self.panel.record("acr", dict(later, incidents=[[35.0, "off", 500.0]]), "acr-2.pncap.gz")
+        lost = self.panel.trace(slow)["incidents"]
+        self.assertEqual((lost["against"]["id"], lost["seconds"], lost["items"][0]["kinds"]), (clean, 10.0, ["off"]),
+                         "a capture read back marks a run that had none, costed against the faster run")
+        self.panel.record("acr", dict(later, incidents=[[20.0, "spin", 300.0]]), "acr-2.pncap.gz")
+        self.assertEqual(self.panel.trace(slow)["incidents"]["items"][0]["kinds"], ["off"], "marks once kept stay")
+        traced = self.panel.state()["traced"]
+        self.assertEqual((traced[slow]["lost_s"], "lost_s" in traced[clean]), (10.0, False))
+        self.assertIsNone(self.panel.trace(clean)["incidents"], "watched with none marked")
 
     def test_left_stage(self):
         self.assertIsNone(self.panel.record("acr", self.ended(finished=False, time_ms=12000)), "a short try is not kept")

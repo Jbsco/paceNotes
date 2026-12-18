@@ -67,6 +67,23 @@ try {
   check("all runs mark where the car slides", all.rings > 0 && /Most sliding:/.test(all.facts), { rings: all.rings });
   await press("#trace .trace-head .seg button", "One run");
   await page.until(count("#trace .trace-head select") + " > 0");
+  const hurt = await read(`(() => { const run = ui.doc.runs.find((r) => (ui.doc.traced[r.id] || {}).lost_s); return run && { id: run.id, stage: run.stage, car: run.car }; })()`);
+  const choose = (selector, value) => page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)});
+    el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event("change")); })()`);
+  if (hurt) {
+    await choose("#pick-stage", hurt.stage);
+    await choose("#pick-car", hurt.car);
+    await page.until(`[...document.querySelectorAll("#trace .trace-head select option")].some((el) => el.value === "${hurt.id}")`);
+    await choose("#trace .trace-head select", hurt.id);
+    await page.until("/Incidents cost about/.test((document.querySelector('#trace p.empty') || {}).textContent || '')");
+  }
+  const cost = hurt && await read(`{ facts: document.querySelector("#trace p.empty").textContent,
+    labels: [...document.querySelectorAll("#trace .trace-body > svg text")].filter((el) => /^(off|spin|roll).*, \\d+\\.\\d s$/.test(el.textContent)).length,
+    rings: [...document.querySelectorAll("#trace .trace-body div svg circle")].filter((el) => el.getAttribute("fill") === "none").length,
+    without: [...document.querySelectorAll("#progress svg line")].filter((el) => el.getAttribute("stroke-dasharray") === "2 3").length }`);
+  check("a run's trace shows the seconds each incident cost", !!cost && cost.labels >= 1 && cost.rings >= 1
+    && /Incidents cost about \d+\.\d s against the run of .*: \d+\.\d s for the (off|spin|roll)/.test(cost.facts), cost);
+  check("stage chart marks a run's time without its incidents", !!cost && cost.without >= 1, cost && cost.without);
 
   await press('[data-fold="notes"]');
   check("a section collapses", await read(`document.querySelector('[data-section="notes"]').classList.contains("folded")`), false);

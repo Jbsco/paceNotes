@@ -639,13 +639,14 @@ function renderProgress() {
   const set = runs.filter((run) => run.stage === ui.stage && run.car === ui.car).sort((a, b) => a.at - b.at || a.id - b.id);
   const head = h("h3", { text: stages.get(ui.stage).name + ", " + cars.get(ui.car).name });
   const done = set.filter((run) => run.finished), ref = [...set].reverse().find((run) => run.ref_ms != null);
+  const traced = ui.doc.traced || {}, lostMs = (run) => (run.finished && traced[run.id] && traced[run.id].lost_s ? traced[run.id].lost_s * 1000 : 0);
   renderTrace(set);
   if (!done.length) {
     put(box, head, empty("No finished run on this stage in this car yet."));
     return;
   }
   const width = Math.max(300, box.clientWidth - 28), height = 230, m = { l: 48, r: 132, t: 16, b: 28 };
-  const values = done.map((run) => run.time_ms).concat(ref ? [ref.ref_ms] : []);
+  const values = done.map((run) => run.time_ms - lostMs(run)).concat(done.map((run) => run.time_ms), ref ? [ref.ref_ms] : []);
   const low = Math.min(...values), high = Math.max(...values), room = Math.max((high - low) * 0.14, 2000);
   const y = (ms) => m.t + (height - m.t - m.b) * (1 - (ms - (low - room)) / (high - low + 2 * room));
   const x = (i) => set.length === 1 ? (m.l + width - m.r) / 2 : m.l + 14 + (width - m.r - m.l - 28) * i / (set.length - 1);
@@ -679,7 +680,12 @@ function renderProgress() {
   labels.forEach(([at, text]) => svg.append(s("text", { class: "ink", x: width - m.r + 8, y: at + 4, text })));
   const ring = s("circle", { r: 9, fill: "none", stroke: "var(--text-primary)", "stroke-width": 1.5, visibility: "hidden" });
   set.forEach((run, i) => {
-    const hit = incidents(run);
+    const hit = incidents(run), lost = lostMs(run);
+    if (lost) {
+      const low = y(run.time_ms - lost);
+      svg.append(s("line", { x1: x(i), x2: x(i), y1: y(run.time_ms), y2: low, stroke: "var(--text-muted)", "stroke-width": 1.5, "stroke-dasharray": "2 3" }),
+        s("line", { x1: x(i) - 5, x2: x(i) + 5, y1: low, y2: low, stroke: "var(--text-muted)", "stroke-width": 2 }));
+    }
     if (!run.finished) {
       const cx = x(i), cy = m.t + 8;
       svg.append(s("path", { d: "M" + (cx - 5) + "," + (cy - 5) + "l10,10m0,-10l-10,10", stroke: "var(--text-muted)", "stroke-width": 2 }));
@@ -689,7 +695,7 @@ function renderProgress() {
       svg.append(s("circle", { cx: x(i), cy: y(run.time_ms), r: 5.5, fill: "var(--series-1)", stroke: "var(--surface-2)", "stroke-width": 2 }));
     }
   });
-  const traced = ui.doc.traced || {}, open = !$("#trace").hidden;
+  const open = !$("#trace").hidden;
   set.forEach((run, i) => {
     const shown = open && run.id === ui.trace, other = open && run.id === ui.compare;
     if (shown || other) svg.append(s("circle", { cx: x(i), cy: run.finished ? y(run.time_ms) : m.t + 8, r: 9.5, fill: "none",
@@ -723,6 +729,7 @@ function renderProgress() {
       run.finished && run.time_ms > best ? h("div", { text: "+" + ((run.time_ms - best) / 1000).toFixed(3) + " s to best" }) : null,
       run.finished && run.ref_ms ? h("div", { text: gapText(run) + " to reference" }) : null,
       h("div", { text: hit == null ? "Offs not counted" : (run.offs || 0) + " offs, " + (run.spins || 0) + " spins, " + (run.rolls || 0) + " rolls" }),
+      lostMs(run) ? h("div", { text: "About " + (lostMs(run) / 1000).toFixed(1) + " s lost to them, " + fmtMs(run.time_ms - lostMs(run)) + " without" }) : null,
       run.focus ? h("div", { text: "Focus: " + run.focus }) : null,
       run.splits && JSON.parse(run.splits).length ? h("div", { text: "Splits " + JSON.parse(run.splits).map(fmtMs).join(", ") }) : null,
       traced[run.id] ? h("div", { text: run.id === ui.trace && open ? "Its trace is shown below" : "Click to show its trace" }) : null,
@@ -731,10 +738,17 @@ function renderProgress() {
   svg.addEventListener("mouseleave", () => { ring.setAttribute("visibility", "hidden"); tip(null); });
   put(box, head, svg, h("div", { class: "heat-legend" },
     h("span", {}, dot(true), "no offs, or not counted"), h("span", {}, dot(false), "with offs, spins or rolls"),
+    set.some(lostMs) ? h("span", {}, withoutMark(), "time without them, estimated") : null,
     set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null,
     open ? h("span", {}, ringed(true), "trace shown below") : null,
     open && ui.compare ? h("span", {}, ringed(false), "compared with it") : null));
 }
+function withoutMark() {
+  return s("svg", { width: 14, height: 20, "aria-hidden": "true" },
+    s("line", { x1: 7, x2: 7, y1: 3, y2: 16, stroke: "var(--text-muted)", "stroke-width": 1.5, "stroke-dasharray": "2 3" }),
+    s("line", { x1: 2, x2: 12, y1: 17, y2: 17, stroke: "var(--text-muted)", "stroke-width": 2 }));
+}
+const kindsText = (item) => item.kinds.join(" and ");
 function ringed(shown) {
   return s("svg", { width: 20, height: 20, "aria-hidden": "true" },
     s("circle", { cx: 10, cy: 10, r: 3.5, fill: "var(--series-1)" }),
@@ -814,7 +828,7 @@ function renderLookback() {
 }
 const traces = new Map();
 async function traceOf(run) {
-  const key = [run.id, run.at, run.time_ms, run.created].join(":");
+  const key = [run.id, run.at, run.time_ms, run.created, ((ui.doc.traced || {})[run.id] || {}).lost_s].join(":");
   if (!traces.has(key)) traces.set(key, await call("/api/runs/" + run.id + "/trace"));
   return traces.get(key);
 }
@@ -881,6 +895,12 @@ async function renderTrace(set) {
     svg.append(s("text", { class: "ink", x: m.l, y: tops[i] + 11, text: name }),
       s("line", { x1: m.l, x2: width - m.r, y1: b.y1, y2: b.y1, stroke: "var(--edge)" }));
   });
+  const lost = main.incidents && main.incidents.items.length ? main.incidents : null;
+  const lostAt = (metres) => (lost ? lost.items.find((item) => item.from <= metres && metres <= item.to) : null);
+  if (lost) {
+    lost.items.forEach((item) => svg.append(s("rect", { x: x(item.from), width: Math.max(2, x(item.to) - x(item.from)), y: band(0).y0,
+      height: band(bands.length - 1).y1 - band(0).y0, fill: "var(--text-primary)", opacity: 0.08 })));
+  }
   const line = (points, stroke, w) => s("path", { d: "M" + points.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L"),
     fill: "none", stroke, "stroke-width": w, "stroke-linejoin": "round" });
   const tick = (i, value, y, text) => svg.append(s("line", { x1: m.l, x2: width - m.r, y1: y, y2: y, stroke: "var(--hair)" }),
@@ -895,6 +915,13 @@ async function renderTrace(set) {
     svg.append(theirs);
   }
   svg.append(line(rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--series-1)", 2));
+  if (lost) {
+    lost.items.forEach((item) => {
+      const at = x(item.metres);
+      svg.append(s("line", { x1: at, x2: at, y1: b0.y0, y2: b0.y1, stroke: "var(--text-primary)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
+        s("text", { class: "ink", x: Math.min(at + 4, width - m.r - 86), y: b0.y0 + 10, text: kindsText(item) + ", " + item.seconds.toFixed(1) + " s" }));
+    });
+  }
   const b1 = band(1), mid = (b1.y0 + b1.y1) / 2, half = (b1.y1 - b1.y0) / 2;
   const area = (col, sign, colour) => s("path", { fill: colour, d: "M" + x(rows[0][0]) + "," + mid
     + rows.map((r) => "L" + x(r[0]).toFixed(1) + "," + (mid - sign * half * r[col]).toFixed(1)).join("")
@@ -961,6 +988,12 @@ async function renderTrace(set) {
         : 1 + Math.min(3, Math.floor(4 * rows[i][2] / (info.top_kmh + 0.01)));
       map.append(s("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: "var(--heat-" + level + ")", "stroke-width": 3, "stroke-linecap": "round" }));
     }
+    if (lost) {
+      lost.items.forEach((item) => {
+        const p = place(rows.reduce((a, b) => (Math.abs(b[0] - item.metres) < Math.abs(a[0] - item.metres) ? b : a)));
+        map.append(s("circle", { cx: p[0], cy: p[1], r: 7, fill: "none", stroke: "var(--text-primary)", "stroke-width": 2 }));
+      });
+    }
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
     map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), s("text", { class: "ink", x: a[0] + 8, y: a[1] - 6, text: "start" }),
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
@@ -971,7 +1004,10 @@ async function renderTrace(set) {
     + Math.round(100 * main.full_throttle) + " % of the distance, coasting for " + Math.round(100 * main.coasting) + " %, "
     + main.brake_applications + " brake applications."
     + (main.sliding != null ? " Heading over 10\u00b0 from travel for " + Math.round(100 * main.sliding) + " % of the distance, median "
-      + main.median_slip.toFixed(1) + "\u00b0." : "");
+      + main.median_slip.toFixed(1) + "\u00b0." : "")
+    + (lost ? " Incidents cost about " + lost.seconds.toFixed(1) + " s against "
+      + (lost.against ? "the run of " + fmtWhen(lost.against.at) + ", " + fmtMs(lost.against.time_ms) : "the speed before each one") + ": "
+      + lost.items.map((item) => item.seconds.toFixed(1) + " s for the " + kindsText(item) + " at " + fmtFar(item.metres, 2)).join(", ") + "." : "");
   const readout = h("div", { class: "readout", text: "\u00a0" });
   const at = (event) => {
     const metres = Math.max(0, Math.min(end, (event.clientX - svg.getBoundingClientRect().left - m.l) / (width - m.l - m.r) * end));
@@ -983,7 +1019,8 @@ async function renderTrace(set) {
     readout.textContent = fmtFar(r[0], 2) + ", " + fmtMs(Math.round(r[1] * 1000)) + ", " + fmtFast(r[2]) + ", gear " + r[6] + ", "
       + r[7] + " rpm, throttle " + Math.round(100 * r[3]) + " %, brake " + Math.round(100 * r[4]) + " %, steering " + Math.round(100 * r[5]) + " %"
       + (angle(r) != null ? ", heading " + Math.round(angle(r)) + "\u00b0 from travel" : "")
-      + (gaps && gaps[i] != null ? ", " + (gaps[i] >= 0 ? "+" : "\u2212") + Math.abs(gaps[i]).toFixed(2) + " s against the other run" : "");
+      + (gaps && gaps[i] != null ? ", " + (gaps[i] >= 0 ? "+" : "\u2212") + Math.abs(gaps[i]).toFixed(2) + " s against the other run" : "")
+      + (lostAt(r[0]) ? ", in the " + kindsText(lostAt(r[0])) + " that cost " + lostAt(r[0]).seconds.toFixed(1) + " s" : "");
   };
   svg.addEventListener("mousemove", at);
   svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
@@ -994,7 +1031,8 @@ async function renderTrace(set) {
       hasSlip ? paintChoice() : null) : null),
     h("div", { class: "heat-legend" }, h("span", {}, h("i", { style: "background:var(--series-1)" }), "this run"),
       other ? h("span", {}, h("i", { style: "background:var(--text-muted)" }), "the other run") : null,
-      h("span", {}, h("i", { style: "background:var(--good)" }), "throttle"), h("span", {}, h("i", { style: "background:var(--bad)" }), "brake")));
+      h("span", {}, h("i", { style: "background:var(--good)" }), "throttle"), h("span", {}, h("i", { style: "background:var(--bad)" }), "brake"),
+      lost ? h("span", {}, h("i", { class: "shade" }), "stretch an incident cost") : null));
   box.dataset.sig = sig;
 }
 const heats = new Map();

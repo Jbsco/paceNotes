@@ -136,6 +136,7 @@ h2 button,h2 select{font-family:var(--body);font-weight:400}
 .heat-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:10px;font-size:13px;color:var(--text-secondary)}
 .heat-legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .heat-legend i{width:12px;height:12px;border-radius:2px;display:inline-block}
+.heat-legend i.shade{background:var(--text-primary);opacity:.15}
 svg text{font-family:var(--body);fill:var(--text-muted);font-size:12px}
 svg text.ink{fill:var(--text-primary)}
 details{margin-top:8px}

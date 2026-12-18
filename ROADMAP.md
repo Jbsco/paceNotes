@@ -5,11 +5,11 @@ Mission: one place that shows whether sim driving practice is working, with seat
 ## Phases
 
 - Phase 0, complete 2026-12-17. Foundation: store, HTTP API, command, seat time watch, page with trip meter, calendar of days, stage progress, practice plan, changes with verdicts, rallies and notes, gates and design ledger.
-- Phase 1, open. Hands off. Done: telemetry kept from both games, past sittings from Steam's process log, and stage records from Assetto Corsa Rally's save. Done: live strip at display rate with the course so far, runs with traces from both games, a look back at each sitting, and every traced run of a stage at once. Done: rally weekends grouped into rallies with legs and places. Done: releases, an AUR package and an update button. Next: online events checked against captures, and spins and reversing counted from traces.
+- Phase 1, open. Hands off. Done: telemetry kept from both games, past sittings from Steam's process log, and stage records from Assetto Corsa Rally's save. Done: live strip at display rate with the course so far, runs with traces from both games, a look back at each sitting, and every traced run of a stage at once. Done: rally weekends grouped into rallies with legs and places. Done: releases, an AUR package and an update button. Done: offs, spins and rolls counted from telemetry. Next: online events checked against captures, and reversing counted from traces.
 - Phase 2, complete 2026-12-18. Training library: included lessons, drills and setup lessons, from first drives to realistic training, in categories that fold. Included regimens, and regimens that a person saves, applied to the plan, exported and imported. Plan steps that set which runs fill their calendar. Items of a person's own, and any item moved or hidden.
-- Phase 3, next. Whole setups: a named setup per car and surface, the setup each run used, and runs compared across two setups.
+- Phase 3. Whole setups: a named setup per car and surface, the setup each run used, and runs compared across two setups.
 - Phase 4. Longer rallies: service notes between legs, tyre choice, damage and running position.
-- Phase 5. Comparison views: one stage across cars, split times where a game gives them, and time lost to offs.
+- Phase 5, open. Comparison views. Done: time lost to each off, spin and roll. Next: one stage across cars, and split times where a game gives them.
 
 ## Later
 
