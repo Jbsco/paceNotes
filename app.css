@@ -168,11 +168,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog form{padding:18px 20px 16px;display:grid;gap:12px}
 dialog h3{font:600 16px/1.2 var(--display)}
 .field{display:grid;gap:3px}
-.field>label,.field>.lab{font-weight:600;font-size:14px}
+.field>label{font-weight:600;font-size:14px}
 .field input,.field select,.field textarea{background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:6px 8px;font-size:15px;width:100%}
 .field textarea{min-height:4.5em;resize:vertical}
 .field small{color:var(--text-muted);font-size:13px}
-.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 dialog details{margin:0;border-top:1px solid var(--hair);padding-top:10px}
 dialog details[open] summary{margin-bottom:10px}
 dialog details .inner{display:grid;gap:12px}
