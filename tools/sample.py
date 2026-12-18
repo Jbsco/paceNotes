@@ -6,6 +6,7 @@
 Every figure comes from a fixed seed, and dates end today, so two builds on one day are alike.
 """
 import datetime
+import json
 import math
 import os
 import random
@@ -52,20 +53,22 @@ def pace(path, top=36.0, grip=5.5, drive=3.0, brakes=6.5):
     return speed
 
 
-def trace(path, speed, seconds, rng, trouble=()):
+def trace(path, speed, seconds, rng, trouble=(), crashes=()):
     """One run of a stage in a given time, as trace rows. Trouble spots each cost about their seconds on this run.
 
-    Heading against travel grows with cornering load, and more at this run's trouble spots.
+    Each crash is a place, seconds and a kind: an off or a spin that nearly stops the car there. Heading against
+    travel grows with cornering load, more at this run's trouble spots, and far more in a spin.
     """
     waves = [(rng.uniform(400, 1900), rng.uniform(0, 6.28), rng.uniform(0.004, 0.012)) for _ in range(4)]
     lost = [(at, max(0.0, rng.gauss(mean, mean * 0.45))) for at, mean in trouble]
-    steps = []
+    steps, extra = [], []
     for (s, _, _, _), a, b in zip(path, speed, speed[1:]):
         slow = 1.0 + sum(size * math.sin(s / length + phase) for length, phase, size in waves)
         steps.append(STEP / max((a + b) / 2, 0.5) * slow + sum(cost * math.exp(-((s - at) / 45.0) ** 2) / 16.0 for at, cost in lost))
-    scale, clock, rows, noise = seconds / sum(steps), 0.0, [], random.Random(round(seconds * 1000))
+        extra.append(sum(cost * math.exp(-((s - at) / 8.0) ** 2) / 2.84 for at, cost, _ in crashes))
+    scale, clock, rows, noise = (seconds - sum(extra)) / sum(steps), 0.0, [], random.Random(round(seconds * 1000))
     for i, (s, x, z, bend) in enumerate(path):
-        took = steps[min(i, len(steps) - 1)] * scale
+        took = steps[min(i, len(steps) - 1)] * scale + extra[min(i, len(extra) - 1)]
         kmh = STEP / took * 3.6 if i else 2.0
         gain = (speed[min(i + 1, len(speed) - 1)] ** 2 - speed[i] ** 2) / (2 * STEP)
         gear = 1 + sum(kmh > mark for mark in (38, 66, 98))
@@ -73,8 +76,9 @@ def trace(path, speed, seconds, rng, trouble=()):
         rows.append([round(s, 1), round(clock, 3), round(kmh, 1), round(min(1.0, max(0.0, 0.3 + gain / 3.0 + rng.gauss(0, 0.04))) if gain > -0.4 else 0.0, 3),
                      round(min(1.0, max(0.0, -gain / 6.5)), 3), round(max(-1.0, min(1.0, bend * 14 + rng.gauss(0, 0.02))), 3), str(gear),
                      int(1700 + 4600 * (kmh - low) / (high - low)), round(x, 1), round(z, 1),
-                     round(max(0.0, 0.6 + 0.8 * (kmh / 3.6) ** 2 * abs(bend) + abs(noise.gauss(0, 1.4))
-                               + sum(22 * min(1.2, 0.4 + cost) * math.exp(-((s - at) / 45.0) ** 2) for at, cost in lost)), 1)])
+                     round(min(180.0, max(0.0, 0.6 + 0.8 * (kmh / 3.6) ** 2 * abs(bend) + abs(noise.gauss(0, 1.4))
+                               + sum(22 * min(1.2, 0.4 + cost) * math.exp(-((s - at) / 45.0) ** 2) for at, cost in lost)
+                               + sum(130 * math.exp(-((s - at) / 10.0) ** 2) for at, _, kind in crashes if kind == "spin"))), 1)])
         clock += took
     return rows
 
@@ -227,9 +231,19 @@ def build(path, now=None, seed=1977):
         done = [run for run in runs if run["finished"]]
         best = min(done, key=lambda run: run["time_ms"])
         for run in done[-count:]:
-            rows = trace(path, speed, run["time_ms"] / 1000, rng, () if run is best else trouble)
-            db.execute("INSERT INTO traces(run, data, metres, pauses, stops, top_kmh) VALUES(?, ?, ?, 0, 0, ?)",
-                       (run["id"], recorder.pack(rows), rows[-1][0], max(row[2] for row in rows)))
+            spots, behind = random.Random(run["id"]), (run["time_ms"] - best["time_ms"]) / 1000
+            crashes = [(spots.choice(trouble)[0] + spots.uniform(-60, 60), spots.uniform(7, 16), "off") for _ in range(run.get("offs") or 0)]
+            crashes += [(spots.uniform(300, metres - 300), spots.uniform(2.5, 5), "spin") for _ in range(run.get("spins") or 0)]
+            share = min(1.0, 0.8 * behind / sum(cost for _, cost, _ in crashes)) if crashes else 1.0
+            crashes = [(at, cost * share, kind) for at, cost, kind in crashes] if share * min([cost for _, cost, _ in crashes] or [9]) >= 2.0 else []
+            rows = trace(path, speed, run["time_ms"] / 1000, rng, () if run is best else trouble, crashes)
+            marks = None if run.get("offs") is None or (not crashes and (run.get("offs") or run.get("spins"))) else []
+            for at, _, kind in sorted(crashes):
+                row = min(rows, key=lambda r: abs(r[0] - at - (STEP if kind == "off" else 0)))
+                marks.append([row[1], kind, row[0]])
+            db.execute("INSERT INTO traces(run, data, metres, pauses, stops, top_kmh, incidents) VALUES(?, ?, ?, 0, 0, ?, ?)",
+                       (run["id"], recorder.pack(rows), rows[-1][0], max(row[2] for row in rows),
+                        None if marks is None else json.dumps(marks)))
         return path, speed
 
     stage = traced(mini, 5370.0, 10, ((760, 1.3), (2250, 0.8), (3740, 1.0), (4620, 0.5)))
