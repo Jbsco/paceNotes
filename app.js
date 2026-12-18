@@ -1848,7 +1848,17 @@ async function openStorage() {
       + (gone.length === 1 ? " oldest capture, " : " oldest captures, ") + fmtBytes(gone.reduce((a, row) => a + row.bytes, 0)) + "." }],
     async () => { await apply(); setTimeout(openStorage); }, "Remove and set limit");
   };
-  const shown = all ? caps.files : caps.files.slice(0, 10);
+  const shown = all ? caps.files : caps.files.slice(0, 10), picked = new Set();
+  const removeSelected = h("button", { type: "button", class: "write", hidden: true, onclick: () => {
+    const names = [...picked], bytes = caps.files.filter((row) => picked.has(row.name)).reduce((a, row) => a + row.bytes, 0);
+    removeFiles(dialog, names, "Delete " + names.length + (names.length === 1 ? " capture?" : " captures?"), names.length
+      + (names.length === 1 ? " capture, " : " captures, ") + fmtBytes(bytes) + ", go for good. Runs and traces made from them stay.");
+  } });
+  const pick = (row) => h("input", { type: "checkbox", "aria-label": "Select " + row.name, onchange: (event) => {
+    if (event.target.checked) picked.add(row.name); else picked.delete(row.name);
+    removeSelected.hidden = !picked.size;
+    removeSelected.textContent = "Delete " + picked.size + " selected";
+  } });
   put(dialog, h("form", { method: "dialog" },
     h("h3", { text: "Storage" }),
     h("p", { class: "thelp", text: "Where this panel keeps its data, and how large each part is." }),
@@ -1865,16 +1875,25 @@ async function openStorage() {
     write ? h("div", { class: "store-limit" }, h("label", {}, "Limit, MB ", limit),
       h("button", { type: "button", class: "write", text: "Set limit", onclick: setLimit })) : null,
     caps.files.length ? h("div", { class: "wrap" }, h("table", {},
-      h("tr", {}, ["Capture", "Game"].map((t) => h("th", { text: t })), h("th", { class: "n", text: "Size" }), h("th", { text: "Ended" }), h("th", {})),
-      shown.map((row) => h("tr", {}, h("td", { class: "path", text: row.name }), h("td", { text: gameName(row.game) }),
+      h("tr", {}, write ? h("th", {}) : null, ["Capture", "Game"].map((t) => h("th", { text: t })), h("th", { class: "n", text: "Size" }),
+        h("th", { text: "Ended" }), h("th", {})),
+      shown.map((row) => h("tr", {}, write ? h("td", {}, pick(row)) : null, h("td", { class: "path", text: row.name }), h("td", { text: gameName(row.game) }),
         h("td", { class: "n", text: fmtBytes(row.bytes) }), h("td", { text: fmtWhen(row.at) }),
         h("td", { class: "act" }, write ? h("a", { class: "quiet", href: "/api/storage/captures/" + encodeURIComponent(row.name),
           download: row.name, text: "Download" }) : null))),
-      caps.files.length > shown.length ? h("tr", {}, h("td", { colspan: 5 }, h("button", { type: "button", text: "Show all " + caps.files.length,
+      caps.files.length > shown.length ? h("tr", {}, h("td", { colspan: 6 }, h("button", { type: "button", text: "Show all " + caps.files.length,
         onclick: () => { ui.storageAll = true; openStorage(); } }))) : null)) : null,
+    write && caps.files.length ? h("div", { class: "store-limit" }, removeSelected) : null,
     write ? backupPart(doc, dialog) : null,
     h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close", onclick: () => { ui.storageAll = false; } }))));
   if (!dialog.open) dialog.showModal();
+}
+function removeFiles(dialog, names, title, about) {
+  dialog.close();
+  openForm(title, [{ key: "about", type: "note", label: about }], async () => {
+    await call("/api/storage/delete", { names });
+    setTimeout(openStorage);
+  }, "Delete for good");
 }
 function backupPart(doc, dialog) {
   const caps = doc.captures, withCaptures = h("input", { type: "checkbox" });
@@ -1904,7 +1923,8 @@ function backupPart(doc, dialog) {
       h("tr", {}, h("th", { text: "Kept before a restore" }), h("th", { class: "n", text: "Size" }), h("th", { text: "Made" }), h("th", {})),
       kept.map((row) => h("tr", {}, h("td", { class: "path", text: row.name }), h("td", { class: "n", text: fmtBytes(row.bytes) }),
         h("td", { text: fmtWhen(row.at) }), h("td", { class: "act" }, h("a", { class: "quiet", href: "/api/storage/backups/" + encodeURIComponent(row.name),
-          download: row.name, text: "Download" })))))) : null];
+          download: row.name, text: "Download" }), " ", h("button", { type: "button", class: "quiet write", text: "Delete", onclick: () => removeFiles(dialog,
+          [row.name], "Delete this backup?", row.name + ", " + fmtBytes(row.bytes) + ", goes for good. It kept the panel's data from before a restore.") })))))) : null];
 }
 async function openSettings() {
   const dialog = $("#settings");
