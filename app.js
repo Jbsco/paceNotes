@@ -1191,8 +1191,9 @@ async function openSettings() {
       h("div", { class: "tgroup srow" }, h("span", { text: "Sections" }), moved ? h("button", { type: "button", text: "Reset",
         onclick: () => place((now) => { now.order = standard.slice(); now.folded = []; now.hidden = []; }) }) : null),
       partRows,
-      h("p", { class: "thelp", text: "Sections fill each column from its top in this order. Look, units and sections are kept in this browser. Timing below is kept by the service." }),
-      [...new Set(rows.map((row) => row.group))].flatMap((name) => rows.filter((row) => row.group === name)).map((row) => {
+      h("p", { class: "thelp", text: "Sections fill each column from its top in this order. Look, units and sections are kept in this browser."
+        + (ui.doc.read_only ? "" : " Timing below is kept by the service.") }),
+      (ui.doc.read_only ? [] : [...new Set(rows.map((row) => row.group))]).flatMap((name) => rows.filter((row) => row.group === name)).map((row) => {
         const input = h("input", { type: "number", min: row.min, max: row.max, value: row.value, "aria-label": row.label });
         const send = async (value) => {
           try { draw(await call("/timing", { [row.key]: value })); await load(true); } catch (error) { fault(error.message); }
@@ -1303,6 +1304,7 @@ async function applyUpdate() {
 function render() {
   if (ui.game !== "all" && !ui.doc.games.some((g) => g.id === ui.game)) ui.game = "all";
   arrange();
+  document.body.classList.toggle("readonly", !!ui.doc.read_only);
   renderUpdate();
   $("#version").textContent = ui.doc.version ? "paceNotes " + ui.doc.version : "";
   seg($("#game-filter"), [["all", "All games"]].concat(ui.doc.games.map((g) => [g.id, g.name])), ui.game, (key) => {
