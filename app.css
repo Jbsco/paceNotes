@@ -251,6 +251,13 @@ dialog details .inner{display:grid;gap:12px}
   font-size:13px;box-shadow:0 3px 10px rgba(0,0,0,.25);display:none;z-index:5;font-variant-numeric:tabular-nums;max-width:320px}
 .tip b{font-weight:600}
 .tip div{white-space:nowrap}
+.sources{display:grid;gap:12px;margin:6px 0 10px}
+.source-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.source-head span{color:var(--text-secondary);font-size:13px}
+.source-path{display:block;font-size:12px;word-break:break-all;color:var(--text-secondary);margin:2px 0 4px 20px}
+.source-set{display:flex;gap:6px;margin-left:20px;flex-wrap:wrap}
+.source-set input{flex:1;min-width:14em;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:13px}
+.source-check{margin:4px 0 0 20px;display:flex;align-items:center;gap:6px}
 #storage{width:min(820px,calc(100vw - 24px))}
 #storage td.path{font-size:13px;word-break:break-all;color:var(--text-secondary)}
 .store-rows,.store-use{font-size:13px;color:var(--text-secondary)}
