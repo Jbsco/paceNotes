@@ -1066,7 +1066,7 @@ async function openSettings() {
       h("span", { class: "chip", text: "Log a run" }));
     put(dialog, h("form", { method: "dialog" }, h("h3", { text: "Settings" }),
       h("div", { class: "tgroup", text: "Look" }),
-      look("scheme", "Scheme", (name) => ({ system: "As the system", light: "Light", dark: "Dark" })[name]),
+      look("scheme", "Scheme", (name) => ({ system: "System", light: "Light", dark: "Dark" })[name]),
       look("look", "Colours", (name) => Look.palettes.looks[name].name),
       look("vision", "Colour vision", (name) => Look.palettes.visions[name].name),
       sample,
