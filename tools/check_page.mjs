@@ -67,7 +67,7 @@ try {
   check("all runs mark where the car slides", all.rings > 0 && /Most sliding:/.test(all.facts), { rings: all.rings });
   await press("#trace .trace-head .seg button", "One run");
   await page.until(count("#trace .trace-head select") + " > 0");
-  const hurt = await read(`(() => { const run = ui.doc.runs.find((r) => (ui.doc.traced[r.id] || {}).lost_s); return run && { id: run.id, stage: run.stage, car: run.car }; })()`);
+  const hurt = await read(`(() => { const run = ui.doc.runs.find((r) => (ui.doc.traced[r.id] || {}).lost_s && r.offs); return run && { id: run.id, stage: run.stage, car: run.car }; })()`);
   const choose = (selector, value) => page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)});
     el.value = ${JSON.stringify(String(value))}; el.dispatchEvent(new Event("change")); })()`);
   if (hurt) {
@@ -84,6 +84,9 @@ try {
   check("a run's trace shows the seconds each incident cost", !!cost && cost.labels >= 1 && cost.rings >= 1
     && /Incidents cost about \d+\.\d s against the run of .*: \d+\.\d s for the (off|spin|roll)/.test(cost.facts), cost);
   check("stage chart marks a run's time without its incidents", !!cost && cost.without >= 1, cost && cost.without);
+  const backwards = await read(`[...document.querySelectorAll("#lookback th")].some((el) => el.textContent === "Backwards")`);
+  check("trace and look back say when the car went backwards", backwards && !!cost
+    && /Went backwards (once|twice|\d+ times), \d+ (m|ft) in all\./.test(cost.facts), { backwards, facts: cost && cost.facts });
   const shared = await read(`(() => { const by = {};
     ui.doc.runs.filter((r) => ui.doc.traced[r.id] && r.finished).forEach((r) => { (by[r.stage] = by[r.stage] || new Set()).add(r.car); });
     return Number(Object.keys(by).find((stage) => by[stage].size > 1)) || null; })()`);

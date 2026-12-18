@@ -145,6 +145,7 @@ const UNITS = { metric: { per: 1, far: "km", fast: "km/h", step: 50 }, imperial:
 const unit = () => UNITS[ui.units];
 const far = (metres, digits) => (metres / 1000 * unit().per).toFixed(digits);
 const fmtFar = (metres, digits) => far(metres, digits) + " " + unit().far;
+const fmtShort = (metres) => (ui.units === "imperial" ? Math.round(metres * 3.281) + " ft" : Math.round(metres) + " m");
 const fmtFast = (kmh) => Math.round(kmh * unit().per) + " " + unit().fast;
 function seg(el, options, value, pick, small) {
   el.classList.toggle("small", !!small);
@@ -905,7 +906,7 @@ function renderLookback() {
     const worst = parts.reduce((a, b) => (b.seconds > a.seconds ? b : a)), finest = parts.reduce((a, b) => (b.seconds < a.seconds ? b : a));
     const named = (p) => far(p.from, 1) + " to " + fmtFar(p.to, 1) + ", "
       + (p.seconds > 0 ? "+" : "\u2212") + Math.abs(p.seconds).toFixed(1) + " s";
-    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 11 },
+    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 12 },
       h("div", { class: "sections" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
         + (worst.seconds > 0 ? ". Most lost: " + named(worst) : "") + (finest.seconds < 0 ? ". Most gained: " + named(finest) : "") + "." }))));
   };
@@ -914,14 +915,15 @@ function renderLookback() {
       ["Time", "Against best before", "Top speed", "Median throttle", "Above 90 %", "Brake applications"]
         .map((t) => h("th", { class: "n", text: t })),
       h("th", { class: "n", text: "Sliding", title: "Share of the distance with the car over 10 degrees from its direction of travel" }),
-      ["Pauses", "Stops"].map((t) => h("th", { class: "n", text: t })), h("th", {})),
+      ["Pauses", "Stops"].map((t) => h("th", { class: "n", text: t })),
+      h("th", { class: "n", text: "Backwards", title: "Times the car went backwards: in reverse gear, or rolling back" }), h("th", {})),
     doc.runs.map((run) => {
       const t = run.trace;
       return [h("tr", {}, cell("t", fmtWhen(run.at)), cell("", run.car_name), cell("", run.stage_name),
         cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"), gap(run),
         cell("n", t ? fmtFast(t.top_kmh) : ""), cell("n", t ? share(t.median_throttle) : ""),
         cell("n", t ? share(t.full_throttle) : ""), cell("n", t ? t.brake_applications : ""),
-        cell("n", t && t.sliding != null ? share(t.sliding) : ""), cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), h("td", { class: "act" }, t ? traceButton(run, run.against && run.against.run) : null)),
+        cell("n", t && t.sliding != null ? share(t.sliding) : ""), cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), cell("n", t ? t.reversing : ""), h("td", { class: "act" }, t ? traceButton(run, run.against && run.against.run) : null)),
       run.against && run.against.sections.length ? strip(run) : null];
     }))));
 }
@@ -1103,6 +1105,8 @@ async function renderTrace(set) {
     + info.stops + (info.stops === 1 ? " stop" : " stops") + ". Median throttle " + Math.round(100 * main.median_throttle) + " %, above 90 % for "
     + Math.round(100 * main.full_throttle) + " % of the distance, coasting for " + Math.round(100 * main.coasting) + " %, "
     + main.brake_applications + " brake applications."
+    + (main.reversing ? " Went backwards " + (main.reversing === 1 ? "once" : main.reversing === 2 ? "twice" : main.reversing + " times")
+      + ", " + fmtShort(main.reverse_m) + " in all." : "")
     + (main.sliding != null ? " Heading over 10\u00b0 from travel for " + Math.round(100 * main.sliding) + " % of the distance, median "
       + main.median_slip.toFixed(1) + "\u00b0." : "")
     + (lost ? " Incidents cost about " + lost.seconds.toFixed(1) + " s against "

@@ -193,6 +193,18 @@ class Slips(unittest.TestCase):
         self.assertEqual(g.run["trace"][-1][8:], [None, None, None], "no place and no slip below 2 m/s")
         self.assertIsNone(recorder.measures(g.run["trace"])["sliding"])
 
+    def test_going_backwards_is_counted(self):
+        rows = [[m * 5.0, m * 0.25, 72.0, 0.5, 0.0, 0.0, "3", 4000, m * 5.0, 0.0, 3.0] for m in range(40)]
+        for i in (10, 11, 12):
+            rows[i][2], rows[i][6] = 6.0, "R"
+        rows[20][2], rows[20][10] = 8.0, 170.0
+        rows[21][2], rows[21][10] = 50.0, 170.0
+        rows[30][2], rows[30][6] = 0.5, "R"
+        figures = recorder.measures(rows)
+        self.assertEqual((figures["reversing"], figures["reverse_m"]), (2, 20),
+                         "reverse gear on the move, and rolling back slowly; a spin above 30 km/h and reverse at a standstill are not")
+        self.assertEqual(recorder.measures([[0.0, 0.0, 10.0, 0.5, 0.0, 0.0, "R", 900]])["reversing"], 1)
+
     def test_typical_slip_of_a_stretch(self):
         runs = [[[m, 0.0, 20.0 if 120 <= m < 170 else 3.0] for m in range(0, 300, 5)] for _ in range(3)]
         runs.append([[m, 0.0, None] for m in range(0, 300, 5)])

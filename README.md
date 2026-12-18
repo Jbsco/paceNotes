@@ -109,6 +109,8 @@ Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID
 
 A trace also keeps the car's heading against its direction of travel, as a band under gear. Sliding, in the trace's summary and the look back, is the share of the distance with the car over 10 degrees from its travel. A fast time with much sliding points to a car driven sideways on purpose, and a slow one to a car that got away. The map's Sliding switch colours the path by that angle, and All runs marks with a ring each stretch where the typical run slides 10 degrees or more.
 
+A trace also counts the times the car went backwards: in reverse gear above 2 km/h, or rolling back with its heading over 135 degrees from travel under 30 km/h. The trace's summary gives the count and the distance, and the look back has it as Backwards.
+
 ![Stage chart and run trace, with one run set against another](docs/run-trace.png)
 
 With two or more traced runs of a stage in one car, a switch above the trace shows all of them at once. Each 100 m stretch gets a bar for the seconds between its typical time and its best time, and the map is coloured by that figure. `GET /api/heat` gives those figures.

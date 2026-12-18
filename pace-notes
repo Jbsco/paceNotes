@@ -326,7 +326,8 @@ def cmd_lookback(args):
             ("MEDIAN THROTTLE", lambda r: "-" if not r["trace"] else "%.0f %%" % (100 * r["trace"]["median_throttle"])),
             ("ABOVE 90 %", lambda r: "-" if not r["trace"] else "%.0f %%" % (100 * r["trace"]["full_throttle"])),
             ("BRAKES", lambda r: figure(r, "brake_applications", "%d")),
-            ("PAUSES", lambda r: figure(r, "pauses", "%d")), ("STOPS", lambda r: figure(r, "stops", "%d"))])
+            ("PAUSES", lambda r: figure(r, "pauses", "%d")), ("STOPS", lambda r: figure(r, "stops", "%d")),
+            ("BACKWARDS", lambda r: figure(r, "reversing", "%d"))])
         for run in doc["runs"]:
             against = run["against"]
             if not against or not against["sections"]:

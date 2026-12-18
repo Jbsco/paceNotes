@@ -414,3 +414,11 @@ The library view ticks each item that is done and gives the day, with "with its 
 Clearing every mark takes a confirmation in each place: the page asks in a dialog that says how many items are marked, `POST /api/library/reset` needs `confirm` set to `reset`, and `pace-notes library reset` needs `--yes`. Plan steps keep their status. Deleting an item of a person's own deletes its mark.
 
 The page fetches the library again whenever the panel's data changed since its last fetch, so a step set to done in the plan shows in the library at its next opening.
+
+## D49. Going backwards (2026-12-18)
+
+A trace row counts as going backwards when the car moves at 2 km/h or more in reverse gear, or rolls with its heading over 135 degrees from its travel under 30 km/h. The second case catches a car rolling back after a spin with a forward gear still in. Above 30 km/h such a heading is a spin, as D39 counts it. A stretch of such rows counts once, and its distance is the distance between those rows.
+
+In ten Assetto Corsa Rally captures, reverse gear came up only with the car standing still, in menus and at the start, so the panel's runs so far count none. Traces from before D40 have no heading, so only reverse gear counts for them.
+
+The trace's summary says how often and how far the car went backwards, where it did. The look back has a Backwards column, and `pace-notes lookback` prints it. The sample data backs each car out of its offs in reverse gear, so the demo shows the count.

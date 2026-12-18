@@ -224,6 +224,7 @@ class LapFollower(Follower):
 
 
 SLIDE_DEG = 10.0
+BACKWARD_KMH, BACKWARD_DEG = 2.0, 135.0
 
 
 def slips(rows):
@@ -231,12 +232,23 @@ def slips(rows):
     return [row[10] for row in rows if len(row) > 10 and row[10] is not None]
 
 
+def backward(row):
+    """A trace row driven in reverse gear, or rolling the wrong way: over 135 degrees from travel under 30 km/h."""
+    if row[2] < BACKWARD_KMH:
+        return False
+    return row[6] == "R" or (len(row) > 10 and row[10] is not None and row[10] >= BACKWARD_DEG and row[2] < SPIN_KMH)
+
+
 def measures(trace):
-    """Throttle and brake use of a trace as shares of its rows, and its heading against travel where it has one."""
+    """Throttle and brake use of a trace as shares of its rows, its heading against travel where it has one, and
+    the times and metres it went backwards."""
     if not trace:
         return None
     count, throttle, slid = len(trace), sorted(row[3] for row in trace), sorted(slips(trace))
-    return {"sliding": sum(1 for angle in slid if angle > SLIDE_DEG) / len(slid) if slid else None,
+    back = [backward(row) for row in trace]
+    return {"reversing": sum(1 for i, on in enumerate(back) if on and (i == 0 or not back[i - 1])),
+            "reverse_m": round(sum(trace[i][0] - trace[i - 1][0] for i in range(1, count) if back[i])),
+            "sliding": sum(1 for angle in slid if angle > SLIDE_DEG) / len(slid) if slid else None,
             "median_slip": slid[len(slid) // 2] if slid else None,
             "median_throttle": throttle[count // 2],
             "full_throttle": sum(1 for row in trace if row[3] > 0.9) / count,
