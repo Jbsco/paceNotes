@@ -2,6 +2,7 @@
 import datetime
 import glob
 import json
+import math
 import os
 import re
 import struct
@@ -9,6 +10,18 @@ import threading
 import time
 
 STEAM_LOG = re.compile(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] AppID (\d+) (adding|no longer tracking) PID (\d+)")
+LONGEST_S = 36000.0
+
+
+def sound_marks(rows):
+    """Whether (index, total, step) rows count up from a zero start, each total the last one plus its step."""
+    totals = [row[1] for row in rows]
+    return ([row[0] for row in rows] == list(range(len(rows))) and tuple(rows[0][1:]) == (0.0, 0.0)
+            and all(math.isfinite(total) for total in totals) and totals[-1] < LONGEST_S
+            and all(b > a for a, b in zip(totals, totals[1:]))
+            and all(abs((rows[k][1] - rows[k - 1][1]) - rows[k][2]) <= 0.01 for k in range(1, len(rows))))
+
+
 STAGE_ID = re.compile(r"([A-Z][A-Za-z]+?)S(\d+)([A-Z][A-Za-z]*?)(Full|Short\d*|Cut\d*)(Forward|Reverse)")
 PLACES = {"Weles": "Wales", "MonteCarlo": "Monte Carlo"}
 TICKS_1970 = 621355968000000000
@@ -101,13 +114,9 @@ def acr_records(data):
             off += 4
             zero_a, zero_b, ticks = struct.unpack_from("<iiq", data, off)
             off += 16
-            if [row[0] for row in rows] != list(range(n)) or rows[0][1:] != (0.0, 0.0):
+            if not sound_marks(rows):
                 raise ValueError
             totals = [row[1] for row in rows]
-            if any(b <= a for a, b in zip(totals, totals[1:])):
-                raise ValueError
-            if any(abs((rows[k][1] - rows[k - 1][1]) - rows[k][2]) > 0.01 for k in range(1, n)):
-                raise ValueError
             when = (ticks - TICKS_1970) / 1e7
             if (zero_a, zero_b) != (0, 0) or not 1577836800 <= when <= 4102444800:
                 raise ValueError
@@ -167,8 +176,8 @@ def acr_weekend(data):
     drivers = []
     try:
         off = at + len(WEEKEND_RESULTS)
-        people = struct.unpack_from("<ii", data, off)[1]
-        off += 8
+        length, people = struct.unpack_from("<ii", data, off)
+        end, off = off + 4 + length, off + 8
         if not 1 <= people <= 500:
             return None
         for _ in range(people):
@@ -183,16 +192,23 @@ def acr_weekend(data):
                 car, off = text(off)
                 marks = struct.unpack_from("<i", data, off)[0]
                 off += 4
-                if not 1 <= marks <= 64:
+                if not 2 <= marks <= 64:
                     return None
-                clock = [struct.unpack_from("<iff", data, off + 12 * k)[1] for k in range(marks)]
+                rows = [struct.unpack_from("<iff", data, off + 12 * k) for k in range(marks)]
                 off += 12 * marks
                 penalty = struct.unpack_from("<f", data, off)[0]
                 off += 12
+                if not sound_marks(rows) or not (math.isfinite(penalty) and 0 <= penalty < LONGEST_S):
+                    return None
+                clock = [row[1] for row in rows]
                 stages.append({"car": car, "time_ms": int(round(clock[-1] * 1000)),
                                "splits_ms": [int(round(value * 1000)) for value in clock[1:-1]],
-                               "penalty_ms": int(round(penalty * 1000)) if 0 < penalty < 36000 else 0})
+                               "penalty_ms": int(round(penalty * 1000))})
             drivers.append({"name": name, "stages": stages})
+        if off != end:
+            return None
+        if end < size:
+            text(end)
     except (ValueError, struct.error):
         return None
     name, order, settings = None, [], data.find(WEEKEND_SETTINGS)
