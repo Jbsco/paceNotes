@@ -93,20 +93,44 @@ try {
     await new Promise((go) => setTimeout(go, 100));
     const items = [...document.querySelectorAll("#library .lib-item")].filter((el) => el.offsetParent !== null);
     return { tops, all, found: items.length, title: items[0] && items[0].querySelector("b").textContent,
-      adds: [...document.querySelectorAll("#library button.write")].filter((el) => el.offsetParent !== null).length };
+      adds: [...document.querySelectorAll("#library button.write")].filter((el) => el.offsetParent !== null && el.textContent === "Add to plan").length,
+      writes: [...document.querySelectorAll("#library .write")].filter((el) => el.offsetParent !== null).length };
   })()`);
   check("library opens in categories and finds a drill", lib.tops >= 3 && /^\d+ of \d+$/.test(lib.all) && lib.found === 1
     && lib.title === "Scandinavian flick", lib);
   if (kind === "service") {
     check("a library drill can be added to the plan", lib.adds === 1, lib);
     const steps = await read("document.querySelectorAll('#plan li').length");
-    await press("#library button.write");
+    await press("#library button.write", "Add to plan");
     await page.until("document.querySelector('#form').open && document.querySelector('#form input').value === 'Scandinavian flick'");
     await page.evaluate("document.querySelector('#form button.primary').click()");
     await page.until(`document.querySelectorAll('#plan li').length === ${steps + 1}`);
     check("its step shows in the plan from the library", await read("[...document.querySelectorAll('#plan h3')].some((el) => /Scandinavian flick.*from the library/.test(el.textContent))"), true);
   } else {
-    check("library offers no add where the page is read only", lib.adds === 0, lib);
+    check("library offers no change where the page is read only", lib.writes === 0, lib);
+    await page.evaluate("document.querySelector('#library').close()");
+  }
+  if (kind === "service") {
+    const text = (sel) => `[...document.querySelectorAll(${JSON.stringify(sel)})]`;
+    await press("#open-library");
+    await page.until("document.querySelector('#library').open");
+    await press("#library .seg button", "Items");
+    await page.evaluate(`{ const find = document.querySelector('#library input[type=search]'); find.value = ''; find.dispatchEvent(new Event('input')); }`);
+    await press("#library button.write", "New item");
+    await page.until("document.querySelector('#form').open");
+    await page.evaluate(`{ const f = document.querySelector('#form'), set = (key, value) => { const el = f.querySelector('#f-' + key); el.value = value; el.dispatchEvent(new Event('input')); };
+      set('top', 'My drills'); set('sub', 'Hafren'); set('title', 'Two hairpin exits'); set('text', 'Full throttle out of both hairpins.');
+      f.querySelector('button.primary').click(); }`);
+    await page.until("document.querySelector('#library').open && /My drills/.test(document.querySelector('#library .lib-body').textContent)");
+    await page.evaluate(`{ const find = document.querySelector('#library input[type=search]'); find.value = 'brake bias'; find.dispatchEvent(new Event('input')); }`);
+    await page.until(`${text("#library .lib-item")}.filter((el) => el.offsetParent).length === 1`);
+    await press("#library button.write", "Hide");
+    await page.until(`${text("#library .lib-item")}.filter((el) => el.offsetParent).length === 0`);
+    await page.evaluate(`{ const box = document.querySelector('#library .lib-hidden input'); box.checked = true; box.dispatchEvent(new Event('change')); }`);
+    await page.until(`/hidden/.test((${text("#library .lib-item")}.find((el) => el.offsetParent) || {}).textContent || '')`);
+    await press("#library button.write", "Show");
+    await page.until(`!/, hidden/.test((${text("#library .lib-item")}.find((el) => el.offsetParent) || {}).textContent || '')`);
+    check("library takes items of your own, and hides and shows any item", true, null);
     await page.evaluate("document.querySelector('#library').close()");
   }
   await press("#open-library");

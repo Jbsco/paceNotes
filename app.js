@@ -170,7 +170,7 @@ function countsButton(run) {
       { key: "note", label: "Note", type: "area", help: "Added to the run's own note." },
     ], (v) => call("/api/runs/" + run.id + "/counts", trimmed(v)), "Save counts") });
 }
-function delButton(table, id) {
+function delButton(table, id, after) {
   const button = h("button", { class: "del", type: "button", text: "Delete", title: "Remove this row" });
   let timer = null;
   button.addEventListener("click", async () => {
@@ -184,6 +184,7 @@ function delButton(table, id) {
     try {
       await call("/api/delete", { table, id });
       await load(true);
+      if (after) await after();
     } catch (error) { fault(error.message); }
   });
   return button;
@@ -1471,30 +1472,68 @@ async function openLibrary() {
   if (!ui.library) {
     try { ui.library = await call("/api/library"); } catch (error) { fault(error.message); return; }
   }
-  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [], view: "items" });
+  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [], view: "items", hidden: false });
+  const write = !ui.doc.read_only, again = async () => { ui.library = null; await openLibrary(); };
+  const tops = () => [...new Set(lib.items.map((one) => one.path[0]))];
+  const subsOf = (top) => [...new Set(lib.items.filter((one) => one.path[0] === top).map((one) => one.path[1]))];
+  const then = (work) => async (v) => { await work(v); ui.library = null; setTimeout(openLibrary); };
+  const itemForm = (one) => {
+    dialog.close();
+    openForm(one ? "Edit " + one.title : "New library item", [
+      { key: "kind", label: "Kind", type: "select", options: Object.entries(lib.kinds), value: one ? one.kind : "drill" },
+      { key: "top", label: "Category", value: one ? one.path[0] : "", list: tops },
+      { key: "sub", label: "Subcategory", value: one ? one.path[1] : "", list: (v) => subsOf(v.top) },
+      { key: "level", label: "Level", type: "select", options: Object.entries(lib.levels).map(([key, name]) => [key, key + ". " + name]),
+        value: one ? String(one.level) : "1" },
+      { key: "title", label: "Title", value: one ? one.title : "" },
+      { key: "text", label: "What to do", type: "area", value: one ? one.text : "" },
+      { key: "criterion", label: "Move on when", help: "Empty means no rule.", value: one ? one.criterion || "" : "" },
+    ], then((v) => call(one ? "/api/library/items/" + one.id : "/api/library/items",
+      { kind: v.kind, top: v.top, sub: v.sub, level: v.level, title: v.title, text: v.text, criterion: v.criterion })), one ? "Save item" : "Add item");
+  };
+  const moveForm = (one) => {
+    dialog.close();
+    openForm("Move " + one.title, [
+      { key: "top", label: "Category", value: one.path[0], list: tops },
+      { key: "sub", label: "Subcategory", value: one.path[1], list: (v) => subsOf(v.top) },
+    ], then((v) => call("/api/library/place", { item: one.id, top: v.top, sub: v.sub })), "Move");
+  };
+  const place = (one, change) => async () => {
+    try { await call("/api/library/place", { item: one.id, ...change }); await again(); } catch (error) { fault(error.message); }
+  };
   const levels = Object.entries(lib.levels), kinds = Object.entries(lib.kinds);
   const level = h("select", { "aria-label": "Level" }, h("option", { value: "", text: "Every level" }),
     levels.map(([key, name]) => h("option", { value: key, text: key + ". " + name, selected: key === pick.level })));
   const kind = h("select", { "aria-label": "Kind" }, h("option", { value: "", text: "Every kind" }),
     kinds.map(([key, name]) => h("option", { value: key, text: name + "s", selected: key === pick.kind })));
   const find = h("input", { type: "search", placeholder: "Find", "aria-label": "Find in the library", value: pick.find });
+  const showHidden = h("input", { type: "checkbox", checked: pick.hidden || null });
   const body = h("div", { class: "lib-body" }), count = h("span", { class: "lib-count" });
   const item = (one) => h("li", { class: "lib-item" },
     h("div", { class: "lib-head" }, h("b", { text: one.title }),
       h("span", { class: "lib-tags", text: lib.kinds[one.kind] + ", level " + one.level + ", " + lib.levels[one.level]
-        + (one.drive && one.drive.length ? ", " + one.drive.join(" or ") : "") })),
+        + (one.drive && one.drive.length ? ", " + one.drive.join(" or ") : "") + (one.own ? ", your own" : "")
+        + (one.moved ? ", moved" : "") + (one.hidden ? ", hidden" : "") })),
     h("p", { text: one.text }), one.criterion ? h("p", { class: "lib-rule", text: "Move on when: " + one.criterion }) : null,
-    ui.doc.read_only ? null : h("div", { class: "buttons" }, h("button", { type: "button", class: "write", text: "Add to plan", onclick: () => {
-      dialog.close();
-      FORMS.plan(one);
-    } })));
-  const views = h("span", { class: "seg", role: "group", "aria-label": "Library part" }), filters = h("div", { class: "lib-filters" }, level, kind, find, count);
+    write ? h("div", { class: "buttons" },
+      one.own ? delButton("lessons", Number(one.id.slice(4)), again) : null,
+      one.own ? h("button", { type: "button", class: "write", text: "Edit", onclick: () => itemForm(one) }) : null,
+      one.moved ? h("button", { type: "button", class: "write", text: "Put back", onclick: place(one, { top: "", sub: "" }) })
+        : h("button", { type: "button", class: "write", text: "Move", onclick: () => moveForm(one) }),
+      h("button", { type: "button", class: "write", text: one.hidden ? "Show" : "Hide", onclick: place(one, { hidden: !one.hidden }) }),
+      h("button", { type: "button", class: "write", text: "Add to plan", onclick: () => {
+        dialog.close();
+        FORMS.plan(one);
+      } })) : null);
+  const views = h("span", { class: "seg", role: "group", "aria-label": "Library part" });
+  const filters = h("div", { class: "lib-filters" }, level, kind, find, h("label", { class: "lib-hidden" }, showHidden, " Hidden"), count,
+    write ? h("button", { type: "button", class: "write", text: "New item", onclick: () => itemForm(null) }) : null);
   const draw = () => {
     seg(views, [["items", "Items"], ["regimens", "Regimens"]], pick.view, (key) => { pick.view = key; draw(); }, true);
     filters.hidden = pick.view !== "items";
     if (pick.view === "regimens") { put(body, regimenList(lib, dialog)); return; }
-    Object.assign(pick, { level: level.value, kind: kind.value, find: find.value.trim().toLowerCase() });
-    const shown = lib.items.filter((one) => (!pick.level || String(one.level) === pick.level) && (!pick.kind || one.kind === pick.kind)
+    Object.assign(pick, { level: level.value, kind: kind.value, find: find.value.trim().toLowerCase(), hidden: showHidden.checked });
+    const shown = lib.items.filter((one) => (pick.hidden || !one.hidden) && (!pick.level || String(one.level) === pick.level) && (!pick.kind || one.kind === pick.kind)
       && (!pick.find || (one.title + " " + one.text + " " + one.path.join(" ")).toLowerCase().includes(pick.find)));
     count.textContent = shown.length + " of " + lib.items.length;
     const tops = [...new Set(shown.map((one) => one.path[0]))];
@@ -1511,7 +1550,7 @@ async function openLibrary() {
         }));
     }) : empty("Nothing in the library matches."));
   };
-  [level, kind].forEach((el) => { el.onchange = draw; });
+  [level, kind, showHidden].forEach((el) => { el.onchange = draw; });
   find.oninput = draw;
   put(dialog, h("form", { method: "dialog" },
     h("h3", {}, "Library ", views),
