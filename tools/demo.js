@@ -43,21 +43,32 @@
   window.EventSource = class {
     constructor() {
       const began = performance.now(), heard = {};
-      let sent = 0;
+      let sent = 0, lap = -1, course = [], given = 0, far = 0, mark = 0, last = null;
       Object.assign(this, { readyState: 1, heard, onmessage: null });
       const say = (name, doc) => {
         const hears = name ? heard[name] : this.onmessage;
         if (hears) hears({ data: JSON.stringify(doc) });
       };
       file("live").then((drive) => {
-        const lap = drive.rows.length * 1000 / drive.rate;
+        const span = drive.rows.length * 1000 / drive.rate;
         say("meta", drive.about);
         this.timer = setInterval(() => {
           const now = performance.now() - began;
           if (now - sent * 1000 / drive.rate > 1000) sent = Math.floor(now * drive.rate / 1000);
           for (; sent * 1000 / drive.rate <= now; sent += 1) {
-            const row = drive.rows[sent % drive.rows.length];
-            say("", [Math.floor(sent / drive.rows.length) * lap + row[0]].concat(row.slice(1)));
+            const row = drive.rows[sent % drive.rows.length], round = Math.floor(sent / drive.rows.length);
+            if (round !== lap) [lap, course, given, mark, last] = [round, drive.before.slice(), 0, 0, null];
+            far += last ? Math.hypot(row[8] - last[8], row[9] - last[9]) : 0;
+            last = row;
+            if (far >= mark) {
+              mark = far + 5;
+              course.push([row[8], row[9], row[1]]);
+            }
+            say("", [round * span + row[0]].concat(row.slice(1)));
+          }
+          if (course.length > given) {
+            say("course", { run: lap + 1, from: given, metres: Math.round(5 * drive.before.length + far), rows: course.slice(given) });
+            given = course.length;
           }
         }, 4);
       });

@@ -102,7 +102,9 @@ A section at the top of the page looks back at the latest sitting. Each run is s
 
 While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where a game gives its length. Each value is range checked, and a reading out of range shows as received but not decoded.
 
-The service sends each reading as it arrives, and the strip draws every frame of its display on a line between the two readings around it. A 144 Hz display then moves on every frame, from a game that sends 100 readings a second. `GET /api/live/stream` is that event stream, and `GET /api/live` answers with one reading. `tools/drive.py` sends an invented drive to the service, to see the strip with no game running.
+The service sends each reading as it arrives, and the strip draws every frame of its display on a line between the two readings around it. A 144 Hz display then moves on every frame, from a game that sends 100 readings a second.
+
+Where a game gives its position, the strip also draws the course driven so far, coloured by speed against the fastest yet. Its Larger switch opens that course wide below the live values, and each device keeps its own choice. `GET /api/live/stream` gives the readings and the course as an event stream, and `GET /api/live` answers with one reading. `tools/drive.py` sends an invented drive to the service, to see the strip with no game running.
 
 ## Imports
 

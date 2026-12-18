@@ -92,8 +92,10 @@ class Demos(unittest.TestCase):
                 live = json.load(fh)
             rows = live["rows"]
             self.assertEqual((live["rate"], live["about"]["game"], len(rows)), (100, "acr", 6000))
-            self.assertTrue(all(len(row) == 8 and 0 <= row[7] <= 1 and row[2] > 0 and 0 <= row[3] <= 1 and 0 <= row[4] <= 1
+            self.assertTrue(all(len(row) == 10 and 0 <= row[7] <= 1 and row[2] > 0 and 0 <= row[3] <= 1 and 0 <= row[4] <= 1
                                 for row in rows))
+            self.assertGreater(len(live["before"]), 100, "course driven before the drive starts")
+            self.assertLess(max(abs(b[8] - a[8]) + abs(b[9] - a[9]) for a, b in zip(rows, rows[1:])), 3, "place has no step")
             self.assertTrue(all(abs(b[0] - a[0] - 10.0) < 0.01 and b[6] > a[6] for a, b in zip(rows, rows[1:])),
                             "a reading each 10 ms, with a clock that runs")
             self.assertLess(max(abs(b[2] - a[2]) for a, b in zip(rows, rows[1:])), 251, "engine speed has no step")
@@ -114,6 +116,10 @@ class Drive(unittest.TestCase):
                            ("progress", row[7])):
             self.assertAlmostEqual(got[key], value, places=3, msg=key)
         self.assertIsNone(got["finished_s"])
+        self.assertEqual(tuple(round(v, 1) for v in got["position"]), (row[8], 0.0, row[9]))
+        self.assertTrue(all(len(row) == 10 for row in rows))
+        before = sample.driven([[0, 30.0, 50.0, 0, 0, 0, "2", 3000, 1.0, 2.0], [5, 40.0, 52.0, 0, 0, 0, "2", 3000, 3.0, 4.0]], 35.0)
+        self.assertEqual(before, [[1.0, 2.0, 50.0]])
 
 
 if __name__ == "__main__":

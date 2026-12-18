@@ -7,6 +7,8 @@ const ui = {
   game: localStorage.getItem("pn-game") || "all",
   units: localStorage.getItem("pn-units") === "imperial" ? "imperial" : "metric",
   heat: localStorage.getItem("pn-heat") || "seat",
+  course: localStorage.getItem("pn-course") === "large" ? "large" : "small",
+  calm: matchMedia("(prefers-reduced-motion: reduce)"),
 };
 const AREAS = {
   setup: ["Front differential", "Centre differential", "Rear differential", "Front anti-roll bar",
@@ -237,22 +239,38 @@ function renderLamps() {
   renderTelemetry();
 }
 // Live strip: each animation frame draws a moment shortly before now, between its game's two samples around it.
-const live = { source: null, game: null, hz: 0, el: null, fast: [], slow: [], about: {}, shown: {}, off: null, heard: 0,
-  frame: 0, drawn: 0, lag: null, tally: null, rate: null };
+const live = { source: null, game: null, hz: 0, el: null, fast: [], slow: [], place: [], about: {}, shown: {}, off: null,
+  heard: 0, frame: 0, drawn: 0, lag: null, tally: null, rate: null, course: null, view: null, ramp: null, kmh: 0 };
 function buildLive() {
   const gauge = (cls, unit) => h("div", { class: "live-cell " + cls }, h("b", {}), h("span", { text: unit }));
   const bar = (cls, unit) => h("div", { class: "live-cell " + cls }, h("div", { class: "lbar" }, h("i", {})), h("span", { text: unit }));
   put($("#live"),
-    h("div", { class: "live-cell live-id" }, h("b", {}), h("span", {})),
-    gauge("live-gear", "gear"), gauge("live-speed", unit().fast), bar("live-rpm", "rpm"),
-    h("div", { class: "live-cell live-pedals" }, h("div", { class: "lped" }, h("i", { class: "thr" })),
-      h("div", { class: "lped" }, h("i", { class: "brk" })), h("span", { text: "throttle, brake" })),
-    gauge("live-clock", "stage time"), bar("live-progress", "of stage"));
+    h("div", { class: "live-cells" },
+      h("div", { class: "live-cell live-id" }, h("b", {}), h("span", {})),
+      gauge("live-gear", "gear"), gauge("live-speed", unit().fast), bar("live-rpm", "rpm"),
+      h("div", { class: "live-cell live-pedals" }, h("div", { class: "lped" }, h("i", { class: "thr" })),
+        h("div", { class: "lped" }, h("i", { class: "brk" })), h("span", { text: "throttle, brake" })),
+      gauge("live-clock", "stage time"), bar("live-progress", "of stage")),
+    h("div", { class: "live-cell live-course" },
+      h("canvas", { role: "img", "aria-label": "Course driven so far, coloured by speed" }),
+      h("div", { class: "live-foot" }, h("span", {}), h("button", { type: "button", onclick: () => {
+        ui.course = ui.course === "large" ? "small" : "large";
+        localStorage.setItem("pn-course", ui.course);
+        liveSized();
+      } }))));
   const at = (sel) => $("#live " + sel);
   live.el = { id: at(".live-id b"), state: at(".live-id span"), gear: at(".live-gear b"), speed: at(".live-speed b"),
     rpm: at(".live-rpm i"), revs: at(".live-rpm span"), thr: at(".thr"), brk: at(".brk"), clock: at(".live-clock b"),
-    stage: at(".live-progress"), progress: at(".live-progress i"), share: at(".live-progress span") };
+    stage: at(".live-progress"), progress: at(".live-progress i"), share: at(".live-progress span"),
+    course: at(".live-course"), map: at("canvas"), driven: at(".live-course span"), size: at(".live-course button") };
   live.shown = {};
+  liveSized();
+}
+function liveSized() {
+  $("#live").classList.toggle("large", ui.course === "large");
+  live.el.size.textContent = ui.course === "large" ? "Smaller" : "Larger";
+  live.el.size.setAttribute("aria-label", ui.course === "large" ? "Show the course beside the live values" : "Show the course larger, below the live values");
+  live.view = null;
 }
 function liveText(key, text) {
   if (live.shown[key] !== text) { live.shown[key] = text; live.el[key].textContent = text; }
@@ -309,7 +327,9 @@ function liveFrame(frame) {
     liveText("revs", String(Math.round(mix(2) / 10) * 10).padStart(5, " ") + " rpm");
     liveBar("thr", "Y", mix(3));
     liveBar("brk", "Y", mix(4));
+    live.kmh = mix(1);
   }
+  if (live.course.rows.length) liveCourse(frame, step);
   if (live.slow.length) {
     const [a, b, k] = liveAt(live.slow, live.lag.slow, frame, step);
     // A clock that stands, steps back or jumps ahead is drawn as sent.
@@ -329,8 +349,111 @@ function liveFrame(frame) {
     const span = (frame - tally.since) / 1000;
     live.rate = tally.since ? { values: Math.round(tally.values / span), frames: Math.round(tally.frames / span) } : null;
     Object.assign(tally, { values: 0, frames: 0, since: frame });
+    live.ramp = null;
     if (ui.doc) renderTelemetry();
   }
+}
+// Course so far: its stretches in four colours by speed against the fastest yet, kept on a second canvas, with the
+// car's place drawn over it between its two latest samples. The view moves only when the course leaves it.
+function liveCourse(frame, step) {
+  const c = live.course, el = live.el, lag = live.lag.place;
+  if (!live.view) {
+    const ratio = window.devicePixelRatio || 1, w = Math.round(el.map.clientWidth * ratio), high = Math.round(el.map.clientHeight * ratio);
+    if (!w || !high) return;
+    const layer = document.createElement("canvas");
+    Object.assign(el.map, { width: w, height: high });
+    Object.assign(layer, { width: w, height: high });
+    live.view = { w, h: high - 22 * ratio, ratio, pen: el.map.getContext("2d"), layer, ink: layer.getContext("2d"),
+      at: null, aim: null, key: "", rows: 0, dot: "" };
+  }
+  if (!live.ramp) {
+    const style = getComputedStyle(document.documentElement);
+    live.ramp = [1, 2, 3, 4].map((level) => style.getPropertyValue("--live-heat-" + level).trim() || "#e87619");
+  }
+  const v = live.view, rows = c.rows, box = c.box, small = Math.min(v.w, v.h);
+  const due = frame - (lag.delay || 0);
+  while (c.shown < rows.length && rows[c.shown][3] <= due) c.shown += 1;
+  const n = c.shown, fits = (aim) => aim && [box[0] - aim[0], box[1] - aim[0]].every((d) => Math.abs(d) * small / aim[2] < v.w / 2 * 0.94)
+    && [box[2] - aim[1], box[3] - aim[1]].every((d) => Math.abs(d) * small / aim[2] < v.h / 2 * 0.94);
+  const wide = Math.max(box[1] - box[0], 1), tall = Math.max(box[3] - box[2], 1);
+  const need = Math.max(wide * small / v.w, tall * small / v.h, 150);
+  if (!fits(v.aim) || need < v.aim[2] / 3) v.aim = [(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, need * 1.35];
+  if (!v.at || ui.calm.matches) v.at = v.aim.slice();
+  else {
+    const ease = Math.min(1, step / 200);
+    v.at = v.at.map((value, i) => (Math.abs(v.aim[i] - value) < v.aim[2] * 0.005 ? v.aim[i] : value + (v.aim[i] - value) * ease));
+  }
+  const [cx, cz, span] = v.at, scale = small / span, X = (x) => v.w / 2 + (x - cx) * scale, Y = (z) => v.h / 2 + (z - cz) * scale;
+  const level = (kmh) => Math.min(3, Math.floor(4 * kmh / (c.top + 0.01)));
+  const key = [cx, cz, span, Math.round(c.top), unit().far, live.ramp[0]].join(" ");
+  const g = v.ink;
+  if (key !== v.key || n < v.rows) {
+    v.key = key;
+    v.rows = 0;
+    g.clearRect(0, 0, v.layer.width, v.layer.height);
+    g.lineCap = g.lineJoin = "round";
+    const metres = 1000 / unit().per, marks = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10].map((part) => part * metres);
+    const bar = marks.find((mark) => mark * scale >= 34 * v.ratio) || marks[marks.length - 1];
+    g.fillStyle = g.strokeStyle = "#99988f";
+    g.lineWidth = 1.5 * v.ratio;
+    g.beginPath();
+    g.moveTo(1 * v.ratio, v.h + 17 * v.ratio);
+    g.lineTo(1 * v.ratio + bar * scale, v.h + 17 * v.ratio);
+    g.stroke();
+    g.font = 11 * v.ratio + "px system-ui, sans-serif";
+    g.fillText(+(bar / metres).toFixed(2) + " " + unit().far, 8 * v.ratio + bar * scale, v.h + 21 * v.ratio);
+    if (n) {
+      g.beginPath();
+      g.arc(X(rows[0][0]), Y(rows[0][1]), 3 * v.ratio, 0, 2 * Math.PI);
+      g.stroke();
+    }
+  }
+  if (n > v.rows) {
+    g.lineWidth = 3 * v.ratio;
+    for (let shade = 0; shade < 4; shade++) {
+      let open = false;
+      g.beginPath();
+      for (let i = Math.max(1, v.rows); i < n; i++) {
+        if (level(rows[i][2]) !== shade) { open = false; continue; }
+        if (!open) g.moveTo(X(rows[i - 1][0]), Y(rows[i - 1][1]));
+        g.lineTo(X(rows[i][0]), Y(rows[i][1]));
+        open = true;
+      }
+      g.strokeStyle = live.ramp[shade];
+      g.stroke();
+    }
+    v.rows = n;
+    v.dot = "";
+  }
+  let here = null;
+  if (live.place.length) {
+    const [a, b, k] = liveAt(live.place, lag, frame, step), jump = Math.hypot(b[1] - a[1], b[2] - a[2]) > 50;
+    here = jump ? [b[1], b[2]] : [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  }
+  const dot = here ? X(here[0]).toFixed(1) + " " + Y(here[1]).toFixed(1) + " " + level(live.kmh) : "none";
+  if (dot === v.dot) return;
+  v.dot = dot;
+  const pen = v.pen;
+  pen.clearRect(0, 0, v.layer.width, v.layer.height);
+  pen.drawImage(v.layer, 0, 0);
+  if (here) {
+    const tip = n ? rows[n - 1] : here;
+    pen.lineCap = "round";
+    pen.beginPath();
+    pen.moveTo(X(tip[0]), Y(tip[1]));
+    pen.lineTo(X(here[0]), Y(here[1]));
+    pen.lineWidth = 3 * v.ratio;
+    pen.strokeStyle = live.ramp[level(live.kmh)];
+    pen.stroke();
+    pen.beginPath();
+    pen.arc(X(here[0]), Y(here[1]), 4.5 * v.ratio, 0, 2 * Math.PI);
+    pen.fillStyle = "#efeee8";
+    pen.fill();
+    pen.lineWidth = 2 * v.ratio;
+    pen.strokeStyle = "#121110";
+    pen.stroke();
+  }
+  liveText("driven", fmtFar(c.metres, 2) + " driven");
 }
 function liveClose(hide) {
   if (live.source) live.source.close();
@@ -341,15 +464,36 @@ function liveClose(hide) {
 function liveOpen(game, hz) {
   const source = new EventSource("/api/live/stream?game=" + encodeURIComponent(game) + "&hz=" + hz);
   const lag = () => ({ late: 0, gap: 0, delay: null, t: null, at: null });
-  Object.assign(live, { source, game, hz, fast: [], slow: [], about: {}, off: null, drawn: 0,
-    lag: { fast: lag(), slow: lag() }, tally: { values: 0, frames: 0, since: 0 } });
+  Object.assign(live, { source, game, hz, fast: [], slow: [], place: [], about: {}, off: null, drawn: 0,
+    lag: { fast: lag(), slow: lag(), place: lag() }, tally: { values: 0, frames: 0, since: 0 },
+    course: { run: null, rows: [], shown: 0, top: 0, metres: 0, box: null } });
+  if (live.view) {
+    live.view.pen.clearRect(0, 0, live.view.layer.width, live.view.layer.height);
+    liveText("driven", "");
+  }
+  live.view = null;
   const mine = (work) => (event) => { if (live.source === source) work(JSON.parse(event.data)); };
   source.onmessage = mine((row) => {
     live.tally.values += 1;
+    if (row.length > 8) liveHeard(live.lag.place, [row[0], row[8], row[9]], live.place);
     if (row.length > 6) liveHeard(live.lag.slow, [row[0], row[6], row[7]], live.slow);
     liveHeard(live.lag.fast, row, live.fast);
   });
-  source.addEventListener("clock", mine((row) => liveHeard(live.lag.slow, row, live.slow)));
+  source.addEventListener("clock", mine((row) => {
+    if (row.length > 3) liveHeard(live.lag.place, [row[0], row[3], row[4]], live.place);
+    liveHeard(live.lag.slow, row, live.slow);
+  }));
+  source.addEventListener("course", mine((doc) => {
+    const c = live.course, now = performance.now();
+    if (doc.run !== c.run || !doc.from) Object.assign(c, { run: doc.run, rows: [], shown: 0, top: 0, box: null });
+    if (doc.from !== c.rows.length) return;
+    for (const [x, z, kmh] of doc.rows) {
+      c.rows.push([x, z, kmh, now]);
+      c.top = Math.max(c.top, kmh);
+      c.box = c.box ? [Math.min(c.box[0], x), Math.max(c.box[1], x), Math.min(c.box[2], z), Math.max(c.box[3], z)] : [x, x, z, z];
+    }
+    c.metres = doc.metres;
+  }));
   source.addEventListener("meta", mine((about) => { live.about = about; liveAbout(); }));
   source.addEventListener("end", mine(() => liveClose(true)));
   source.onerror = () => { if (live.source === source && source.readyState === 2) liveClose(true); };
@@ -1425,7 +1569,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) liveC
 let resizeTimer = null;
 addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (ui.doc) { arrange(); renderHeat(); renderProgress(); } }, 150);
+  resizeTimer = setTimeout(() => { if (ui.doc) { arrange(); renderHeat(); renderProgress(); live.view = null; } }, 150);
 });
 setInterval(() => { if (ui.doc && !document.hidden) renderSeat(); }, 1000);
 load().then(loop);

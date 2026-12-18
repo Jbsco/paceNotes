@@ -3,6 +3,7 @@ import collections
 import glob
 import gzip
 import json
+import math
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ import recorder
 KINDS = ("udp", "ac-shm")
 INHERITED = ("WINESERVERSOCKET", "WINEPRELOADRESERVE", "WINELOADERNOEXEC")
 HEADER = b"PNCAP1\n"
+COURSE_M, COURSE_ROWS, JUMP_M, PLACE_S = 5.0, 8000, 50.0, 0.045
 FRAME = struct.Struct("<dH")
 
 
@@ -284,12 +286,14 @@ class Feed:
         self.changed = threading.Condition()
         self.began = time.time()
         self.games = {}
+        self.courses = 0
 
     def put(self, game, now, reading, fast=True, slow=True):
         """Takes one reading. fast: speed, engine speed, pedals and gear. slow: clock, progress, status."""
         at = round((now - self.began) * 1000.0, 1)
         with self.changed:
-            state = self.games.setdefault(game, {"mark": 0, "about": None, "meta": None, "fast": None, "slow": None})
+            state = self.games.setdefault(game, {"mark": 0, "about": None, "meta": None, "fast": None, "slow": None,
+                                                 "course": None, "placed": 0.0})
             state["mark"] += 1
             state["last"] = now
             about = dict(state["about"] or {"game": game, "status": None, "max_rpm": None}, decoded=reading is not None)
@@ -299,6 +303,13 @@ class Feed:
                     about.update(status=reading["status"], max_rpm=reading["max_rpm"] and round(reading["max_rpm"]))
                     late = [None if reading[key] is None else round(reading[key], places)
                             for key, places in (("stage_time", 3), ("progress", 4))]
+                    place = reading.get("position")
+                    if place:
+                        here = (round(place[0], 1), round(place[2], 1))
+                        self.trail(state, here, reading)
+                        if not fast or now - state["placed"] >= PLACE_S:
+                            state["placed"] = now
+                            late += here
                 if fast:
                     state["fast"] = (now, event("", [at, round(reading["speed_kmh"], 1), round(reading["rpm"]),
                                                      round(reading["throttle"], 3), round(reading["brake"], 3),
@@ -308,6 +319,26 @@ class Feed:
             if about != state["about"]:
                 state["about"], state["meta"] = about, event("meta", about)
             self.changed.notify_all()
+
+    def trail(self, state, here, reading):
+        """Adds a place to a game's course so far: a row of x, z and km/h each 5 m.
+
+        A new course starts after a jump of 50 m or a clock that steps back, as a restart gives. A course at its
+        most rows goes on as a new one with its later half.
+        """
+        course, clock = state["course"], reading["stage_time"]
+        jump = course is not None and (math.dist(here, course["at"]) > JUMP_M or (
+            clock is not None and course["clock"] is not None and clock < course["clock"] - 1.0))
+        if course is None or jump or len(course["rows"]) >= COURSE_ROWS:
+            self.courses += 1
+            kept = [] if course is None or jump else course["rows"][COURSE_ROWS // 2:]
+            course = state["course"] = {"run": self.courses, "rows": kept, "next": 0.0,
+                                        "metres": 0.0 if not kept else course["metres"], "at": here}
+        course["metres"] += math.dist(here, course["at"])
+        course["at"], course["clock"] = here, clock
+        if course["metres"] >= course["next"]:
+            course["next"] = course["metres"] + COURSE_M
+            course["rows"].append([here[0], here[1], round(reading["speed_kmh"], 1)])
 
     def newest(self):
         """The game heard last, or None."""
@@ -335,18 +366,28 @@ class Stream:
 
     def __init__(self, per_second):
         self.gap, self.due = 1.0 / per_second, 0.0
-        self.meta = self.fast = self.slow = None
+        self.meta = self.fast = self.slow = self.run = None
+        self.rows = 0
 
     def take(self, state, now):
         """The events to send for a game's state: each new reading, at most the stream's rate of fast ones.
 
         A clock reading goes out with the next fast one, or alone 20 ms after it came. A fast reading that the
-        rate held back goes out once none newer came for 250 ms.
+        rate held back goes out once none newer came for 250 ms. Rows of the course go out as they are added, and
+        a stream's first event of a course has every row of it so far.
         """
-        out, fast, slow = [], state["fast"], state["slow"]
+        out, fast, slow, course = [], state["fast"], state["slow"], state["course"]
         if state["meta"] is not self.meta:
             self.meta = state["meta"]
             out.append(self.meta)
+        if course is not None:
+            if course["run"] != self.run:
+                self.run, self.rows = course["run"], 0
+            rows = course["rows"][self.rows:]
+            if rows:
+                out.append(event("course", {"run": self.run, "from": self.rows, "metres": round(course["metres"]),
+                                            "rows": rows}))
+                self.rows += len(rows)
         go = fast is not None and fast is not self.fast and (fast[0] >= self.due - 1e-6 or now - fast[0] >= 0.25)
         if slow is not None and slow is not self.slow and (go or now - slow[0] >= 0.02):
             self.slow = slow

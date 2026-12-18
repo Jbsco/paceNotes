@@ -109,6 +109,21 @@ try {
   // Its clock reads to 10 ms, so it can show a new time on each frame that comes 10 ms or more after the last.
   check("live strip gets its game's readings and draws between them",
     strip.values >= 60 && strip.drawn >= 20 && strip.bars >= 40 && strip.clocks >= 0.8 * Math.min(121, strip.ms / 10), strip);
+  await page.until("live.course && live.course.shown > 10 && live.view && live.view.rows > 10", 20000);
+  const inked = (canvas) => { const pen = canvas.getContext("2d"), data = pen.getImageData(0, 0, canvas.width, canvas.height).data;
+    let lit = 0; for (let i = 3; i < data.length; i += 4) if (data[i]) lit += 1; return lit; };
+  const course = await read(`(async () => {
+    const box = document.querySelector(".live-course canvas"), small = box.clientHeight, lit = (${inked})(box);
+    document.querySelector(".live-foot button").click();
+    await new Promise((go) => setTimeout(go, 600));
+    const large = { on: document.querySelector("#live").classList.contains("large"), high: box.clientHeight, lit: (${inked})(box),
+      label: document.querySelector(".live-foot button").textContent };
+    document.querySelector(".live-foot button").click();
+    return { small, lit, large, driven: document.querySelector(".live-foot span").textContent, kept: localStorage.getItem("pn-course") };
+  })()`);
+  check("course so far is drawn beside the live values", course.lit > 200 && / driven$/.test(course.driven), course);
+  check("course opens larger below the live values, and back", course.large.on && course.large.high > 2 * course.small
+    && course.large.lit > course.lit && course.large.label === "Smaller" && course.kept === "small", course);
   check("no script error", page.errors.length === 0, page.errors.slice(0, 3));
 } catch (error) {
   check("check ran to its end", false, String(error.message || error));

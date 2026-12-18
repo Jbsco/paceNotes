@@ -419,6 +419,49 @@ class Feed(unittest.TestCase):
         self.assertEqual(stream.take(feed.games["dr2"], 2.2), b"")
         self.assertEqual(events(stream.take(feed.games["dr2"], 2.26))[0][1][5], "4")
 
+    def test_course_rows_go_out_as_they_are_added(self):
+        feed, first = telemetry.Feed(), telemetry.Stream(250)
+        feed.began = 0.0
+        sent = []
+        for i in range(30):
+            feed.put("dr2", 1.0 + i * 0.01, reading(position=(100.0 + i, 7.0, 50.0), speed_kmh=60.0 + i))
+            sent += [doc for name, doc in events(first.take(dict(feed.games["dr2"]), 1.0 + i * 0.01)) if name == "course"]
+        self.assertEqual([(doc["run"], doc["from"], len(doc["rows"])) for doc in sent], [(1, 0, 1), (1, 1, 1), (1, 2, 1), (1, 3, 1), (1, 4, 1), (1, 5, 1)])
+        self.assertEqual(sent[1]["rows"], [[105.0, 50.0, 65.0]], "a row each 5 m of x, z and km/h")
+        self.assertEqual(sent[-1]["metres"], 25)
+        late = telemetry.Stream(250)
+        doc = [doc for name, doc in events(late.take(dict(feed.games["dr2"]), 1.3)) if name == "course"][0]
+        self.assertEqual((doc["from"], len(doc["rows"])), (0, 6), "a stream opened later gets the whole course first")
+
+    def test_course_starts_again_after_jump_or_restart(self):
+        feed, stream = telemetry.Feed(), telemetry.Stream(250)
+        feed.began = 0.0
+        for at, x, clock in ((1.00, 0.0, 30.0), (1.01, 6.0, 30.1), (1.02, 300.0, 30.2), (1.03, 306.0, 30.3), (1.04, 311.0, 2.0)):
+            feed.put("dr2", at, reading(position=(x, 0.0, 0.0), stage_time=clock))
+        doc = [doc for name, doc in events(stream.take(dict(feed.games["dr2"]), 1.05)) if name == "course"][0]
+        self.assertEqual((doc["run"], doc["rows"]), (3, [[311.0, 0.0, 88.3]]), "a 50 m jump, then a clock that steps back")
+
+    def test_course_at_its_most_rows_keeps_its_later_half(self):
+        feed = telemetry.Feed()
+        feed.began = 0.0
+        for i in range(telemetry.COURSE_ROWS + 1):
+            feed.put("dr2", 1.0 + i * 0.001, reading(position=(i * 5.0 % 40.0 + i * 5.0, 0.0, 0.0)))
+        course = feed.games["dr2"]["course"]
+        self.assertEqual((course["run"], len(course["rows"])), (2, telemetry.COURSE_ROWS // 2 + 1))
+        self.assertEqual(course["rows"][0][0], round((telemetry.COURSE_ROWS // 2) * 5.0 % 40.0 + (telemetry.COURSE_ROWS // 2) * 5.0, 1))
+
+    def test_place_rides_with_readings_about_twenty_times_a_second(self):
+        feed, stream = telemetry.Feed(), telemetry.Stream(250)
+        feed.began = 0.0
+        placed = 0
+        for i in range(100):
+            feed.put("dr2", 2.0 + i * 0.01, reading(position=(1.0 + i * 0.3, 0.0, 2.0)))
+            placed += len([doc for name, doc in events(stream.take(dict(feed.games["dr2"]), 2.0 + i * 0.01)) if not name and len(doc) == 10])
+        self.assertEqual(placed, 20)
+        feed.put("acr", 5.0, reading(position=(4.0, 1.0, 9.0), status="live"), fast=False)
+        found = events(telemetry.Stream(250).take(dict(feed.games["acr"]), 5.03))
+        self.assertIn(("clock", [5000.0, 61.234, 0.25, 4.0, 9.0]), found, "a clock reading always has its place")
+
     def test_undecoded_data_says_so(self):
         feed, stream = telemetry.Feed(), telemetry.Stream(125)
         feed.put("acr", feed.began + 1.0, None)
