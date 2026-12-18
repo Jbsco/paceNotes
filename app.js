@@ -1025,11 +1025,25 @@ async function openSettings() {
     };
     const look = (key, label, names) => choice(label, Look.keys[key].map((name) => [name, names(name)]), Look.read(key),
       (name) => Look.set(key, name));
+    const chart = s("svg", { width: 150, height: 46, role: "img", "aria-label": "Sample of run lines, throttle and brake" },
+      s("path", { d: "M2,34 L2,26 L30,18 L52,24 L78,12 L104,20 L104,34 Z", fill: "var(--good)" }),
+      s("path", { d: "M104,34 L104,44 L122,44 L130,34 Z", fill: "var(--bad)" }),
+      s("path", { d: "M2,16 L30,10 L52,15 L78,6 L104,11 L148,4", fill: "none", stroke: "var(--text-muted)", "stroke-width": 1.5, "stroke-dasharray": "5 3" }),
+      s("path", { d: "M2,20 L30,7 L52,18 L78,9 L104,15 L148,8", fill: "none", stroke: "var(--series-1)", "stroke-width": 2 }));
+    const sample = h("div", { class: "sample" },
+      h("div", { class: "stripe", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {})),
+      h("div", { class: "strip", "aria-hidden": "true" }, h("b", { text: "3" }), h("b", { text: "87" }),
+        h("div", { class: "lped" }, h("i", { class: "thr", style: "height:70%" })),
+        h("div", { class: "lped" }, h("i", { class: "brk", style: "height:35%" }))),
+      h("div", { class: "ramp", "aria-hidden": "true" }, [1, 2, 3, 4].map((step) => h("i", { style: "background:var(--heat-" + step + ")" }))),
+      chart, h("span", { class: "up", text: "\u22121.204 s" }), h("span", { class: "down", text: "+0.532 s" }),
+      h("span", { class: "chip", text: "Log a run" }));
     put(dialog, h("form", { method: "dialog" }, h("h3", { text: "Settings" }),
       h("div", { class: "tgroup", text: "Look" }),
       look("scheme", "Scheme", (name) => ({ system: "As the system", light: "Light", dark: "Dark" })[name]),
       look("look", "Colours", (name) => Look.palettes.looks[name].name),
       look("vision", "Colour vision", (name) => Look.palettes.visions[name].name),
+      sample,
       h("p", { class: "thelp", text: "Colour vision changes the colours of gains and losses, throttle and brake, and run lines." }),
       h("div", { class: "tgroup", text: "Units" }),
       choice("Distances and speeds", [["metric", "Metric"], ["imperial", "Imperial"]], ui.units, (key) => {

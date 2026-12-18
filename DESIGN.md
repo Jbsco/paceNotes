@@ -139,3 +139,11 @@ One Settings dialog at page bottom has every choice a person may change: scheme,
 Colours come in three sets, each for a light and a dark scheme: amber, green and blue. Each set has its own accent, ramp of four steps, illumination colour for the live strip and three stripe colours. `look.js` has them in one table and sets them as variables before the page draws.
 
 Colour vision has three modes. Standard uses green and red for gains and losses, throttle and brake. Red-green uses blue and orange, and blue-yellow uses teal and red. In both of those modes a run's line is drawn in ink, so only two hues carry meaning. A test checks every palette: text contrast of 4.5 to 1, ramp order, and separation of each pair under the colour vision its mode is for.
+
+## D20. Fourth colour set and a sample in Settings (2026-12-17)
+
+This entry extends D19.
+
+A fourth set, Tricolore, has a red accent with green, white and red stripes. Its run lines are drawn in ink in every colour vision mode, so red keeps one meaning in its charts.
+
+The Settings dialog shows a sample of the chosen colours: stripes, live strip figures, ramp, run lines with throttle and brake, a gain and a loss. Each choice changes that sample and the page at once.
