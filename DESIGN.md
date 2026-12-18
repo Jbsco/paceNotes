@@ -308,3 +308,15 @@ A run on Hafren South was logged twice: by telemetry as Hafren North and by the 
 The save keeps a record of each free practice run with its stage, car, time and start. A run that telemetry ends now takes car and stage from that record where the save has it. Where it does not, the stage comes from earlier finished runs whose traces start and end within 30 m of this one's, with lengths within a tenth. Those runs must all name one stage.
 
 The last stage named in the save is used only when neither gives a stage. A save record that comes later, with the time and start of a telemetry run, sets that run's car and stage and adds no run.
+
+## D39. Offs, spins and rolls from telemetry (2026-12-18)
+
+Both games give the car's attitude. Assetto Corsa Rally's physics page has heading, pitch and roll in Assetto Corsa's layout, and velocity in world axes. DiRT Rally 2.0 gives the car's right and forward directions as unit vectors, with its velocity. Each reading now has a slip angle, between where the car points and where it travels, and a tilt from upright.
+
+On one Assetto Corsa Rally stage, slip read 2.8 degrees at the median and 7.4 at the 90th percentile above 40 km/h. Velocity pointed along the travel between positions, within 0.2 degrees at the median. On one DiRT Rally 2.0 stage, slip read 4.6 degrees at the median and tilt stayed under 15 degrees. The physics page's count of tyres off the track stayed at zero in Assetto Corsa Rally.
+
+The follower counts a roll when tilt passes 70 degrees, and again only after the car is back under 30. It counts a spin when slip passes 90 degrees above 30 km/h. It counts an off when the car moves over 10 m between readings while under 5 km/h, as a game's recovery does. That jump is no distance driven. Incidents within 3 s of each other count once.
+
+One stage had a roll near its start and a tree near its end. Tilt reached 109 degrees and came back, and the follower counts one roll. At the tree, speed fell from 94 to 15 km/h in one 54 ms step, tilt stayed under 24 degrees, and slip reached 163 degrees under 30 km/h. A recovery then moved the car 40 m. The follower counts one off and no spin there.
+
+Offs that the car drives back from leave no mark in either game. A run's counts can be set by hand from its Counts button or `pace-notes run counts`, and telemetry only fills counts that no person gave.
