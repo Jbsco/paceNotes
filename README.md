@@ -4,7 +4,9 @@ paceNotes is a local panel for sim driving practice. It logs stage runs, seat ti
 
 It works with any game that gives a stage or lap time. Games are named in its config.
 
-![Top of the page: live strip, seat time and the latest sitting](docs/overview.png)
+![The page in a wide window: live strip, seat time, the latest sitting and the practice plan](docs/overview.png)
+
+Pictures in this document show sample data.
 
 ## Contents
 
@@ -39,6 +41,8 @@ The page shows an "Update to" button when a newer version waits. From a checkout
 On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same. Each plan step that names a car shows a small calendar of that car's runs by day.
 
 The page fills its window, with sections in one to three columns by its width. A Settings dialog at the bottom of the page sets its look and units: light or dark scheme, four sets of colours, colours for red-green and blue-yellow colour vision, and metric or imperial distances and speeds. It also sets the order of the page's sections, and shows, collapses or hides each one. A button beside each section's title collapses it too.
+
+![Settings: scheme, colours, colour vision, units and section order](docs/settings.png)
 
 ![Practice plan, with a calendar of runs in each step's car](docs/practice-plan.png)
 
@@ -79,9 +83,11 @@ For Assetto Corsa Rally, the service follows the stage clock and logs each run: 
 
 Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID/trace`. The page draws it under a stage's chart: speed, pedals, steering and gear by distance, a map of its path, and time gained or lost against another run of that stage. A click on a run in that chart shows its trace, and so does the Trace button on a run's row.
 
+![Stage chart and run trace, with one run set against another](docs/run-trace.png)
+
 With two or more traced runs of a stage in one car, a switch in that frame shows all of them at once. Each 100 m stretch gets a bar for the seconds between its typical time and its best time, and the map is coloured by that figure. `GET /api/heat` gives those figures.
 
-![Stage chart and run trace, with one run set against another](docs/run-trace.png)
+![Every traced run of one stage at once, with seconds to gain in each stretch](docs/all-runs.png)
 
 A section at the top of the page looks back at the latest sitting. Each run is set against the best run before it on that stage in that car, with throttle and brake figures and time lost or gained for each 500 m stretch. `pace-notes lookback` prints it.
 
