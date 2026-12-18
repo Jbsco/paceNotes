@@ -50,6 +50,16 @@ class Captures(unittest.TestCase):
             self.assertEqual(os.listdir(folder), [names[0]], "the others go oldest first, and a file still being written stays")
 
 
+    def test_trim_by_age_spares_pinned_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            names = ["acr-2026110%d-200000.pncap.gz" % n for n in (1, 2, 3)]
+            for n, name in enumerate(names):
+                open(os.path.join(folder, name), "wb").close()
+                os.utime(os.path.join(folder, name), (1797000000 + n * 40 * 86400,) * 2)
+            telemetry.trim(folder, 2000, days=30, pinned={names[0]}, now=1797000000 + 81 * 86400)
+            self.assertEqual(sorted(os.listdir(folder)), [names[0], names[2]], "past 30 days goes, unless pinned")
+
+
 class Listeners(unittest.TestCase):
     def test_counts_and_keeps(self):
         with tempfile.TemporaryDirectory() as folder:
