@@ -1439,7 +1439,7 @@ async function openLibrary() {
   if (!ui.library) {
     try { ui.library = await call("/api/library"); } catch (error) { fault(error.message); return; }
   }
-  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [] });
+  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [], view: "items" });
   const levels = Object.entries(lib.levels), kinds = Object.entries(lib.kinds);
   const level = h("select", { "aria-label": "Level" }, h("option", { value: "", text: "Every level" }),
     levels.map(([key, name]) => h("option", { value: key, text: key + ". " + name, selected: key === pick.level })));
@@ -1456,7 +1456,11 @@ async function openLibrary() {
       dialog.close();
       FORMS.plan(one);
     } })));
+  const views = h("span", { class: "seg", role: "group", "aria-label": "Library part" }), filters = h("div", { class: "lib-filters" }, level, kind, find, count);
   const draw = () => {
+    seg(views, [["items", "Items"], ["regimens", "Regimens"]], pick.view, (key) => { pick.view = key; draw(); }, true);
+    filters.hidden = pick.view !== "items";
+    if (pick.view === "regimens") { put(body, regimenList(lib, dialog)); return; }
     Object.assign(pick, { level: level.value, kind: kind.value, find: find.value.trim().toLowerCase() });
     const shown = lib.items.filter((one) => (!pick.level || String(one.level) === pick.level) && (!pick.kind || one.kind === pick.kind)
       && (!pick.find || (one.title + " " + one.text + " " + one.path.join(" ")).toLowerCase().includes(pick.find)));
@@ -1478,13 +1482,72 @@ async function openLibrary() {
   [level, kind].forEach((el) => { el.onchange = draw; });
   find.oninput = draw;
   put(dialog, h("form", { method: "dialog" },
-    h("h3", { text: "Library" }),
-    h("p", { class: "thelp", text: "Lessons, drills and setup lessons, from first drives to realistic training. Add any of them to the plan as a step." }),
-    h("div", { class: "lib-filters" }, level, kind, find, count),
+    h("h3", {}, "Library ", views),
+    h("p", { class: "thelp", text: "Lessons, drills and setup lessons, from first drives to realistic training, and regimens of them. Add any of them to the plan." }),
+    filters,
     body,
     h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
   draw();
   if (!dialog.open) dialog.showModal();
+}
+function regimenDocument(regimen) {
+  return { paceNotes: "regimen", version: 1, title: regimen.title, text: regimen.text || null,
+    steps: regimen.steps.map((step) => ({ lesson: step.lesson || null, title: step.title, drill: step.drill || null, criterion: step.criterion || null })) };
+}
+function regimenList(lib, dialog) {
+  const items = Object.fromEntries(lib.items.map((one) => [one.id, one]));
+  const shipped = lib.regimens.slice().sort((a, b) => a.level - b.level).map((one) => ({ ...one, steps: one.steps.map((id) => ({
+    lesson: id, title: items[id].title, drill: items[id].text, criterion: items[id].criterion })) }));
+  const own = (ui.doc.regimens || []).map((row) => ({ ...row, steps: JSON.parse(row.steps), own: true }));
+  const write = !ui.doc.read_only;
+  const exportFile = (regimen) => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(regimenDocument(regimen), null, 1)], { type: "application/json" }));
+    const link = h("a", { href: url, download: regimen.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".json" });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const card = (regimen) => h("li", { class: "lib-item" },
+    h("div", { class: "lib-head" }, h("b", { text: regimen.title }), h("span", { class: "lib-tags", text: regimen.own
+      ? "Your own, saved " + fmtWhen(regimen.created).replace(/ \d\d:\d\d$/, "")
+      : "Level " + regimen.level + ", " + lib.levels[regimen.level] + (regimen.drive ? ", " + regimen.drive.join(" or ") : "") })),
+    regimen.text ? h("p", { text: regimen.text }) : null,
+    h("ol", { class: "lib-steps" }, regimen.steps.map((step) => h("li", { text: step.title }))),
+    h("div", { class: "buttons" },
+      h("button", { type: "button", text: "Export", title: "Save this regimen as a file to share", onclick: () => exportFile(regimen) }),
+      write && regimen.own ? delButton("regimens", regimen.id) : null,
+      write ? h("button", { type: "button", class: "write", text: "Add to plan", onclick: () => {
+        dialog.close();
+        openForm("Add " + regimen.title + " to the plan", [
+          { key: "game", label: "Game", type: "select", options: gameOptions(true), value: ui.game === "all" ? "" : ui.game },
+          { key: "car", label: "Car", type: "select", options: carOptions([["", "No car"]]), show: (v) => v.game !== "" },
+        ], (v) => call("/api/regimens/apply", trimmed({ regimen: regimen.id, game: v.game, car: v.game ? v.car : "" })),
+        "Add " + regimen.steps.length + " steps");
+      } }) : null));
+  const file = h("input", { type: "file", accept: ".json,application/json", "aria-label": "Regimen file to import", onchange: async () => {
+    try {
+      await call("/api/regimens/import", { document: await file.files[0].text() });
+      await load(true);
+      put(dialog.querySelector(".lib-body"), regimenList(lib, dialog));
+    } catch (error) { fault(error.message); }
+  } });
+  return [
+    write ? h("div", { class: "buttons lib-own" },
+      h("label", { class: "filebutton write" }, "Import a file", file),
+      h("button", { type: "button", class: "write", text: "Import text", onclick: () => {
+        dialog.close();
+        openForm("Import a regimen", [{ key: "document", label: "Regimen", type: "area", help: "Paste a regimen that Export wrote." }],
+          (v) => call("/api/regimens/import", { document: v.document }), "Import");
+      } }),
+      h("button", { type: "button", class: "write", text: "Save plan as regimen", onclick: () => {
+        dialog.close();
+        openForm("Save the plan as a regimen", [{ key: "title", label: "Title" }, { key: "text", label: "What it is for", type: "area" }],
+          (v) => call("/api/regimens", trimmed({ title: v.title, text: v.text, plan: true })), "Save regimen");
+      } })) : null,
+    own.length ? h("details", { class: "lib-top", open: true }, h("summary", { text: "Your own (" + own.length + ")" }), h("ul", {}, own.map(card))) : null,
+    h("details", { class: "lib-top", open: true }, h("summary", { text: "Come with the panel (" + shipped.length + ")" }), h("ul", {}, shipped.map(card))),
+  ];
 }
 async function openSettings() {
   const dialog = $("#settings");

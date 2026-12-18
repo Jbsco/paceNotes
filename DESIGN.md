@@ -340,3 +340,11 @@ The panel comes with a library of lessons, drills and setup lessons in `library.
 We wrote each rule as something the panel can show where it could: clean runs, a time within a share of the best, coasting or Sliding in a trace, brake applications at a marker, a change with a verdict. Setup lessons say which way a change moves a car and ask for one change at a time, since games differ in what they let a driver change. Driving items follow common rally technique: threshold and trail braking, left-foot braking, weight transfer, pace notes and stage risk.
 
 The service reads the library at start and checks each item, and `GET /api/library` serves it. A plan step from the library keeps that item's id in `plan.lesson` and takes its title, drill and rule unless the request gives its own. The page opens it in a dialog with categories that fold, filters for level and kind, and a search. Read only devices and the demo site can read it and add nothing.
+
+## D42. Regimens (2026-12-18)
+
+A regimen is a titled list of plan steps. Some come with the panel, in `library.json`, each naming library items in order with a level and, for drive-type courses, the drive types it suits. A person saves others from the plan, kept in table `regimens` with each step's lesson id, title, drill and rule.
+
+Applying a regimen adds its steps to the end of the plan, for a game and car when given, as library steps where they name a library item. We chose adding over replacing the plan, so a regimen never removes a step a person wrote.
+
+Export writes a document with `"paceNotes": "regimen"` and `"version": 1`, a title, a text and the steps. The page builds it in the browser, so the demo site and other devices can export too, and `GET /api/regimens/ID/export` gives the same document. Import takes that document as a file, as pasted text or through `POST /api/regimens/import`. It checks each step, keeps library ids that this panel knows, and drops others while keeping the step's own text. Sharing is by file: the panel has no account or server to share through.

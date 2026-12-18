@@ -390,6 +390,36 @@ class Rows(unittest.TestCase):
         self.assertEqual((own["title"], own["lesson"]), ("Bias on the 131", "brake-bias"), "a title given wins")
         self.assertEqual(self.problem(self.panel.add_plan, {"lesson": "no-such-item"}, "test").status, 404)
 
+    def test_regimens(self):
+        shipped = self.panel.library["regimens"]
+        self.assertGreaterEqual(len(shipped), 10)
+        self.assertEqual({one["level"] for one in shipped}, {1, 2, 3, 4, 5})
+        first = shipped[0]
+        added = self.panel.apply_regimen({"regimen": first["id"], "game": "acr", "car": "131"}, "test")
+        self.assertEqual([row["lesson"] for row in added], first["steps"])
+        self.assertTrue(all(row["car"] == added[0]["car"] and row["game"] == "acr" for row in added))
+        doc = self.panel.export_regimen(first["id"])
+        self.assertEqual((doc["paceNotes"], doc["version"], doc["title"], len(doc["steps"])), ("regimen", 1, first["title"], len(first["steps"])))
+        mine = self.panel.add_regimen({"title": "My week", "text": "Mine.", "plan": True}, "test")
+        self.assertEqual(len(json.loads(mine["steps"])), len(first["steps"]))
+        again = self.panel.import_regimen({"document": json.dumps(self.panel.export_regimen(mine["id"]))}, "test")
+        self.assertEqual((again["title"], json.loads(again["steps"])), ("My week", json.loads(mine["steps"])))
+        typed = self.panel.import_regimen({"document": {"paceNotes": "regimen", "version": 1, "title": "Typed",
+                                                        "steps": [{"title": "Brake late", "lesson": "not-in-the-library"}]}}, "test")
+        self.assertEqual(json.loads(typed["steps"]), [{"lesson": None, "title": "Brake late", "drill": None, "criterion": None}])
+        self.assertEqual(len(self.panel.apply_regimen({"regimen": typed["id"]}, "test")), 1)
+        self.assertEqual([row["title"] for row in self.panel.listing("regimens", {})], ["Typed", "My week", "My week"])
+        for body in ({"document": "not json"}, {"document": {"paceNotes": "plan", "version": 1}},
+                     {"document": {"paceNotes": "regimen", "version": 1, "title": "Empty", "steps": []}},
+                     {"document": {"paceNotes": "regimen", "version": 1, "title": "No title", "steps": [{"drill": "x"}]}}):
+            self.problem(self.panel.import_regimen, body, "test")
+        self.assertEqual(self.problem(self.panel.apply_regimen, {"regimen": "no-such"}, "test").status, 404)
+        self.panel.delete({"table": "regimens", "id": typed["id"]})
+        self.assertEqual(len(self.panel.listing("regimens", {})), 2)
+
+    def test_empty_plan_saves_no_regimen(self):
+        self.problem(self.panel.add_regimen, {"title": "Nothing", "plan": True}, "test")
+
     def test_library_is_checked(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "library.json")
@@ -399,6 +429,11 @@ class Rows(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pace_notes.load_library(path)
             self.assertEqual(pace_notes.load_library(os.path.join(folder, "none.json"))["items"], [])
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"levels": {"1": "First"}, "kinds": {"drill": "Drill"}, "items": [item],
+                           "regimens": [{"id": "r", "level": 1, "title": "R", "text": "", "steps": ["a", "b"]}]}, fh)
+            with self.assertRaises(ValueError):
+                pace_notes.load_library(path)
 
     def test_delete_guard(self):
         self.panel.add_run({"game": "acr", "car": "impreza", "stage": "hafren", "time": "8:00"}, "test")

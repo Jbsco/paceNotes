@@ -1,6 +1,21 @@
 {
   "levels": {"1": "First drives", "2": "Foundations", "3": "Building pace", "4": "Committed", "5": "Realistic training"},
   "kinds": {"drill": "Drill", "lesson": "Lesson", "setup": "Setup lesson"},
+  "regimens": [
+    {"id": "first-week", "level": 1, "title": "First week", "text": "Seat, wheel and the habits that keep a car on the road, on one short stage at a calm pace.", "steps": ["seat-and-wheel", "first-stage-seventy", "eyes-up", "smooth-hands", "look-not-at-trees", "restart-calm", "breaks"]},
+    {"id": "rig-and-body", "level": 1, "title": "Rig and body", "text": "Set up the wheel, pedals and seat, and the body habits for long sittings.", "steps": ["seat-and-wheel", "posture-grip", "ffb-level", "wheel-rotation", "brake-pedal-feel", "breaks", "seat-time-week"]},
+    {"id": "braking-foundations", "level": 2, "title": "Braking foundations", "text": "Stops that repeat, on tarmac and loose ground, and slides that you catch.", "steps": ["threshold-straight", "brake-markers", "brake-loose", "catch-slides", "clean-before-fast"]},
+    {"id": "pace-notes", "level": 2, "title": "Driving the notes", "text": "Learn the call scale, trust it on new stages, and set call timing.", "steps": ["notes-scale", "notes-trust", "notes-timing", "notes-modifiers", "recce-new-stage"]},
+    {"id": "fwd-technique", "level": 3, "drive": ["fwd"], "title": "Front-drive technique", "text": "Left-foot braking and lift-off rotation to turn a car that wants to push wide.", "steps": ["left-foot-braking-intro", "trail-braking", "lift-off-rotation", "left-foot-rotation-fwd", "throttle-maintenance"]},
+    {"id": "rwd-control", "level": 3, "drive": ["rwd"], "title": "Rear-drive car control", "text": "Steering with the throttle, catching the rear and finding the limit.", "steps": ["catch-slides", "power-oversteer-rwd", "no-tank-slapper", "limit-feel", "scandinavian-flick"]},
+    {"id": "gravel-to-tarmac", "level": 3, "title": "Gravel to tarmac", "text": "How each surface wants to be driven, and the setup changes that go with it.", "steps": ["surface-gravel", "surface-tarmac", "arb-loose", "springs-surface", "ride-height", "surface-changes"]},
+    {"id": "consistency-block", "level": 3, "title": "Consistency block", "text": "Stepped pace, trace review and one stretch at a time, so your best runs repeat.", "steps": ["stepped-pace", "trace-review", "one-sector", "less-coasting", "brake-markers"]},
+    {"id": "setup-basics", "level": 3, "title": "Setup basics", "text": "Name what the car does, change one thing, and read the result in the panel.", "steps": ["read-under-over", "one-change", "baseline-setup", "trace-for-setup", "arb-balance", "brake-bias"]},
+    {"id": "awd-pace", "level": 4, "drive": ["awd"], "title": "Four-wheel-drive pace", "text": "Carry speed into corners and use the drive to pull out of them.", "steps": ["trail-braking", "left-foot-rotation-fwd", "throttle-progressive", "diff-centre", "crest-commitment"]},
+    {"id": "setup-depth", "level": 4, "title": "Setup in depth", "text": "Springs, dampers, differentials, gearing and alignment, one change at a time.", "steps": ["springs-surface", "damper-bump", "damper-rebound", "diff-power", "diff-coast", "final-drive", "toe", "camber"]},
+    {"id": "weekend-prep", "level": 4, "title": "Rally weekend preparation", "text": "Risk across a rally, damage, service and the stage after a bad one.", "steps": ["stage-risk", "damage-driving", "service-plan", "comeback-mindset", "event-prep"]},
+    {"id": "realistic-week", "level": 5, "title": "Realistic training week", "text": "Sittings with a warm-up, a drill block and full loops, ending in a weekly review.", "steps": ["warm-up-stage", "session-structure", "deliberate-block", "real-world-endurance", "real-world-night", "real-world-blind", "weekly-review"]}
+  ],
   "items": [
     {"id": "seat-and-wheel", "kind": "lesson", "path": ["Driving", "Starting out"], "level": 1, "title": "Seat, wheel and pedals",
      "text": "Sit so your wrists rest on the wheel rim with your shoulders against the seat, and your knee stays bent at full brake. Set the game's wheel rotation to match the car, or let the game match it. Check that full throttle, full brake and full clutch read as full in the game's input screen.",

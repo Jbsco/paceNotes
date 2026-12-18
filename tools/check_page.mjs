@@ -109,6 +109,32 @@ try {
     check("library offers no add where the page is read only", lib.adds === 0, lib);
     await page.evaluate("document.querySelector('#library').close()");
   }
+  await press("#open-library");
+  await page.until("document.querySelector('#library').open");
+  await press("#library .seg button", "Regimens");
+  await page.until("document.querySelectorAll('#library .lib-steps').length > 0");
+  const regimens = await read(`{ cards: document.querySelectorAll("#library .lib-item").length,
+    exports: [...document.querySelectorAll("#library button")].filter((el) => el.textContent === "Export" && el.offsetParent !== null).length,
+    adds: [...document.querySelectorAll("#library .write")].filter((el) => el.offsetParent !== null).length,
+    first: document.querySelector("#library .lib-steps").children.length }`);
+  check("regimens come with the panel and each can be exported", regimens.cards >= 10 && regimens.exports === regimens.cards, regimens);
+  if (kind === "service") {
+    const steps = await read("document.querySelectorAll('#plan li').length");
+    await page.evaluate("[...document.querySelectorAll('#library button.write')].find((el) => el.textContent === 'Add to plan').click()");
+    await page.until("document.querySelector('#form').open");
+    await page.evaluate("document.querySelector('#form button.primary').click()");
+    await page.until(`document.querySelectorAll('#plan li').length === ${steps + regimens.first}`);
+    await press("#open-library");
+    await page.until("document.querySelectorAll('#library .lib-steps').length > 0");
+    await page.evaluate("[...document.querySelectorAll('#library button.write')].find((el) => el.textContent === 'Save plan as regimen').click()");
+    await page.until("document.querySelector('#form').open");
+    await page.evaluate("const box = document.querySelector('#form input'); box.value = 'End to end week'; box.dispatchEvent(new Event('input')); document.querySelector('#form button.primary').click()");
+    await page.until("(ui.doc.regimens || []).some((row) => row.title === 'End to end week')");
+    check("a regimen adds its steps to the plan, and the plan saves as a regimen", true, null);
+  } else {
+    check("regimens offer no change where the page is read only", regimens.adds === 0, regimens);
+    await page.evaluate("document.querySelector('#library').close()");
+  }
   if (kind === "service") {
     const writes = await read(`{ forms: ${count("[data-form]")}, counts: ${count("#runs button.write")} }`);
     check("write controls are shown", writes.forms >= 6 && writes.counts >= 10, writes);

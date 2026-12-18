@@ -36,6 +36,12 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
                                           add a step from the library; ID is a library item's id
   library [--kind drill|lesson|setup] [--level N] [--find TEXT]
                                           lessons, drills and setup lessons that come with the panel
+  regimens                                regimens that come with the panel, and your own
+  regimen show ID | regimen apply ID [--game G] [--car CAR]
+                                          a regimen's steps, or all of them added to the plan
+  regimen save TITLE [--text TEXT]        save the plan's steps as a regimen of your own
+  regimen export ID | regimen import FILE
+                                          write a regimen to share, or read one; FILE - reads standard input
   note add TEXT [--kind lesson|goal|note] [--game G] [--car CAR] [--stage STAGE] [--at TIME]
   notes [--kind K] [--limit N]
   rally add GAME NAME [--car CAR] [--at TIME] [--note TEXT] | rally show ID | rallies
@@ -321,6 +327,51 @@ def cmd_library(args):
         ("CATEGORY", lambda r: " / ".join(r["path"])), ("TITLE", lambda r: r["title"])]))
 
 
+def cmd_regimens(args):
+    lib, own = call("/api/library"), call("/api/regimens")
+    rows = [{"id": one["id"], "level": one["level"], "title": one["title"], "steps": len(one["steps"]), "by": "panel"}
+            for one in lib.get("regimens", [])]
+    rows += [{"id": one["id"], "level": "-", "title": one["title"], "steps": len(json.loads(one["steps"])), "by": one["who"] or "-"}
+             for one in own]
+    show(args, rows, lambda found: table(found, [("ID", lambda r: r["id"]), ("LEVEL", lambda r: r["level"]),
+                                                 ("STEPS", lambda r: r["steps"]), ("TITLE", lambda r: r["title"]),
+                                                 ("BY", lambda r: r["by"])]))
+
+
+def cmd_regimen_show(args):
+    doc = call("/api/regimens/%s/export" % args.id)
+
+    def text(found):
+        print(found["title"] + (": " + found["text"] if found.get("text") else ""))
+        for number, step in enumerate(found["steps"], 1):
+            print("%2d. %s" % (number, step["title"]))
+    show(args, doc, text)
+
+
+def cmd_regimen_apply(args):
+    body = given(args, "game", "car")
+    body["regimen"] = args.id
+    show(args, call("/api/regimens/apply", body), lambda rows: print("added %d steps to the plan" % len(rows)))
+
+
+def cmd_regimen_save(args):
+    body = given(args, "title", "text")
+    body["plan"] = True
+    show(args, call("/api/regimens", body), said("regimen"))
+
+
+def cmd_regimen_export(args):
+    print(json.dumps(call("/api/regimens/%s/export" % args.id), indent=1, ensure_ascii=False))
+
+
+def cmd_regimen_import(args):
+    try:
+        text = sys.stdin.read() if args.file == "-" else open(args.file, encoding="utf-8").read()
+    except OSError as error:
+        raise Fail(3, "cannot read %s: %s" % (args.file, error.strerror), "name a regimen file that Export wrote") from None
+    show(args, call("/api/regimens/import", {"document": text, "who": args.by}), said("regimen"))
+
+
 def cmd_change_verdict(args):
     body = given(args, "verdict", "note")
     show(args, call("/api/changes/%d/verdict" % args.id, body), lambda row: print("change %d: %s" % (
@@ -482,6 +533,13 @@ def build():
     leaf(plan, "move", cmd_plan_move, (whole, ("position", {"type": int})))
     leaf(plan, "lesson", cmd_plan_lesson, ("id",), ("game", "car", "status"))
     leaf(top, "library", cmd_library, options=("kind", "level", "find"))
+    leaf(top, "regimens", cmd_regimens)
+    regimen = branch("regimen")
+    leaf(regimen, "show", cmd_regimen_show, ("id",))
+    leaf(regimen, "apply", cmd_regimen_apply, ("id",), ("game", "car"))
+    leaf(regimen, "save", cmd_regimen_save, ("title",), ("text",))
+    leaf(regimen, "export", cmd_regimen_export, ("id",))
+    leaf(regimen, "import", cmd_regimen_import, ("file",))
     leaf(branch("note"), "add", cmd_note_add, ("text",), ("kind", "game", "car", "stage", "at"))
     rally = branch("rally")
     leaf(rally, "add", cmd_rally_add, ("game", "name"), ("car", "at", "note"))

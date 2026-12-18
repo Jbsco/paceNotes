@@ -47,6 +47,8 @@ On the page, "Log a run" records one stage run: game, car, stage, time, and offs
 
 The plan's Library button opens the lessons, drills and setup lessons that come with the panel, from first drives to realistic training. They stand in categories that fold, with filters for level and kind and a search. Each item says what to do and when to move on, and Add to plan makes it a step. `pace-notes library` lists them, and `pace-notes plan lesson ID` adds one. They are kept in `library.json`.
 
+The library's Regimens part has sets of steps: regimens that come with the panel, from a first week to a realistic training week, and your own. Add to plan puts all of a regimen's steps at the end of the plan, for a game and car. Save plan as regimen keeps the plan's steps under a title. Export writes a regimen to a file to share, and Import reads one from a file or pasted text. `pace-notes regimens` lists them, and `pace-notes regimen apply`, `save`, `export` and `import` do the same from a terminal.
+
 The page fills its window, with sections in one to three columns by its width. A Settings dialog at the bottom of the page sets its look and units: light or dark scheme, four sets of colours, colours for red-green and blue-yellow colour vision, and metric or imperial distances and speeds. It also sets the order of the page's sections, and shows, collapses or hides each one. A button beside each section's title collapses it too.
 
 ![Settings: scheme, colours, colour vision, units and section order](docs/settings.png)
