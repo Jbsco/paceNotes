@@ -104,6 +104,64 @@ class Selections(unittest.TestCase):
         self.assertIsNone(imports.acr_selection(record("AlsaceS2MunsterFullReverse", "Fiat131Abarth", [76.0, 502.0], 1.8e9)))
 
 
+def lap(clock, metres, speed=72.0, done=None, length=3000.0):
+    return {"stage_time": clock, "distance": metres, "length": length, "finished_s": done, "speed_kmh": speed, "rpm": 5000,
+            "throttle": 0.7, "brake": 0.0, "steer": 0.0, "gear": "3", "position": (metres, 0.0, 2.0 * metres),
+            "max_rpm": 7330.4, "idle_rpm": 837.8, "gears": 4}
+
+
+class Laps(unittest.TestCase):
+    def stage(self, follower, now, clock, metres, seconds):
+        ended = []
+        for _ in range(int(seconds * 50)):
+            now, clock, metres = now + 0.02, clock + 0.02, metres + 0.4
+            out = follower.feed(now, lap(clock, metres))
+            if out:
+                ended.append(out)
+        return now, clock, metres, ended
+
+    def test_finish_time_is_the_game_s_with_its_penalty_apart(self):
+        follower, now = recorder.LapFollower(), 1000.0
+        for _ in range(50):
+            now += 0.02
+            self.assertIsNone(follower.feed(now, lap(0.0, -2.2, speed=0.0)))
+        self.assertIsNone(follower.feed(now + 0.02, lap(10.0, -2.2, speed=0.0)))
+        now, clock, metres, ended = self.stage(follower, now + 0.02, 10.0, 0.0, 60.0)
+        self.assertEqual(ended, [])
+        run = follower.feed(now + 0.02, lap(0.0, metres, done=70.03784))
+        self.assertEqual((run["finished"], run["time_ms"], run["penalty_ms"], run["shown_ms"]), (True, 60037, 10000, 70037))
+        self.assertEqual(run["signature"], {"length": 3000.0, "max_rpm": 7330.4, "idle_rpm": 837.8, "gears": 4})
+        self.assertEqual(run["trace"][0][:2], [0.0, 0.0])
+        self.assertAlmostEqual(run["trace"][-1][1], 60.0, delta=0.3)
+        self.assertEqual(len(run["trace"][-1]), 10)
+        self.assertAlmostEqual(run["start"], 1001.0, delta=0.1)
+        self.assertIsNone(follower.feed(now + 0.04, lap(0.0, metres, done=70.03784)))
+        self.assertIsNone(follower.feed(now + 0.06, lap(0.0, 0.0, speed=0.0, length=None)))
+
+    def test_stage_left_or_started_again(self):
+        follower = recorder.LapFollower()
+        follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
+        now, clock, metres, ended = self.stage(follower, 1000.0, 0.0, 0.0, 40.0)
+        left = follower.feed(now + 0.02, lap(0.0, 0.0, speed=0.0, length=None))
+        self.assertEqual((left["finished"], left["time_ms"], left["penalty_ms"]), (False, 40000, 0))
+        follower.feed(2000.0, lap(0.0, 0.0, speed=0.0))
+        now, clock, metres, ended = self.stage(follower, 2000.0, 0.0, 0.0, 35.0)
+        again = follower.feed(now + 0.02, lap(0.0, 0.0, speed=0.0))
+        self.assertEqual((again["finished"], again["time_ms"]), (False, 35000))
+        self.assertIsNotNone(follower.run, "the stage that began again is followed")
+
+    def test_pause_and_time_added_on_the_way(self):
+        follower = recorder.LapFollower()
+        follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
+        now, clock, metres, _ = self.stage(follower, 1000.0, 0.0, 0.0, 10.0)
+        follower.feed(now + 30.0, lap(clock + 0.02, metres + 0.4))
+        follower.feed(now + 30.02, lap(clock + 12.04, metres + 0.8))
+        now, clock, metres, _ = self.stage(follower, now + 30.02, clock + 12.04, metres + 0.8, 10.0)
+        run = follower.feed(now + 0.02, lap(0.0, metres, done=clock + 0.0234))
+        self.assertEqual((run["pauses"], run["penalty_ms"]), (1, 12000))
+        self.assertAlmostEqual(run["time_ms"], 20063, delta=1)
+
+
 class Records(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -126,6 +184,25 @@ class Records(unittest.TestCase):
     def ended(self, finished=True, time_ms=251257, start=None):
         return {"finished": finished, "start": start or self.start + 57, "time_ms": time_ms, "metres": 5376.0,
                 "pauses": 2, "stops": 0, "top_kmh": 124.0, "trace": [[0.0, 0.05, 10.0, 0.5, 0.0, 0.1, "1", 3000, 1.0, 2.0]]}
+
+    def test_car_and_stage_known_by_what_telemetry_says(self):
+        sign = {"length": 11507.44, "max_rpm": 7330.38, "idle_rpm": 837.76, "gears": 4}
+        first = self.panel.record("dr2", dict(self.ended(time_ms=630037), penalty_ms=10000, shown_ms=640037, signature=sign))
+        run = self.panel.row("runs", first)
+        car, stage = self.panel.row("cars", run["car"]), self.panel.row("stages", run["stage"])
+        self.assertEqual((car["name"], stage["name"], stage["km"]), ("Car of 7330 rpm and 4 gears", "Stage of 11.51 km", 11.507))
+        self.assertEqual((run["time_ms"], run["penalty_ms"]), (630037, 10000))
+        self.assertEqual(run["note"], "Penalty of 10.0 s. The game shows 10:40.037.")
+        self.assertEqual(self.panel.rename("cars", car["id"], {"name": "Mini Cooper S"})["name"], "Mini Cooper S")
+        named = self.panel.rename("stages", stage["id"], {"name": "Te Awanga (forward)", "location": "New Zealand"})
+        self.assertEqual((named["name"], named["location"]), ("Te Awanga (forward)", "New Zealand"))
+        later = self.panel.record("dr2", dict(self.ended(time_ms=622500, start=self.start + 9000), penalty_ms=0,
+                                              shown_ms=622500, signature=sign))
+        again = self.panel.row("runs", later)
+        self.assertEqual((again["car"], again["stage"], again["penalty_ms"], again["note"]), (car["id"], stage["id"], None, None))
+        other = self.panel.add_car({"game": "dr2", "name": "Lancia Stratos"}, "t")
+        with self.assertRaises(pace_notes.Problem):
+            self.panel.rename("cars", other["id"], {"name": "mini cooper s"})
 
     def test_run_named_from_choice_then_joined_by_save(self):
         ident = self.panel.record("acr", self.ended())

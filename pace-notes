@@ -9,7 +9,9 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   games | cars [--game G] | stages [--game G]
                                           ids and names to use in the other commands
   car add GAME NAME [--drive fwd|rwd|awd] [--class TEXT] [--note TEXT]
+  car rename ID NAME
   stage add GAME NAME [--location TEXT] [--km N] [--surface TEXT] [--note TEXT]
+  stage rename ID NAME [--location TEXT]
   run add GAME CAR STAGE TIME [--at TIME] [--pos N] [--field N] [--ref TIME] [--offs N] [--spins N]
           [--rolls N] [--abs TEXT] [--tcs TEXT] [--gears auto|sequential|h-pattern|paddles]
           [--conditions TEXT] [--difficulty TEXT] [--focus TEXT] [--rally ID] [--leg N]
@@ -188,6 +190,14 @@ def cmd_car_add(args):
 
 def cmd_stage_add(args):
     show(args, call("/api/stages", given(args, "game", "name", "location", "km", "surface", "note")), said("stage"))
+
+
+def cmd_car_rename(args):
+    show(args, call("/api/cars/%s" % args.id, given(args, "name")), said("car"))
+
+
+def cmd_stage_rename(args):
+    show(args, call("/api/stages/%s" % args.id, given(args, "name", "location")), said("stage"))
 
 
 def cmd_run_add(args):
@@ -421,8 +431,11 @@ def build():
                                ("rallies", cmd_rallies, ()), ("init", cmd_init, ()),
                                ("lookback", cmd_lookback, ("game", "sitting"))):
         leaf(top, name, run, options=options)
-    leaf(branch("car"), "add", cmd_car_add, ("game", "name"), ("drive", "class", "note"))
-    leaf(branch("stage"), "add", cmd_stage_add, ("game", "name"), ("location", "km", "surface", "note"))
+    car, stage = branch("car"), branch("stage")
+    leaf(car, "add", cmd_car_add, ("game", "name"), ("drive", "class", "note"))
+    leaf(car, "rename", cmd_car_rename, ("id", "name"), ())
+    leaf(stage, "add", cmd_stage_add, ("game", "name"), ("location", "km", "surface", "note"))
+    leaf(stage, "rename", cmd_stage_rename, ("id", "name"), ("location",))
     run = branch("run")
     leaf(run, "add", cmd_run_add, ("game", "car", "stage", "time"),
          ("at", "pos", "field", "ref", "offs", "spins", "rolls", "abs", "tcs", "gears", "conditions", "difficulty",

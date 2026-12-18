@@ -542,6 +542,17 @@ class Panel:
             "created": time.time()})
         return self.row("changes", ident)
 
+    def rename(self, table, ident, body):
+        """Gives a car or a stage another name. Its runs and what telemetry knows it by stay with it."""
+        row, name = self.row(table, ident), clean(body, "name", 80, True)
+        if self.store.one("SELECT id FROM %s WHERE game = ? AND lower(name) = lower(?) AND id != ?" % table,
+                          (row["game"], name, row["id"])):
+            raise Problem("%s is a name in that game already" % name, "choose another name, or log runs under that one", 409)
+        self.store.write("UPDATE %s SET name = ? WHERE id = ?" % table, (name, row["id"]))
+        if table == "stages" and body.get("location") not in (None, ""):
+            self.store.write("UPDATE stages SET location = ? WHERE id = ?", (clean(body, "location", 80), row["id"]))
+        return self.row(table, row["id"])
+
     def set_rally_place(self, ident, body):
         """Records a rally's place among its field, for a result that no save keeps."""
         rally = self.row("rallies", ident)
@@ -681,17 +692,28 @@ class Panel:
             run = twin["id"]
         else:
             chosen = self.importer.selection(game) if self.importer and not capture else None
-            if chosen:
+            sign = ended.get("signature") or {}
+            if sign.get("length"):
+                km = sign["length"] / 1000
+                stage = self.importer.named("stages", game, "length-%d" % round(sign["length"]), "Stage of %.2f km" % km,
+                                            {"km": round(km, 3)})
+                engine = (round(sign.get("max_rpm") or 0), round(sign.get("idle_rpm") or 0), sign.get("gears") or 0)
+                car = self.importer.named("cars", game, "engine-%d-%d-%d" % engine,
+                                          "Car of %d rpm and %d gears" % (engine[0], engine[2]), {})
+            elif chosen:
                 car, stage = chosen
             else:
                 car = self.importer.named("cars", game, "UnknownCar", "Unknown car", {})
                 stage = self.importer.named("stages", game, "UnknownStage", "Unknown stage", {})
             notes = ["" if ended["finished"] else "Left the stage at %s after %.1f km." % (
                 format_ms(ended["time_ms"]), ended["metres"] / 1000),
+                "Penalty of %.1f s. The game shows %s." % (ended["penalty_ms"] / 1000, format_ms(ended["shown_ms"]))
+                if ended.get("penalty_ms") else "",
                 "Read back from capture %s." % capture if capture else ""]
             run = store.insert("runs", {
                 "at": ended["start"], "game": game, "car": car, "stage": stage,
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
+                "penalty_ms": ended.get("penalty_ms") or None,
                 "source": "telemetry", "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
                 "created": now})
         if ended["trace"] and not store.one("SELECT run FROM traces WHERE run = ?", (run,)):
@@ -959,6 +981,7 @@ class Panel:
                 "/api/rallies": "game, name; optional car, at, note",
                 "/api/delete": "table, id",
                 "/api/replay": "game, capture (a file name of the captures folder): record the runs that end in it",
+                "/api/cars/ID, /api/stages/ID": "name (and location for a stage): another name for that car or stage",
                 "/api/update": "commit (the full commit the page offered): move a checkout to it and restart; page only",
                 "/timing": "key and number pairs",
             },
@@ -1101,6 +1124,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.set_rally_place(parts[3], body))
         if len(parts) == 4 and parts[:3] == ["", "api", "plan"]:
             return self.answer(200, panel.set_plan(parts[3], body))
+        if len(parts) == 4 and parts[:2] == ["", "api"] and parts[2] in ("cars", "stages"):
+            return self.answer(200, panel.rename(parts[2], parts[3], body))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
 
 
