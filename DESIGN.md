@@ -147,3 +147,11 @@ This entry extends D19.
 A fourth set, Tricolore, has a red accent with green, white and red stripes. Its run lines are drawn in ink in every colour vision mode, so red keeps one meaning in its charts.
 
 The Settings dialog shows a sample of the chosen colours: stripes, live strip figures, ramp, run lines with throttle and brake, a gain and a loss. Each choice changes that sample and the page at once.
+
+## D21. Page fills its window (2026-12-17)
+
+The page uses its window's full width. Sections are placed in one, two or three columns. Their order stays fixed, and each column takes a run of neighbouring sections.
+
+Column count comes from window width and from each section's least width, so no table needs sideways scrolling in its column. Sections are split between columns by a fixed nominal height for each, never by a measured height. A new row or an open trace therefore moves no section to another column.
+
+A run's trace keeps its map beside its plots at every width above 440 px, with that map sized as a share of the width. Long text of a run or a change is on a line of its own under that row, and plan steps reflow by their column's width.

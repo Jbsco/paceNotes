@@ -201,7 +201,7 @@ function buildBinnacle() {
       h("div", { id: "trip-week" }, drums(5))));
   const rows = [["In seat", "lamp-seat"], ["Today", "lamp-today"], ["Last run", "lamp-last"],
     ["Runs", "lamp-runs"], ["Steam counts", "lamp-steam"], ["Telemetry", "lamp-telemetry"]];
-  put($("#lamps"), ...rows.flatMap(([label, id]) => [h("dt", { text: label }), h("dd", { id })]));
+  put($("#lamps"), rows.map(([label, id]) => h("div", {}, h("dt", { text: label }), h("dd", { id }))));
 }
 function renderSeat() {
   const rows = ui.doc.seat.filter(inGame), now = serverNow();
@@ -317,7 +317,7 @@ function renderHeat() {
   });
   const seat = seatByDay(ui.doc.seat.filter(inGame)), runs = runsByDay(ui.doc.runs.filter(inGame));
   const room = box.clientWidth - 28, left = 34, top = 20, gap = 3;
-  const pitch = Math.max(16, Math.min(21, Math.floor((room - left) / 53))), cell = pitch - gap;
+  const pitch = Math.max(16, Math.min(24, Math.floor((room - left) / 53))), cell = pitch - gap;
   const weeks = Math.max(8, Math.min(53, Math.floor((room - left) / pitch)));
   const today = new Date(), first = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   first.setDate(first.getDate() - first.getDay() - (weeks - 1) * 7);
@@ -609,8 +609,10 @@ async function renderTrace(set) {
   } catch (error) { fault(error.message); return; }
   const rows = main.rows, shown = runs.find((run) => run.id === ui.trace), info = traced[ui.trace];
   const end = Math.max(rows[rows.length - 1][0], other ? other.rows[other.rows.length - 1][0] : 0);
-  const wide = box.clientWidth > 900, mapSize = wide ? 280 : Math.min(320, box.clientWidth - 28);
-  const width = Math.max(300, box.clientWidth - 28 - (wide ? mapSize + 18 : 0)), m = { l: 44, r: 10 };
+  const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
+  const room = box.clientWidth - 28, stacked = room < 440;
+  const mapSize = stacked ? Math.min(320, room) : Math.max(150, Math.min(300, Math.round(room * 0.28)));
+  const width = stacked || !hasMap ? Math.max(260, room) : room - mapSize - 18, m = { l: 44, r: 10 };
   const x = (metres) => m.l + (width - m.l - m.r) * metres / end;
   const bands = [["Speed, " + unit().fast, 104], ["Throttle above, brake below", 66], ["Steering", 56], ["Gear", 46]]
     .concat(other ? [["Behind (+) or ahead (\u2212) of the other run, s", 60]] : []);
@@ -668,7 +670,6 @@ async function renderTrace(set) {
   }
   const cross = s("line", { y1: 16, y2: height - 16, stroke: "var(--text-primary)", "stroke-width": 1, visibility: "hidden" });
   svg.append(cross);
-  const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
   const map = s("svg", { width: mapSize, height: mapSize, role: "img", "aria-label": "Path of the run, coloured by speed" });
   const here = s("circle", { r: 5, fill: "var(--text-primary)", stroke: "var(--surface-2)", "stroke-width": 2, visibility: "hidden" });
   let place = null;
@@ -705,7 +706,7 @@ async function renderTrace(set) {
   svg.addEventListener("mousemove", at);
   svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
   put(box, h("h3", { class: "trace-head" }, "Run trace", pickA, pickB), h("p", { class: "empty", text: facts }), readout,
-    h("div", { class: "trace-body" }, svg, hasMap ? h("div", {}, map, h("div", { class: "heat-legend" }, h("span", { text: "slower" }),
+    h("div", { class: "trace-body" + (stacked ? " stacked" : "") }, svg, hasMap ? h("div", {}, map, h("div", { class: "heat-legend" }, h("span", { text: "slower" }),
       [1, 2, 3, 4].map((level) => h("i", { style: "background:var(--heat-" + level + ")" })), h("span", { text: "faster" }))) : null),
     h("div", { class: "heat-legend" }, h("span", {}, h("i", { style: "background:var(--series-1)" }), "this run"),
       other ? h("span", {}, h("i", { style: "background:var(--text-muted)" }), "the other run") : null,
@@ -731,8 +732,10 @@ function renderRuns() {
     h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })), h("th", { class: "n", text: "Time" }),
       h("th", { class: "n", text: "To reference" }), h("th", { class: "n", text: "Place" }),
       h("th", { class: "n", title: "Offs, spins, rolls", text: "Off / spin / roll" }),
-      ["Assists and gears", "Focus and note"].map((t) => h("th", { text: t })), h("th", {})),
-    rows.map((run) => h("tr", {},
+      h("th", { text: "Assists and gears" }), h("th", {})),
+    rows.map((run) => {
+      const note = [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ");
+      return [h("tr", { class: note ? "more" : null },
       cell("t", fmtWhen(run.at)), cell("", cars.get(run.car).name),
       cell("", (ui.game === "all" ? run.game + ": " : "") + stages.get(run.stage).name),
       cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"),
@@ -740,9 +743,10 @@ function renderRuns() {
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
-      cell("long", [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ")),
-      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, delButton("runs", run.id)))),
-    all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
+      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, delButton("runs", run.id))),
+      note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 8, text: note })) : null];
+    }),
+    all.length > rows.length ? h("tr", {}, h("td", { colspan: 9 }, h("button", { type: "button",
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
 }
 
@@ -787,7 +791,7 @@ function renderChanges() {
   }
   const marks = { better: ["\u25b2", "up"], worse: ["\u25bc", "down"], same: ["=", ""] };
   put(table, 
-    h("tr", {}, ["When", "Kind", "Car or game", "Area", "Was", "Now", "Why", "Verdict"].map((t) => h("th", { text: t })), h("th", {})),
+    h("tr", {}, ["When", "Kind", "Car or game", "Area", "Was", "Now", "Verdict"].map((t) => h("th", { text: t })), h("th", {})),
     rows.map((row) => {
       const switches = h("span", { class: "seg small", role: "group", "aria-label": "Verdict" });
       seg(switches, ui.doc.words.verdicts.map((v) => [v, v[0].toUpperCase() + v.slice(1)]), row.verdict, async (verdict) => {
@@ -797,11 +801,12 @@ function renderChanges() {
         } catch (error) { fault(error.message); }
       }, true);
       const mark = marks[row.verdict] || ["", ""];
-      return h("tr", {}, h("td", { class: "t", text: fmtWhen(row.at) }), h("td", { text: row.kind }),
+      return [h("tr", { class: row.why ? "more" : null }, h("td", { class: "t", text: fmtWhen(row.at) }), h("td", { text: row.kind }),
         h("td", { text: row.car ? cars.get(row.car).name : gameName(row.game) }), h("td", { text: row.area }),
-        h("td", { text: row.was || "" }), h("td", { text: row.now }), h("td", { class: "long", text: row.why || "" }),
+        h("td", { text: row.was || "" }), h("td", { text: row.now }),
         h("td", { class: "t" }, h("span", { class: "mark " + mark[1], text: mark[0] }), switches),
-        h("td", { class: "act" }, delButton("changes", row.id)));
+        h("td", { class: "act" }, delButton("changes", row.id))),
+      row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7, text: row.why })) : null];
     }));
 }
 function renderRallies() {
@@ -1068,8 +1073,42 @@ async function openSettings() {
   try { draw(await call("/timing")); dialog.showModal(); } catch (error) { fault(error.message); }
 }
 
+const SECTIONS = [
+  { id: "lookback", tall: 2, min: 900, grow: 1.3 }, { id: "heat", tall: 3, min: 560, grow: 1 },
+  { id: "progress", tall: 15, min: 760, grow: 1.3 }, { id: "plan", tall: 12, min: 600, grow: 1 },
+  { id: "changes", tall: 7, min: 710, grow: 1 }, { id: "rallies", tall: 4, min: 630, grow: 1 },
+  { id: "notes", tall: 1.5, min: 400, grow: 1 },
+];
+function split(tall, count) {
+  if (count <= 1) return [tall.map((_, i) => i)];
+  let best = null;
+  for (let cut = 1; cut <= tall.length - count + 1; cut++) {
+    const groups = [tall.slice(0, cut).map((_, i) => i)]
+      .concat(split(tall.slice(cut), count - 1).map((group) => group.map((i) => i + cut)));
+    const sums = groups.map((group) => group.reduce((sum, i) => sum + tall[i], 0));
+    const score = [Math.max(...sums), sums.reduce((sum, value) => sum + value * value, 0)];
+    if (!best || score[0] < best.score[0] || (score[0] === best.score[0] && score[1] < best.score[1])) best = { groups, score };
+  }
+  return best.groups;
+}
+function arrange() {
+  const deck = $("#deck"), gutter = 26, most = (group, key) => Math.max(...group.map((i) => SECTIONS[i][key]));
+  let groups = null;
+  for (let count = Math.min(3, SECTIONS.length); count >= 1 && !groups; count--) {
+    const tried = split(SECTIONS.map((part) => part.tall), count);
+    const need = tried.reduce((sum, group) => sum + most(group, "min"), gutter * (count - 1));
+    if (count === 1 || need <= deck.clientWidth) groups = tried;
+  }
+  const key = groups.map((group) => group.join()).join("|");
+  if (deck.dataset.key === key) return;
+  put(deck, groups.map((group) => h("div", { class: "col", style: "flex:" + most(group, "grow") + " 1 " + most(group, "min") + "px" },
+    group.map((i) => $('[data-section="' + SECTIONS[i].id + '"]')))));
+  deck.dataset.key = key;
+}
+
 function render() {
   if (ui.game !== "all" && !ui.doc.games.some((g) => g.id === ui.game)) ui.game = "all";
+  arrange();
   seg($("#game-filter"), [["all", "All games"]].concat(ui.doc.games.map((g) => [g.id, g.name])), ui.game, (key) => {
     ui.game = key;
     ui.allRuns = false;
@@ -1099,7 +1138,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) load
 let resizeTimer = null;
 addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (ui.doc) { renderHeat(); renderProgress(); } }, 150);
+  resizeTimer = setTimeout(() => { if (ui.doc) { arrange(); renderHeat(); renderProgress(); } }, 150);
 });
 setInterval(() => { if (ui.doc && !document.hidden) renderSeat(); }, 1000);
 load().then(loop);

@@ -27,12 +27,13 @@
     <dl class="lamps" id="lamps"></dl>
   </section>
 
-  <section>
+  <div class="deck" id="deck">
+  <section data-section="lookback">
     <h2 id="lookback-title">Last sitting</h2>
     <div class="plate" id="lookback"></div>
   </section>
 
-  <section>
+  <section data-section="heat">
     <h2><span id="heat-title">Seat time by day</span>
       <span class="seg" id="heat-mode" role="group" aria-label="What each day shows"></span>
       <button data-form="seat">Add seat time</button></h2>
@@ -40,7 +41,7 @@
     <details id="heat-table"><summary>Days as a table</summary><div class="wrap"></div></details>
   </section>
 
-  <section>
+  <section data-section="progress">
     <h2>Stage progress
       <select id="pick-stage" aria-label="Stage"></select>
       <select id="pick-car" aria-label="Car"></select></h2>
@@ -49,25 +50,26 @@
     <div class="wrap"><table id="runs"></table></div>
   </section>
 
-  <section>
+  <section data-section="plan">
     <h2>Practice plan <button data-form="plan">Add a step</button></h2>
     <ol class="plan" id="plan"></ol>
   </section>
 
-  <section>
+  <section data-section="changes">
     <h2>Setup and rig changes <button data-form="change">Add a change</button></h2>
     <div class="wrap"><table id="changes"></table></div>
   </section>
 
-  <section>
+  <section data-section="rallies">
     <h2>Rallies <button data-form="rally">Add a rally</button></h2>
     <div id="rallies"></div>
   </section>
 
-  <section>
+  <section data-section="notes">
     <h2>Notes <button data-form="note">Add a note</button></h2>
     <ul class="notes" id="notes"></ul>
   </section>
+  </div>
 
   <footer>
     <button id="settings-open">Settings</button>
