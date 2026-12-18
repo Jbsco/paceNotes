@@ -3,7 +3,9 @@
 import datetime
 import glob
 import gzip
+import ipaddress
 import json
+import socket
 import os
 import re
 import sqlite3
@@ -41,6 +43,7 @@ DEFAULT_CONFIG = {
     "steam_localconfig": "~/.local/share/Steam/userdata/*/config/localconfig.vdf",
     "steam_logs": "~/.local/share/Steam/logs/gameprocess_log*.txt",
     "telemetry": {"capture": True, "keep_mb": 2000, "bridge": ""},
+    "lan": {"address": "", "port": None, "names": [], "writes": False},
 }
 DR2_APP = "690790"
 TIMING = [
@@ -127,8 +130,9 @@ def load_config(path=None):
             given = json.load(fh)
         if not isinstance(given, dict):
             raise ValueError("%s: top level is not an object" % path)
-        if isinstance(given.get("telemetry"), dict):
-            given["telemetry"] = dict(config["telemetry"], **given["telemetry"])
+        for part in ("telemetry", "lan"):
+            if isinstance(given.get(part), dict):
+                given[part] = dict(config[part], **given[part])
         config.update(given)
     port = config.get("port")
     if not isinstance(port, int) or not 1024 <= port <= 65535:
@@ -161,6 +165,28 @@ def load_config(path=None):
     options = config.get("telemetry")
     if not isinstance(options, dict) or not isinstance(options.get("keep_mb", 0), (int, float)):
         raise ValueError("telemetry is not an object with capture, keep_mb and bridge")
+    lan = config.get("lan")
+    if not isinstance(lan, dict):
+        raise ValueError("lan is not an object with address, port, names and writes")
+    if lan.get("address"):
+        try:
+            address = ipaddress.ip_address(str(lan["address"]))
+        except ValueError:
+            raise ValueError("lan address %r is not an IP address; give this machine's address on its network"
+                             % (lan["address"],)) from None
+        if address.is_unspecified or address.is_multicast:
+            raise ValueError("lan address %s is no one machine's address; give this machine's address on its network"
+                             % address)
+        lan["address"] = str(address)
+    if lan.get("port") is not None and (not isinstance(lan["port"], int) or not 1024 <= lan["port"] <= 65535):
+        raise ValueError("lan port %r is not a number from 1024 to 65535" % (lan["port"],))
+    names = lan.get("names") or []
+    if not isinstance(names, list) or not all(isinstance(name, str) and re.fullmatch(r"[a-z0-9.-]{1,253}", name.lower())
+                                                for name in names):
+        raise ValueError("lan names is not a list of host names")
+    lan["names"] = [name.lower() for name in names]
+    if not isinstance(lan.get("writes", False), bool):
+        raise ValueError("lan writes is not true or false")
     return config
 
 
@@ -933,6 +959,7 @@ class Panel:
     def state(self):
         doc = {"rev": self.store.rev, "now": time.time(), "port": self.config["port"], "version": self.version,
                "started": self.started, "update": self.updater.view() if self.updater else None,
+               "lan": getattr(self, "lan", None),
                "games": [{"id": game["id"], "name": game["name"]} for game in self.config["games"]],
                "steam": self.steam(), "timing": self.timing,
                "telemetry": self.telemetry.stats() if self.telemetry else {},
@@ -1031,8 +1058,14 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def names(self):
-        port = self.server.server_address[1]
+        port, lan = self.server.server_address[1], self.server.lan
+        if lan:
+            address = lan["address"] if ":" not in lan["address"] else "[%s]" % lan["address"]
+            return {"%s:%d" % (name.lower(), port) for name in [address] + list(lan.get("names") or [])}
         return {"127.0.0.1:%d" % port, "localhost:%d" % port}
+
+    def looks_only(self):
+        return bool(self.server.lan) and not self.server.lan.get("writes")
 
     def answer(self, status, doc=None, raw=None, kind="application/json; charset=utf-8"):
         body = raw if raw is not None else json.dumps(doc, separators=(",", ":")).encode("utf-8")
@@ -1065,8 +1098,7 @@ class Handler(BaseHTTPRequestHandler):
     def guarded(self, work):
         try:
             if (self.headers.get("Host") or "").lower() not in self.names():
-                raise Problem("this address is not the panel's", "open http://127.0.0.1:%d/"
-                              % self.server.server_address[1], 403)
+                raise Problem("this address is not the panel's", "open http://%s/" % sorted(self.names())[0], 403)
             work()
         except Problem as problem:
             self.refuse(problem)
@@ -1093,7 +1125,10 @@ class Handler(BaseHTTPRequestHandler):
             if query.get("rev") == str(panel.store.rev):
                 return self.answer(200, {"rev": panel.store.rev, "same": True, "now": time.time(), "started": panel.started,
                                          "telemetry": panel.telemetry.stats() if panel.telemetry else {}})
-            return self.answer(200, panel.state())
+            doc = panel.state()
+            if self.server.lan:
+                doc.update(update=None, read_only=self.looks_only())
+            return self.answer(200, doc)
         if path == "/api/status":
             return self.answer(200, panel.status())
         if path == "/api/heat":
@@ -1131,6 +1166,11 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem("the body is not a JSON object of at most 64 kB", "send one JSON object") from None
         who = clean(body, "who", 60) or ("page" if origin else "api")
         path = urlparse(self.path).path.rstrip("/")
+        if self.server.lan and path == "/api/update":
+            raise Problem("updates are applied on the panel's own machine", "open the panel there", 403)
+        if self.looks_only():
+            raise Problem("this device may look at the panel and change nothing",
+                          "change it on the panel's own machine, or set lan writes to true in its config", 403)
         parts = path.split("/")
         adders = {"/api/cars": panel.add_car, "/api/stages": panel.add_stage, "/api/runs": panel.add_run,
                   "/api/seat": panel.add_seat, "/api/changes": panel.add_change, "/api/plan": panel.add_plan,
@@ -1173,6 +1213,10 @@ def page_files(here=HERE):
     return found
 
 
+class Server6(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
+
+
 def serve(config, db_path, timing_path, watch=True):
     store = Store(db_path)
     panel = Panel(config, store, timing_path)
@@ -1180,6 +1224,23 @@ def serve(config, db_path, timing_path, watch=True):
     server.daemon_threads = True
     server.panel = panel
     server.page_files = page_files()
+    server.lan = server.lan_server = None
+    lan = config.get("lan") or {}
+    panel.lan = None
+    if lan.get("address"):
+        kind = Server6 if ":" in lan["address"] else ThreadingHTTPServer
+        try:
+            other = kind((lan["address"], lan.get("port") or config["port"]), Handler)
+        except OSError as error:
+            panel.lan = {"address": lan["address"], "fault": error.strerror or str(error)}
+            print("lan: %s: %s" % (lan["address"], panel.lan["fault"]), file=sys.stderr)
+        else:
+            other.daemon_threads = True
+            other.panel, other.page_files, other.lan, other.lan_server = panel, server.page_files, lan, None
+            server.lan_server = other
+            address = lan["address"] if ":" not in lan["address"] else "[%s]" % lan["address"]
+            panel.lan = {"address": "http://%s:%d/" % (address, other.server_address[1]), "writes": bool(lan.get("writes")),
+                         "fault": None}
     if watch:
         watcher = Watcher(store, config["games"], panel.timing)
         threading.Thread(target=watcher.run, daemon=True).start()
@@ -1208,6 +1269,8 @@ def main(argv):
         print("config ok: port %d, games %s" % (config["port"], ", ".join(g["id"] for g in config["games"])))
         return 0
     server = serve(config, os.path.join(state_dir(), "pace-notes.db"), os.path.join(state_dir(), "timing.json"))
+    if server.lan_server:
+        threading.Thread(target=server.lan_server.serve_forever, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
