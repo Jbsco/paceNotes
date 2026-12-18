@@ -37,7 +37,12 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   plan lesson ID [--game G] [--car CAR] [--status todo|active|done]
                                           add a step from the library; ID is a library item's id
   library [--kind drill|lesson|setup] [--level N] [--find TEXT]
-                                          lessons, drills and setup lessons that come with the panel
+                                          lessons, drills and setup lessons that come with the panel, and your own
+  library add KIND TOP SUB TITLE --text TEXT [--level N] [--criterion TEXT]
+                                          add an item of your own, in category TOP and subcategory SUB
+  library edit ID [--kind K] [--top TOP] [--sub SUB] [--level N] [--title T] [--text T] [--criterion T]
+  library move ID TOP SUB | library move ID --back
+  library hide ID | library unhide ID     hide an item from the page's library, or show it again
   regimens                                regimens that come with the panel, and your own
   regimen show ID | regimen apply ID [--game G] [--car CAR]
                                           a regimen's steps, or all of them added to the plan
@@ -314,7 +319,11 @@ def cmd_run_counts(args):
 
 
 def cmd_plan_runs(args):
-    which = {key: getattr(args, key) for key in ("stage", "runs", "under", "since") if getattr(args, key) is not None}
+    step = next((row for row in call("/api/plan") if row["id"] == args.id), None)
+    which = json.loads(step["which"]) if step and step["which"] else {}
+    if args.under is not None:
+        which.pop("under_ms", None)
+    which.update({key: getattr(args, key) for key in ("stage", "runs", "under", "since") if getattr(args, key) is not None})
     show(args, call("/api/plan/%d" % args.id, {"which": which, "who": args.by}), lambda row: print(
         "plan step %d counts %s" % (row["id"], row["which"] or "every run")))
 
@@ -333,6 +342,26 @@ def cmd_library(args):
     show(args, items, lambda rows: table(rows, [
         ("ID", lambda r: r["id"]), ("LEVEL", lambda r: r["level"]), ("KIND", lambda r: r["kind"]),
         ("CATEGORY", lambda r: " / ".join(r["path"])), ("TITLE", lambda r: r["title"])]))
+
+
+def cmd_library_add(args):
+    show(args, call("/api/library/items", given(args, "kind", "top", "sub", "title", "text", "level", "criterion")), lambda row: print(
+        "library item %s added" % row["id"]))
+
+
+def cmd_library_edit(args):
+    show(args, call("/api/library/items/%s" % args.id, given(args, "kind", "top", "sub", "title", "text", "level", "criterion")),
+         lambda row: print("library item %s changed" % row["id"]))
+
+
+def cmd_library_move(args):
+    body = {"item": args.id, "top": "" if args.back else args.top, "sub": "" if args.back else args.sub, "who": args.by}
+    show(args, call("/api/library/place", body), lambda row: print("%s is in %s" % (row["id"], " / ".join(row["path"]))))
+
+
+def cmd_library_hide(args, hidden=True):
+    show(args, call("/api/library/place", {"item": args.id, "hidden": hidden, "who": args.by}),
+         lambda row: print("%s %s" % (row["id"], "hidden" if hidden else "shown")))
 
 
 def cmd_regimens(args):
@@ -541,7 +570,12 @@ def build():
     leaf(plan, "move", cmd_plan_move, (whole, ("position", {"type": int})))
     leaf(plan, "lesson", cmd_plan_lesson, ("id",), ("game", "car", "status"))
     leaf(plan, "runs", cmd_plan_runs, (whole,), ("stage", "runs", "under", "since"))
-    leaf(top, "library", cmd_library, options=("kind", "level", "find"))
+    library = branch("library", cmd_library, ("kind", "level", "find"))
+    leaf(library, "add", cmd_library_add, ("kind", "top", "sub", "title"), ("text", "level", "criterion"))
+    leaf(library, "edit", cmd_library_edit, ("id",), ("kind", "top", "sub", "level", "title", "text", "criterion"))
+    leaf(library, "move", cmd_library_move, ("id", ("top", {"nargs": "?"}), ("sub", {"nargs": "?"})), (), ("back",))
+    leaf(library, "hide", cmd_library_hide, ("id",))
+    leaf(library, "unhide", lambda args: cmd_library_hide(args, False), ("id",))
     leaf(top, "regimens", cmd_regimens)
     regimen = branch("regimen")
     leaf(regimen, "show", cmd_regimen_show, ("id",))

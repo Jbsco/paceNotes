@@ -435,6 +435,31 @@ class Rows(unittest.TestCase):
         mine = self.panel.add_regimen({"title": "Mine", "steps": [{"title": "A", "which": {"stage": 1, "runs": "clean"}}]}, "test")
         self.assertEqual(json.loads(mine["steps"])[0]["which"], {"runs": "clean"}, "a stage of this panel stays out of a regimen")
 
+    def test_library_of_your_own(self):
+        mine = self.panel.add_lesson({"kind": "drill", "top": "My drills", "sub": "Hafren", "title": "Hafren North exits",
+                                      "text": "Full throttle out of the two hairpins.", "which": {"stage": 3, "runs": "clean"}}, "test")
+        self.assertEqual((mine["id"][:4], mine["path"], mine["level"], mine["own"], mine["which"]),
+                         ("own-", ["My drills", "Hafren"], 1, True, {"runs": "clean"}))
+        edited = self.panel.set_lesson(mine["id"], {"level": 3, "criterion": "Three clean exits."})
+        self.assertEqual((edited["level"], edited["criterion"], edited["title"]), (3, "Three clean exits.", "Hafren North exits"))
+        step = self.panel.add_plan({"lesson": mine["id"], "game": "acr"}, "test")
+        self.assertEqual((step["title"], step["lesson"], json.loads(step["which"])), ("Hafren North exits", mine["id"], {"runs": "clean", "since": "added"}))
+        moved = self.panel.place({"item": "brake-bias", "top": "My drills", "sub": "Setup"})
+        self.assertEqual((moved["path"], moved.get("moved")), (["My drills", "Setup"], True))
+        hidden = self.panel.place({"item": "brake-bias", "hidden": True})
+        self.assertEqual((hidden["path"], hidden.get("hidden")), (["My drills", "Setup"], True), "hiding keeps its place")
+        back = self.panel.place({"item": "brake-bias", "top": "", "sub": "", "hidden": False})
+        self.assertEqual((back["path"], back.get("moved"), back.get("hidden")), (["Setup", "Brakes"], None, None))
+        for body in ({"item": "no-such", "hidden": True}, {"item": "brake-bias", "top": "Mine"}, {"item": "brake-bias", "hidden": "yes"}):
+            self.problem(self.panel.place, body)
+        self.assertEqual(self.problem(self.panel.set_lesson, "brake-bias", {"title": "x"}).status, 409)
+        for body in ({"kind": "drill", "top": "A", "sub": "B", "title": "T"}, {"kind": "poem", "top": "A", "sub": "B", "title": "T", "text": "x"},
+                     {"kind": "drill", "top": "A", "sub": "B", "title": "T", "text": "x", "level": 9}):
+            self.problem(self.panel.add_lesson, body, "test")
+        self.panel.delete({"table": "lessons", "id": int(mine["id"][4:])})
+        self.assertFalse(any(item["id"] == mine["id"] for item in self.panel.library_view()["items"]))
+        self.assertEqual(self.panel.library_view()["items"][0], self.panel.library["items"][0], "items that come with it stay as shipped")
+
     def test_empty_plan_saves_no_regimen(self):
         self.problem(self.panel.add_regimen, {"title": "Nothing", "plan": True}, "test")
 
