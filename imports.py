@@ -355,10 +355,13 @@ class Importer:
                 twin = store.one("SELECT id, source FROM runs WHERE game = ? AND car = ? AND stage = ? AND "
                                  "abs(time_ms - ?) <= 2 AND abs(at - ?) < 43200",
                                  (game["id"], car, stage, record["time_ms"], record["at"]))
+                twin = twin or store.one("SELECT id, source FROM runs WHERE game = ? AND source = 'telemetry' AND ext IS NULL "
+                                         "AND finished = 1 AND abs(time_ms - ?) <= 2 AND abs(at - ?) < 1800 ORDER BY abs(at - ?)",
+                                         (game["id"], record["time_ms"], record["at"], record["at"]))
                 if twin:
                     if twin["source"] == "telemetry":
-                        store.write("UPDATE runs SET splits = ?, ext = ? WHERE id = ?",
-                                    (json.dumps(record["splits_ms"]), ext, twin["id"]))
+                        store.write("UPDATE runs SET car = ?, stage = ?, splits = ?, ext = ? WHERE id = ?",
+                                    (car, stage, json.dumps(record["splits_ms"]), ext, twin["id"]))
                     continue
                 store.insert("runs", {"at": record["at"], "game": game["id"], "car": car, "stage": stage,
                                       "time_ms": record["time_ms"], "finished": 1,

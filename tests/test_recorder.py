@@ -278,6 +278,19 @@ class Records(unittest.TestCase):
         self.panel.delete({"table": "runs", "id": ident})
         self.assertEqual(self.panel.store.rows("SELECT run FROM traces"), [])
 
+    def test_save_record_corrects_run_named_from_last_stage_in_save(self):
+        self.write(fstring("WelesS3HafrenNorthFullForward") + fstring("MiniCooperS1275"))
+        ident = self.panel.record("acr", self.ended(time_ms=254423))
+        self.assertEqual(self.panel.row("stages", self.panel.row("runs", ident)["stage"])["name"], "Hafren North (full, forward)")
+        self.write(record("WelesS4HafrenSouthFullForward", "MiniCooperS1275", [97.175, 180.696, 254.423], self.start)
+                   + b"\0" * 9 + fstring("WelesS3HafrenNorthFullForward") + fstring("MiniCooperS1275"))
+        self.panel.importer.tick(time.time())
+        runs = self.panel.listing("runs", {})
+        self.assertEqual((len(runs), runs[0]["id"], runs[0]["source"]), (1, ident, "telemetry"),
+                         "a save record of that time joins the telemetry run of another stage")
+        self.assertEqual((self.panel.row("stages", runs[0]["stage"])["name"], runs[0]["splits"]),
+                         ("Hafren South (full, forward)", "[97175, 180696]"))
+
     def test_trace_joins_run_from_save(self):
         self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))
         self.panel.importer.tick(time.time())
