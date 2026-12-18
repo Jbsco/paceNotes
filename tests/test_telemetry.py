@@ -243,6 +243,17 @@ class Replays(unittest.TestCase):
             self.assertIsNone(tel.replay("acr", "no-such-file.pncap.gz"))
 
 
+class PartConfig(unittest.TestCase):
+    def test_telemetry_keys_merge_over_defaults(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.json")
+            with open(path, "w") as fh:
+                json.dump({"telemetry": {"keep_mb": 500}}, fh)
+            got = pace_notes.load_config(path)["telemetry"]
+        self.assertEqual((got["keep_mb"], got["capture"]), (500, True), "one key set leaves capture on")
+
+
 class Config(unittest.TestCase):
     def test_telemetry_values(self):
         import json

@@ -111,6 +111,8 @@ def load_config(path=None):
             given = json.load(fh)
         if not isinstance(given, dict):
             raise ValueError("%s: top level is not an object" % path)
+        if isinstance(given.get("telemetry"), dict):
+            given["telemetry"] = dict(config["telemetry"], **given["telemetry"])
         config.update(given)
     port = config.get("port")
     if not isinstance(port, int) or not 1024 <= port <= 65535:
