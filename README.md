@@ -88,7 +88,7 @@ Earlier sittings come from Steam's process log, as Imports describes. Other time
 
 ## Telemetry
 
-Each game with a `telemetry` entry in config gets a listener on a loopback UDP port. It counts each datagram and keeps it unchanged in gzip files under `~/.local/state/pace-notes/captures`, up to `keep_mb` in all.
+Each game with a `telemetry` entry in config gets a listener on a loopback UDP port. It counts each datagram and keeps it unchanged in gzip files under `~/.local/state/pace-notes/captures`, up to `keep_mb` in all, or the limit set in Storage.
 
 - DiRT Rally 2.0 sends UDP itself. Set `udp enabled="true" extradata="3"` with ip `127.0.0.1` and port `20777` in its `hardware_settings_config.xml`.
 - Assetto Corsa titles publish shared memory pages. `bridge/shm_bridge.c` is a small Windows program that sends each page unchanged to port `20778`. `bridge/build.sh` builds it with zig, and `install-service.sh` calls that build.
@@ -144,6 +144,8 @@ Every 60 s by default, the service reads two kinds of file and adds new rows. Ea
 Defaults need no config file. `pace-notes init` copies `config.example.json` to `~/.config/pace-notes/config.json`, where port, games and program names can be changed. `python3 pace_notes.py --check` checks an edit. Restart the service after it.
 
 Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable only by its owner. Intervals set in the page's Settings dialog are kept in `timing.json` beside it. Look and units are kept by each browser.
+
+The Storage button beside Settings shows where each file is, how large the database and the captures are, and how much of the capture limit is in use. Its limit field sets the megabytes of captures kept, in `storage.json` beside the database, in place of `keep_mb` of config. A limit that would remove captures asks first. Each capture downloads from there, on the panel's own machine. `pace-notes storage` and `pace-notes storage limit MB` do the same.
 
 ## Gates
 

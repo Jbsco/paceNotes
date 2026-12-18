@@ -62,7 +62,7 @@ From a checkout, run `python3 pace_notes.py --check` in it.
 | `steam_localconfig` | `~/.local/share/Steam/userdata/*/config/localconfig.vdf` | Steam's file of play time counts |
 | `steam_logs` | `~/.local/share/Steam/logs/gameprocess_log*.txt` | Steam's process log, read for past sittings |
 | `telemetry.capture` | `true` | keep every datagram in gzip files under the state folder |
-| `telemetry.keep_mb` | `2000` | size limit of kept captures, in megabytes |
+| `telemetry.keep_mb` | `2000` | size limit of kept captures, in megabytes, until the page's Storage dialog sets another |
 | `telemetry.bridge` | empty | path of another bridge program, where the installed one is not wanted |
 | `lan.address` | empty | this machine's address on its network, where other devices may open the page |
 | `lan.port` | `port` | TCP port on that address |
