@@ -1,11 +1,11 @@
 // Opens the page in headless Firefox and checks what a person sees and can do.
-//   node tools/check_page.mjs URL service|demo
+//   node tools/check_page.mjs URL service|lan|demo
 // Exits 1 when a check fails. Without Firefox it is skipped, or fails when E2E_REQUIRED is set.
 import { hasFirefox, openFirefox, sleep } from "./firefox.mjs";
 
 const [url, kind] = process.argv.slice(2);
-if (!url || !["service", "demo"].includes(kind)) {
-  console.log("usage: check_page.mjs URL service|demo");
+if (!url || !["service", "lan", "demo"].includes(kind)) {
+  console.log("usage: check_page.mjs URL service|lan|demo");
   process.exit(3);
 }
 if (!hasFirefox()) {
@@ -75,6 +75,12 @@ try {
     check("write controls are shown", writes.forms >= 6, writes);
     const added = await read("(async () => { await call('/api/notes', { kind: 'note', text: 'Added by the end to end check.' }); await load(true); return document.querySelectorAll('#notes li').length })()");
     check("a note added through the API shows on the page", added === 6, added);
+  } else if (kind === "lan") {
+    const lan = await read(`{ readonly: document.body.classList.contains("readonly"), forms: ${count("[data-form]")},
+      dels: ${count("button.del")}, update: ${count("#update")}, demo: !!document.querySelector("#demo-note") }`);
+    check("another device sees the page read only", lan.readonly && lan.forms === 0 && lan.dels === 0 && lan.update === 0 && !lan.demo, lan);
+    const refused = await read("call('/api/notes', { kind: 'note', text: 'x' }).then(() => 'kept', (error) => error.message)");
+    check("another device cannot write", /change nothing/.test(refused), refused);
   } else {
     const demo = await read(`{ readonly: document.body.classList.contains("readonly"), forms: ${count("[data-form]")},
       note: (document.querySelector("#demo-note") || {}).textContent, live: !document.querySelector("#live").hidden,
