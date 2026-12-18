@@ -53,11 +53,16 @@ class Capture:
                 return
             self.file.close()
             self.file = None
-        files = sorted(glob.glob(os.path.join(self.folder, "*.pncap.gz")), key=os.path.getmtime)
-        total = sum(os.path.getsize(path) for path in files)
-        while files and total > self.keep_mb * 1e6:
-            total -= os.path.getsize(files[0])
-            os.remove(files.pop(0))
+        trim(self.folder, self.keep_mb)
+
+
+def trim(folder, keep_mb, keep=()):
+    """Removes the oldest capture files of a folder until the rest fit in keep_mb, never a file named in keep."""
+    files = sorted((path for path in glob.glob(os.path.join(folder, "*.pncap.gz")) if path not in keep), key=os.path.getmtime)
+    total = sum(os.path.getsize(path) for path in glob.glob(os.path.join(folder, "*.pncap.gz")))
+    while files and total > keep_mb * 1e6:
+        total -= os.path.getsize(files[0])
+        os.remove(files.pop(0))
 
 
 def read_capture(path):
@@ -424,6 +429,17 @@ class Telemetry:
                     checkout, "bridge", "build", "pace-notes-bridge.exe")), state)
                 self.bridges[game["id"]] = Bridge(game["id"], game.get("processes", []), exe,
                                                   self.listeners[game["id"]].port, state)
+
+    def keep(self, keep_mb):
+        """Sets the megabytes of capture files kept, and removes the oldest files above it now."""
+        open_files = []
+        for listener in self.listeners.values():
+            if listener.capture:
+                listener.capture.keep_mb = keep_mb
+                if listener.capture.file is not None:
+                    open_files.append(listener.capture.path)
+        if self.folder and os.path.isdir(self.folder):
+            trim(self.folder, keep_mb, open_files)
 
     def start(self):
         for listener in self.listeners.values():

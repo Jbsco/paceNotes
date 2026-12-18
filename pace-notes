@@ -28,6 +28,8 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
                                           put a logged run in a rally as a leg, or take it out
   runs [--game G] [--limit N]
   lookback [--game G] [--sitting ID]      a sitting's runs, each against the best run before it
+  storage                                 where the panel keeps its data, and how large each part is
+  storage limit MB                        megabytes of capture files kept; the oldest above it are removed
   seat add GAME MINUTES [--at TIME | --undated] [--source manual|steam] [--note TEXT]
                                           record seat time the watch did not see
   seat [--game G] [--limit N]
@@ -341,6 +343,32 @@ def cmd_lookback(args):
     show(args, doc, text)
 
 
+def megabytes(size):
+    return "-" if size is None else "%.1f MB" % (size / 1e6)
+
+
+def cmd_storage(args):
+    def text(doc):
+        db, caps = doc["database"], doc["captures"]
+        print("folder         %s" % doc["folder"])
+        print("database       %s  %s" % (db["path"], megabytes(db["bytes"])))
+        print("               " + ", ".join("%s %d" % pair for pair in db["rows"].items()))
+        print("captures       %s  %d files, %s, %.1f %% of %d MB kept" % (
+            caps["path"], len(caps["files"]), megabytes(caps["bytes"]), 100 * caps["share"], caps["keep_mb"]))
+        for row in doc["files"]:
+            print("%-14s %s  %s" % (row["name"].lower(), row["path"], megabytes(row["bytes"]) if row["bytes"] is not None else "not written"))
+        if caps["files"]:
+            print("latest captures:")
+            table(caps["files"][:10], [("NAME", lambda r: r["name"]), ("GAME", lambda r: r["game"]),
+                                      ("SIZE", lambda r: megabytes(r["bytes"])), ("WHEN", lambda r: when(r["at"]))])
+    show(args, call("/api/storage"), text)
+
+
+def cmd_storage_limit(args):
+    show(args, call("/api/storage/limit", {"keep_mb": args.mb}), lambda doc: print(
+        "captures: %s kept of %d MB" % (megabytes(doc["captures"]["bytes"]), doc["captures"]["keep_mb"])))
+
+
 def cmd_seat_add(args):
     show(args, call("/api/seat", given(args, "game", "minutes", "at", "undated", "source", "note")), said("seat row"))
 
@@ -644,6 +672,8 @@ def build():
     leaf(car, "rename", cmd_car_rename, ("id", "name"), ())
     leaf(stage, "add", cmd_stage_add, ("game", "name"), ("location", "km", "surface", "note"))
     leaf(stage, "rename", cmd_stage_rename, ("id", "name"), ("location",))
+    storage = branch("storage", cmd_storage)
+    leaf(storage, "limit", cmd_storage_limit, (("mb", {"type": int}),))
     leaf(stage, "cars", cmd_stage_cars, (whole,))
     leaf(stage, "splits", cmd_stage_splits, (whole,), ("car",))
     run = branch("run")

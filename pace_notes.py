@@ -9,6 +9,7 @@ import math
 import socket
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import threading
@@ -103,6 +104,10 @@ CREATE TABLE IF NOT EXISTS traces(run INTEGER PRIMARY KEY, data BLOB NOT NULL, m
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
   game TEXT, car INTEGER, stage INTEGER, who TEXT, created REAL);
 """
+
+
+CAPTURE_NAME = re.compile(r"^[a-z0-9_]+-\d{8}-\d{6}\.pncap\.gz$")
+KEEP_MB = (10, 1000000)
 
 
 class Problem(Exception):
@@ -406,6 +411,7 @@ class Watcher:
 class Panel:
     def __init__(self, config, store, timing_path=None):
         self.config, self.store, self.timing_path = config, store, timing_path
+        self.paths = {"database": None, "timing": timing_path, "config": None}
         self.games = {game["id"]: game for game in config["games"]}
         self.timing = {key: default for key, _, _, _, default, _, _, _ in TIMING}
         self.version = release_version()
@@ -1235,6 +1241,79 @@ class Panel:
         doc["cars"].sort(key=lambda row: row["ideal_ms"])
         return doc
 
+    def state_folder(self):
+        found = self.paths.get("database") or self.timing_path
+        return os.path.dirname(found) if found else None
+
+    def capture_folder(self):
+        if self.telemetry and self.telemetry.folder:
+            return self.telemetry.folder
+        return os.path.join(self.state_folder(), "captures") if self.state_folder() else None
+
+    def keep_mb(self):
+        """Megabytes of capture files kept: the limit set on the page, or the config's."""
+        folder = self.state_folder()
+        try:
+            with open(os.path.join(folder, "storage.json"), encoding="utf-8") as fh:
+                kept = json.load(fh).get("keep_mb")
+            if isinstance(kept, int) and KEEP_MB[0] <= kept <= KEEP_MB[1]:
+                return kept
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+        return (self.config.get("telemetry") or {}).get("keep_mb", 2000)
+
+    def storage(self):
+        """Where the panel keeps its data, how large each part is, and how much of the capture limit is in use."""
+        def size(path):
+            return os.path.getsize(path) if path and os.path.isfile(path) else None
+        database, folder = self.paths.get("database"), self.capture_folder()
+        files = []
+        if folder and os.path.isdir(folder):
+            for name in os.listdir(folder):
+                path = os.path.join(folder, name)
+                if CAPTURE_NAME.match(name) and os.path.isfile(path):
+                    files.append({"name": name, "game": name.split("-")[0], "bytes": os.path.getsize(path),
+                                  "at": os.path.getmtime(path)})
+        files.sort(key=lambda row: row["at"], reverse=True)
+        total, keep = sum(row["bytes"] for row in files), self.keep_mb()
+        rows = {table: self.store.one("SELECT count(*) AS n FROM %s" % table)["n"] for table in TABLES + ("traces", "completions")}
+        state = self.state_folder()
+        others = [("Settings", self.paths.get("timing")), ("Config", self.paths.get("config")),
+                  ("Capture limit", os.path.join(state, "storage.json") if state else None)]
+        return {"folder": state,
+                "database": {"path": database, "rows": rows,
+                             "bytes": sum(size(path) or 0 for path in (database, database + "-wal")) if database else None},
+                "captures": {"path": folder, "bytes": total, "files": files, "keep_mb": keep, "share": total / (keep * 1e6),
+                             "range_mb": list(KEEP_MB)},
+                "files": [{"name": name, "path": path, "bytes": size(path)} for name, path in others if path]}
+
+    def set_keep(self, body):
+        """Sets the megabytes of capture files kept, and removes the oldest files above it now."""
+        keep = count(body, "keep_mb", *KEEP_MB)
+        if keep is None:
+            raise Problem("keep_mb is missing", "send keep_mb as a whole number of megabytes from %d to %d" % KEEP_MB)
+        folder = self.state_folder()
+        if not folder:
+            raise Problem("this panel has no state folder", "run the service with its state folder", 409)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        path = os.path.join(folder, "storage.json")
+        with open(path + ".new", "w", encoding="utf-8") as fh:
+            json.dump({"keep_mb": keep}, fh)
+        os.replace(path + ".new", path)
+        if self.telemetry:
+            self.telemetry.keep(keep)
+        elif os.path.isdir(self.capture_folder()):
+            telemetry.trim(self.capture_folder(), keep)
+        return self.storage()
+
+    def capture_file(self, name):
+        """Path of one capture file by its name."""
+        folder = self.capture_folder()
+        path = os.path.join(folder, name) if folder and CAPTURE_NAME.match(name or "") else None
+        if not path or not os.path.isfile(path):
+            raise Problem("capture %r is not kept" % name, "GET /api/storage lists the captures kept", 404)
+        return path
+
     def lookback(self, game=None, sitting=None):
         """One sitting with its runs, each set against the best run before it on that stage in that car."""
         store = self.store
@@ -1439,6 +1518,9 @@ class Panel:
                                        "fastest car's best, traced runs and seconds lost to incidents",
                 "/api/stages/ID/splits": "?car= optional: sector times of a stage's finished runs with splits, the best of each "
                                          "sector, what they add up to, and each car's best sectors",
+                "/api/storage": "where the panel keeps its data: database with its size and rows, capture files with their "
+                                "size and the share of the capture limit in use, and its other files",
+                "/api/storage/captures/NAME": "one capture file, as a download",
                 "/api/lookback": "the latest sitting with its runs, each against the best run before it on that stage "
                                  "in that car; ?game= for a game's latest, ?sitting=ID for another",
                 "/timing": "intervals a person may change",
@@ -1468,6 +1550,8 @@ class Panel:
                 "/api/library/items/own-N": "any of those fields: changes an item of your own",
                 "/api/library/place": "item, and top and sub (empty for its own category) or hidden (true or false): moves or "
                                       "hides any library item",
+                "/api/storage/limit": "keep_mb: megabytes of capture files kept, %d to %d; the oldest files above it are removed"
+                                      % KEEP_MB,
                 "/api/library/done": "item, done (true or false): marks a library item done by hand, or not done. A plan step "
                                      "from the library marks its item done when the step is done",
                 "/api/library/reset": 'confirm ("reset"): clears every done mark of the library',
@@ -1505,6 +1589,18 @@ class Handler(BaseHTTPRequestHandler):
             address = lan["address"] if ":" not in lan["address"] else "[%s]" % lan["address"]
             return {"%s:%d" % (name.lower(), port) for name in [address] + list(lan.get("names") or [])}
         return {"127.0.0.1:%d" % port, "localhost:%d" % port}
+
+    def send_file(self, path, kind):
+        """Sends one file as a download, in pieces."""
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(os.path.getsize(path)))
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % os.path.basename(path))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        with open(path, "rb") as fh:
+            shutil.copyfileobj(fh, self.wfile, 1 << 16)
 
     def looks_only(self):
         return bool(self.server.lan) and not self.server.lan.get("writes")
@@ -1630,6 +1726,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.trace(parts[3]))
         if len(parts) == 5 and parts[1:3] == ["api", "stages"] and parts[4] == "cars":
             return self.answer(200, panel.cars_on(parts[3]))
+        if path == "/api/storage":
+            return self.answer(200, panel.storage())
+        if len(parts) == 5 and parts[1:4] == ["api", "storage", "captures"]:
+            if self.looks_only():
+                raise Problem("this device may look at the panel and download nothing",
+                              "download it on the panel's own machine, or set lan writes to true in its config", 403)
+            return self.send_file(panel.capture_file(parts[4]), "application/gzip")
         if len(parts) == 5 and parts[1:3] == ["api", "stages"] and parts[4] == "splits":
             return self.answer(200, panel.splits(parts[3], query.get("car")))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
@@ -1661,6 +1764,8 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/regimens/import": panel.import_regimen, "/api/library/items": panel.add_lesson}
         if path == "/api/library/place":
             return self.answer(200, panel.place(body))
+        if path == "/api/storage/limit":
+            return self.answer(200, panel.set_keep(body))
         if path == "/api/library/done":
             return self.answer(200, panel.mark_done(body))
         if path == "/api/library/reset":
@@ -1742,6 +1847,7 @@ class Server6(ThreadingHTTPServer):
 def serve(config, db_path, timing_path, watch=True):
     store = Store(db_path)
     panel = Panel(config, store, timing_path)
+    panel.paths.update(database=db_path, config=config_path())
     server = ThreadingHTTPServer(("127.0.0.1", config["port"]), Handler)
     server.daemon_threads = True
     server.panel = panel
@@ -1769,6 +1875,7 @@ def serve(config, db_path, timing_path, watch=True):
         watcher = Watcher(store, config["games"], panel.timing)
         threading.Thread(target=watcher.run, daemon=True).start()
         panel.telemetry = telemetry.Telemetry(config, os.path.dirname(db_path), HERE)
+        panel.telemetry.keep(panel.keep_mb())
         panel.telemetry.start()
         panel.importer = imports.Importer(panel, config)
         panel.telemetry.sink = panel.record

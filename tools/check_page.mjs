@@ -319,6 +319,23 @@ try {
   check("course so far is drawn beside the live values", course.lit > 200 && / driven$/.test(course.driven), course);
   check("course opens larger below the live values, and back", course.large.on && course.large.high > 2 * course.small
     && course.large.lit > course.lit && course.large.label === "Smaller" && course.kept === "small", course);
+  await press("#storage-open");
+  await page.until("document.querySelector('#storage').open && !!document.querySelector('#storage .store-meter')");
+  const store = await read(`{ kept: [...document.querySelectorAll("#storage .store-files td:first-child")].map((el) => el.textContent),
+    use: document.querySelector("#storage .store-use").textContent, inputs: document.querySelectorAll("#storage input").length,
+    downloads: document.querySelectorAll("#storage a[download]").length, rows: document.querySelector("#storage .store-rows").textContent }`);
+  check("storage shows where the data is kept and how much of the capture limit is in use",
+    store.kept.includes("Database") && store.kept.includes("Captures") && /% of the \d+ MB kept/.test(store.use) && /runs \d+/.test(store.rows), store);
+  if (kind === "service") {
+    await page.evaluate("{ const box = document.querySelector('#storage .store-limit input'); box.value = '1500'; [...document.querySelectorAll('#storage button')].find((el) => el.textContent === 'Set limit').click(); }");
+    await page.until("/of the 1500 MB kept/.test((document.querySelector('#storage .store-use') || {}).textContent || '')");
+    await page.evaluate("{ const box = document.querySelector('#storage .store-limit input'); box.value = '2000'; [...document.querySelectorAll('#storage button')].find((el) => el.textContent === 'Set limit').click(); }");
+    await page.until("/of the 2000 MB kept/.test((document.querySelector('#storage .store-use') || {}).textContent || '')");
+    check("storage sets the capture limit", store.inputs === 1, store);
+  } else {
+    check("storage offers no change or download where the page is read only", store.inputs === 0 && store.downloads === 0, store);
+  }
+  await page.evaluate("document.querySelector('#storage').close()");
   check("no script error", page.errors.length === 0, page.errors.slice(0, 3));
 } catch (error) {
   check("check ran to its end", false, String(error.message || error));

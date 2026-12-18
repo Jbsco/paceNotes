@@ -39,6 +39,17 @@ class Captures(unittest.TestCase):
                 list(telemetry.read_capture(os.path.join(folder, "other.gz")))
 
 
+    def test_trim_keeps_named_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            names = ["acr-2026120%d-200000.pncap.gz" % n for n in (1, 2, 3)]
+            for n, name in enumerate(names):
+                with open(os.path.join(folder, name), "wb") as fh:
+                    fh.truncate(6 * 1000 * 1000)
+                os.utime(os.path.join(folder, name), (1797000000 + n, 1797000000 + n))
+            telemetry.trim(folder, 10, [os.path.join(folder, names[0])])
+            self.assertEqual(os.listdir(folder), [names[0]], "the others go oldest first, and a file still being written stays")
+
+
 class Listeners(unittest.TestCase):
     def test_counts_and_keeps(self):
         with tempfile.TemporaryDirectory() as folder:

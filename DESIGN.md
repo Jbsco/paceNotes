@@ -428,3 +428,11 @@ The trace's summary says how often and how far the car went backwards, where it 
 Each run keeps the plan step it was driven for in `runs.step`. A new run from telemetry, or one logged by hand with no step given, names the plan's first active step whose game and car fit it, or a step that names neither. A run read back from a capture names none, since it was driven before. A person chooses another step or none in Log a run, with a run's Step button or with `pace-notes run step`. Deleting a step leaves its runs with none.
 
 A step without a car or stage counted every run of its game before, so a drill for any car had no calendar of its own. Once any run names such a step, its calendar counts only the runs that name it. Steps with a car or a stage count their runs as before, and runs that name them too. We chose this so a general drill gains a calendar as soon as runs are driven for it, with no change to the calendars of steps that name a car.
+
+## D51. Storage view (2026-12-18)
+
+A Storage button beside Settings opens a dialog that lists each place the panel keeps data: the database, the captures folder, the Settings intervals, the config and the capture limit. Each has its path, its size and a button that copies the path. It gives the database's rows by table, and a bar for the share of the capture limit in use. `GET /api/storage` gives the same figures.
+
+The capture limit set there goes in `storage.json` beside the database and replaces `keep_mb` of config while that file is there. We kept it out of the config file, since that file is a person's own and the page writes nothing into it. A new limit removes the oldest captures above it at once, never a file still being written. Where a lower limit would remove captures, the page names how many and how large they are and asks first.
+
+Captures download one at a time from the dialog, as files. A device on the network that may only look sees the sizes and paths with no download links, and the service refuses it a download, as it refuses that device every change.

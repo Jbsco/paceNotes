@@ -1816,6 +1816,65 @@ function regimenList(lib, dialog) {
     h("details", { class: "lib-top", open: true }, h("summary", { text: "Included (" + shipped.length + ")" }), h("ul", {}, shipped.map(card))),
   ];
 }
+const fmtBytes = (bytes) => (bytes == null ? "not written" : bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + " GB"
+  : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1e3)) + " kB");
+async function openStorage() {
+  const dialog = $("#storage");
+  let doc;
+  try { doc = await call("/api/storage"); } catch (error) { fault(error.message); return; }
+  const write = !ui.doc.read_only, caps = doc.captures, all = ui.storageAll;
+  const copy = (path) => (navigator.clipboard && path ? h("button", { type: "button", class: "quiet", text: "Copy", title: "Copy this path",
+    onclick: () => navigator.clipboard.writeText(path).catch(() => fault("the browser did not copy the path")) }) : null);
+  const where = [["Database", doc.database.path, doc.database.bytes], ["Captures", caps.path, caps.bytes]]
+    .concat(doc.files.map((row) => [row.name, row.path, row.bytes]));
+  const share = Math.min(1, caps.share);
+  const limit = h("input", { type: "number", min: caps.range_mb[0], max: caps.range_mb[1], step: 1, value: caps.keep_mb,
+    "aria-label": "Megabytes of captures kept" });
+  const setLimit = async () => {
+    const mb = Number(limit.value);
+    if (!Number.isInteger(mb) || mb < caps.range_mb[0] || mb > caps.range_mb[1]) {
+      fault("the limit is a whole number of megabytes from " + caps.range_mb[0] + " to " + caps.range_mb[1]);
+      return;
+    }
+    let kept = 0;
+    const gone = caps.files.filter((row) => (kept += row.bytes) > mb * 1e6);
+    const apply = async () => { await call("/api/storage/limit", { keep_mb: mb }); };
+    if (!gone.length) {
+      try { await apply(); await openStorage(); } catch (error) { fault(error.message); }
+      return;
+    }
+    dialog.close();
+    openForm("Lower the capture limit?", [{ key: "about", type: "note", label: "A limit of " + mb + " MB removes the " + gone.length
+      + (gone.length === 1 ? " oldest capture, " : " oldest captures, ") + fmtBytes(gone.reduce((a, row) => a + row.bytes, 0)) + "." }],
+    async () => { await apply(); setTimeout(openStorage); }, "Remove and set limit");
+  };
+  const shown = all ? caps.files : caps.files.slice(0, 10);
+  put(dialog, h("form", { method: "dialog" },
+    h("h3", { text: "Storage" }),
+    h("p", { class: "thelp", text: "Where this panel keeps its data, and how large each part is." }),
+    h("div", { class: "wrap" }, h("table", { class: "store-files" },
+      h("tr", {}, h("th", { text: "What" }), h("th", { text: "Where" }), h("th", { class: "n", text: "Size" }), h("th", {})),
+      where.map(([name, path, bytes]) => h("tr", {}, h("td", { text: name }), h("td", { class: "path", text: path || "" }),
+        h("td", { class: "n", text: fmtBytes(bytes) }), h("td", { class: "act" }, copy(path)))))),
+    h("p", { class: "store-rows", text: "Rows: " + Object.entries(doc.database.rows).map(([table, n]) => table + " " + n).join(", ") + "." }),
+    h("h3", { text: "Captures" }),
+    h("div", { class: "store-meter", role: "img", "aria-label": Math.round(100 * caps.share) + " % of the capture limit in use" },
+      h("i", { style: "width:" + (100 * share).toFixed(1) + "%" })),
+    h("p", { class: "store-use", text: fmtBytes(caps.bytes) + " in " + caps.files.length + (caps.files.length === 1 ? " file" : " files")
+      + ", " + (100 * caps.share).toFixed(1) + " % of the " + caps.keep_mb + " MB kept. The oldest captures above the limit are removed." }),
+    write ? h("div", { class: "store-limit" }, h("label", {}, "Limit, MB ", limit),
+      h("button", { type: "button", class: "write", text: "Set limit", onclick: setLimit })) : null,
+    caps.files.length ? h("div", { class: "wrap" }, h("table", {},
+      h("tr", {}, ["Capture", "Game"].map((t) => h("th", { text: t })), h("th", { class: "n", text: "Size" }), h("th", { text: "Ended" }), h("th", {})),
+      shown.map((row) => h("tr", {}, h("td", { class: "path", text: row.name }), h("td", { text: gameName(row.game) }),
+        h("td", { class: "n", text: fmtBytes(row.bytes) }), h("td", { text: fmtWhen(row.at) }),
+        h("td", { class: "act" }, write ? h("a", { class: "quiet", href: "/api/storage/captures/" + encodeURIComponent(row.name),
+          download: row.name, text: "Download" }) : null))),
+      caps.files.length > shown.length ? h("tr", {}, h("td", { colspan: 5 }, h("button", { type: "button", text: "Show all " + caps.files.length,
+        onclick: () => { ui.storageAll = true; openStorage(); } }))) : null)) : null,
+    h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close", onclick: () => { ui.storageAll = false; } }))));
+  if (!dialog.open) dialog.showModal();
+}
 async function openSettings() {
   const dialog = $("#settings");
   const draw = (rows, keep) => {
@@ -2025,6 +2084,7 @@ document.addEventListener("click", (event) => {
   if (fold && ui.doc) setParts((now) => { now.folded = now.folded.includes(id) ? now.folded.filter((other) => other !== id) : now.folded.concat(id); });
 });
 $("#settings-open").addEventListener("click", openSettings);
+$("#storage-open").addEventListener("click", openStorage);
 $("#open-library").addEventListener("click", () => { if (ui.doc) openLibrary(); });
 $("#update").addEventListener("click", applyUpdate);
 document.addEventListener("visibilitychange", () => { if (document.hidden) liveClose(); else load(); });
