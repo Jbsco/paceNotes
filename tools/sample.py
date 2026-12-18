@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds a sample panel database: an invented driving history with invented stages and traces.
+"""Builds a sample panel database: an invented driving history with invented stages, traces and split times.
 
     tools/sample.py OUT.db
 
@@ -252,6 +252,27 @@ def build(path, now=None, seed=1977):
     traced(alpine, 5030.0, 2, ((1600, 0.7), (3500, 0.9)), path=south, top=39.0, grip=6.2, drive=3.4)
     traced(fiat, 11620.0, 3, ((2400, 1.2), (6100, 1.0), (9800, 0.9)))
     traced(escort, 9900.0, 4, ((1800, 1.0), (5200, 1.2), (8100, 0.7)))
+    for stage_id, game in db.execute("SELECT id, game FROM stages").fetchall():
+        points = 7 if game == "dr2" else 2 + stage_id % 3
+        shares = [(i + 1) / (points + 1) for i in range(points)]
+        runs = db.execute("SELECT id, time_ms FROM runs WHERE stage = ? AND finished = 1", (stage_id,)).fetchall()
+        cuts, profile = {}, [1.0 / (points + 1)] * (points + 1)
+        for run_id, time_ms in runs:
+            found = db.execute("SELECT data FROM traces WHERE run = ?", (run_id,)).fetchone()
+            if found:
+                rows = recorder.unpack(found[0])
+                marks = [row[0] for row in rows]
+                cuts[run_id] = [round(1000 * recorder.clock_at(rows, marks, share * marks[-1])) for share in shares]
+                edges = [0] + cuts[run_id] + [time_ms]
+                profile = [(b - a) / time_ms for a, b in zip(edges, edges[1:])]
+        for run_id, time_ms in runs:
+            if run_id not in cuts:
+                wobble = random.Random(run_id)
+                parts = [share * (1 + wobble.gauss(0, 0.01)) for share in profile]
+                cuts[run_id] = [round(time_ms * sum(parts[:i + 1]) / sum(parts)) for i in range(points)]
+            cut = cuts[run_id]
+            if all(b > a for a, b in zip([0] + cut, cut + [time_ms])):
+                db.execute("UPDATE runs SET splits = ? WHERE id = ?", (json.dumps(cut), run_id))
     for pos, (title, car, drill, status) in enumerate((
         ("Momentum and clean lines", "Mini Cooper S 1275", "Left-foot braking to tuck the nose in mid-corner, and small controlled lifts at turn-in to rotate the car.", "done"),
         ("Patience before the throttle", "Lancia Fulvia HF", "Nose-heavy front-wheel drive that pushes wide. Wait for the nose before adding throttle.", "done"),
