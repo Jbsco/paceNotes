@@ -341,9 +341,22 @@ try {
     await page.until("/of the 2000 MB kept/.test((document.querySelector('#storage .store-use') || {}).textContent || '')");
     check("storage sets the capture limit", store.inputs >= 1, store);
     const backup = await read(`{ link: (document.querySelector("#storage a.button[download]") || {}).getAttribute?.("href"),
-      import: !!document.querySelector("#storage input[type=file]"), box: !!document.querySelector("#storage .store-limit input[type=checkbox]") }`);
-    await page.evaluate("{ const box = document.querySelector('#storage .store-limit input[type=checkbox]'); box.checked = true; box.dispatchEvent(new Event('change')); }");
+      import: !!document.querySelector("#storage input[type=file]"), box: !!document.querySelector('#storage input[aria-label="Include captures"]') }`);
+    await page.evaluate("{ const box = document.querySelector('#storage input[aria-label=\"Include captures\"]'); box.checked = true; box.dispatchEvent(new Event('change')); }");
     const withCaptures = await read(`document.querySelector("#storage a.button[download]").getAttribute("href")`);
+    await page.evaluate("{ const box = document.querySelector('#storage input[aria-label=\"Days whole traces are kept\"]'); box.value = '30'; [...document.querySelectorAll('#storage button')].find((el) => el.textContent === 'Save keeping').click(); }");
+    await page.until("document.querySelector('#form').open && /traces are thinned to one row every 25 m/.test(document.querySelector('#form').textContent)");
+    const asked = await read("document.querySelector('#form').textContent");
+    await page.evaluate("[...document.querySelectorAll('#form button')].find((el) => el.textContent === 'Cancel').click()");
+    const untouched = await read("fetch('/api/storage').then((r) => r.json()).then((doc) => [doc.traces.thinned, doc.ageing.trace_days])");
+    await page.evaluate("document.querySelector('#storage-open').click()");
+    await page.until("document.querySelector('#storage').open && !!document.querySelector('#storage .store-keep')");
+    await page.evaluate("{ const box = document.querySelector('#storage input[aria-label=\"Days captures are kept\"]'); box.value = '30'; [...document.querySelectorAll('#storage button')].find((el) => el.textContent === 'Save keeping').click(); }");
+    await page.until("/until 30 days old/.test((document.querySelector('#storage .store-keep') || {}).previousElementSibling?.textContent || '')");
+    await page.evaluate("{ const box = document.querySelector('#storage input[aria-label=\"Days captures are kept\"]'); box.value = ''; [...document.querySelectorAll('#storage button')].find((el) => el.textContent === 'Save keeping').click(); }");
+    await page.until("/Captures are kept until the size limit\\./.test((document.querySelector('#storage .store-keep') || {}).previousElementSibling?.textContent || '')");
+    check("storage asks before thinning old traces, and sets how long captures are kept",
+      /cannot come back/.test(asked) && untouched[0] === 0 && untouched[1] === null, { asked, untouched });
     check("storage exports a backup, with captures on request, and imports one", backup.link === "/api/storage/backup" && backup.import
       && withCaptures === "/api/storage/backup?captures=1", { backup, withCaptures });
     const restored = await read(`(async () => {
