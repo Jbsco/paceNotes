@@ -258,8 +258,9 @@ def cmd_stage_splits(args):
               + ([("CAR", lambda r: r["car_name"])] if many else [])
               + [(name, lambda r, i=i: pace_notes.format_ms(r["sectors"][i])) for i, name in enumerate(sectors)]
               + [("TIME", lambda r: pace_notes.format_ms(r["time_ms"]))])
-        print("best sectors %s add up to %s, %.3f s under the best run" % (
-            ", ".join(pace_notes.format_ms(ms) for ms in doc["best"]), pace_notes.format_ms(doc["ideal_ms"]), doc["gain_ms"] / 1000))
+        print("best sectors%s %s add up to %s, %.3f s under the best run" % (
+            " of any car" if many else "", ", ".join(pace_notes.format_ms(ms) for ms in doc["best"]),
+            pace_notes.format_ms(doc["ideal_ms"]), doc["gain_ms"] / 1000))
         if many:
             for row in doc["cars"]:
                 print("  %s: best sectors add up to %s, best run %s" % (
