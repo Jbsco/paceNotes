@@ -141,7 +141,7 @@ try {
     exports: [...document.querySelectorAll("#library button")].filter((el) => el.textContent === "Export" && el.offsetParent !== null).length,
     adds: [...document.querySelectorAll("#library .write")].filter((el) => el.offsetParent !== null).length,
     first: document.querySelector("#library .lib-steps").children.length }`);
-  check("regimens come with the panel and each can be exported", regimens.cards >= 10 && regimens.exports === regimens.cards, regimens);
+  check("included regimens are listed and each can be exported", regimens.cards >= 10 && regimens.exports === regimens.cards, regimens);
   if (kind === "service") {
     const steps = await read("document.querySelectorAll('#plan li').length");
     await page.evaluate("[...document.querySelectorAll('#library button.write')].find((el) => el.textContent === 'Add to plan').click()");

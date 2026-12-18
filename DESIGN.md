@@ -335,7 +335,7 @@ The sample data gives each trace a slip that grows with cornering load, and more
 
 ## D41. Library of lessons and drills (2026-12-18)
 
-The panel comes with a library of lessons, drills and setup lessons in `library.json`, beside the program. Each item has an id, a kind, a category and subcategory, a level from 1 (first drives) to 5 (realistic training), a title, what to do, and a rule for when to move on. Some name the drive types they suit.
+The panel includes a library of lessons, drills and setup lessons in `library.json`, beside the program. Each item has an id, a kind, a category and subcategory, a level from 1 (first drives) to 5 (realistic training), a title, what to do, and a rule for when to move on. Some name the drive types they suit.
 
 We wrote each rule as something the panel can show where it could: clean runs, a time within a share of the best, coasting or Sliding in a trace, brake applications at a marker, a change with a verdict. Setup lessons say which way a change moves a car and ask for one change at a time, since games differ in what they let a driver change. Driving items follow common rally technique: threshold and trail braking, left-foot braking, weight transfer, pace notes and stage risk.
 
@@ -343,7 +343,7 @@ The service reads the library at start and checks each item, and `GET /api/libra
 
 ## D42. Regimens (2026-12-18)
 
-A regimen is a titled list of plan steps. Some come with the panel, in `library.json`, each naming library items in order with a level and, for drive-type courses, the drive types it suits. A person saves others from the plan, kept in table `regimens` with each step's lesson id, title, drill and rule.
+A regimen is a titled list of plan steps. Some are included, in `library.json`, each naming library items in order with a level and, for drive-type courses, the drive types it suits. A person saves others from the plan, kept in table `regimens` with each step's lesson id, title, drill and rule.
 
 Applying a regimen adds its steps to the end of the plan, for a game and car when given, as library steps where they name a library item. We chose adding over replacing the plan, so a regimen never removes a step a person wrote.
 

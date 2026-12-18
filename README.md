@@ -47,11 +47,11 @@ On the page, "Log a run" records one stage run: game, car, stage, time, and offs
 
 Each plan step that names a game or a car shows a small calendar of its runs by day. Its Runs button sets which runs count: a stage, every run or only finished or clean ones, runs under a time, and runs since the step was added. A step from the library counts from when it was added, and some count only clean or finished runs. `pace-notes plan runs` sets the same.
 
-The plan's Library button opens the lessons, drills and setup lessons that come with the panel, from first drives to realistic training. They stand in categories that fold, with filters for level and kind and a search. Each item says what to do and when to move on, and Add to plan makes it a step. `pace-notes library` lists them, and `pace-notes plan lesson ID` adds one. They are kept in `library.json`.
+The plan's Library button opens the included lessons, drills and setup lessons, from first drives to realistic training. They are grouped in categories that fold, with filters for level and kind and a search. Each item says what to do and when to move on, and Add to plan makes it a step. `pace-notes library` lists them, and `pace-notes plan lesson ID` adds one. They are kept in `library.json`.
 
 New item adds one of your own, in any category. Move puts any item in another category, and Put back returns it. Hide keeps an item out of the list until the Hidden box shows it again. `pace-notes library add`, `edit`, `move`, `hide` and `unhide` do the same.
 
-The library's Regimens part has sets of steps: regimens that come with the panel, from a first week to a realistic training week, and your own. Add to plan puts all of a regimen's steps at the end of the plan, for a game and car. Save plan as regimen keeps the plan's steps under a title. Export writes a regimen to a file to share, and Import reads one from a file or pasted text. `pace-notes regimens` lists them, and `pace-notes regimen apply`, `save`, `export` and `import` do the same from a terminal.
+The library's Regimens view has sets of steps: included regimens, from a first week to a realistic training week, and your own. Add to plan puts all of a regimen's steps at the end of the plan, for a game and car. Save plan as regimen keeps the plan's steps under a title. Export writes a regimen to a file to share, and Import reads one from a file or pasted text. `pace-notes regimens` lists them, and `pace-notes regimen apply`, `save`, `export` and `import` do the same from a terminal.
 
 The page fills its window, with sections in one to three columns by its width. A Settings dialog at the bottom of the page sets its look and units: light or dark scheme, four sets of colours, colours for red-green and blue-yellow colour vision, and metric or imperial distances and speeds. It also sets the order of the page's sections, and shows, collapses or hides each one. A button beside each section's title collapses it too.
 
@@ -161,7 +161,7 @@ These gates run as workflows `Style`, `Tests` and `End to end` on each pull requ
 | `tests/` | unit tests |
 | `tools/prose_check.py` | prose gate for markdown |
 | `tools/sample.py`, `tools/demo.py`, `tools/demo.js` | sample database, and a static demo site built on it |
-| `library.json` | lessons, drills and setup lessons that come with the panel |
+| `library.json` | included lessons, drills, setup lessons and regimens |
 | `tools/drive.py` | invented drive sent to the service as telemetry, for the live strip with no game |
 | `tools/firefox.mjs`, `tools/check_page.mjs` | headless Firefox, and the page check of the end to end gate |
 | `packaging/` | user unit, release tarball script, AUR package files |

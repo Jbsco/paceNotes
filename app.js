@@ -1618,7 +1618,7 @@ function regimenList(lib, dialog) {
           (v) => call("/api/regimens", trimmed({ title: v.title, text: v.text, plan: true })), "Save regimen");
       } })) : null,
     own.length ? h("details", { class: "lib-top", open: true }, h("summary", { text: "Your own (" + own.length + ")" }), h("ul", {}, own.map(card))) : null,
-    h("details", { class: "lib-top", open: true }, h("summary", { text: "Come with the panel (" + shipped.length + ")" }), h("ul", {}, shipped.map(card))),
+    h("details", { class: "lib-top", open: true }, h("summary", { text: "Included (" + shipped.length + ")" }), h("ul", {}, shipped.map(card))),
   ];
 }
 async function openSettings() {

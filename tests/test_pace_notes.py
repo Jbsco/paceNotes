@@ -458,7 +458,7 @@ class Rows(unittest.TestCase):
             self.problem(self.panel.add_lesson, body, "test")
         self.panel.delete({"table": "lessons", "id": int(mine["id"][4:])})
         self.assertFalse(any(item["id"] == mine["id"] for item in self.panel.library_view()["items"]))
-        self.assertEqual(self.panel.library_view()["items"][0], self.panel.library["items"][0], "items that come with it stay as shipped")
+        self.assertEqual(self.panel.library_view()["items"][0], self.panel.library["items"][0], "included items stay as shipped")
 
     def test_empty_plan_saves_no_regimen(self):
         self.problem(self.panel.add_regimen, {"title": "Nothing", "plan": True}, "test")

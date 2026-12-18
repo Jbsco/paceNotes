@@ -724,7 +724,7 @@ class Panel:
         return self.row("plan", ident)
 
     def library_view(self):
-        """The library as this panel shows it: items that come with it and a person's own, each in its category or the one
+        """The library as this panel shows it: included items and a person's own, each in its category or the one
         a person moved it to, with hidden ones marked."""
         places = {row["item"]: row for row in self.store.rows("SELECT * FROM placements")}
         items = [dict(item) for item in self.library["items"]]
@@ -760,7 +760,7 @@ class Panel:
     def set_lesson(self, ident, body):
         """Changes the fields given of an item of a person's own."""
         if not str(ident).startswith("own-"):
-            raise Problem("only items of your own can be edited", "move or hide an item that comes with the panel instead", 409)
+            raise Problem("only items of your own can be edited", "move or hide an included item instead", 409)
         row = self.row("lessons", str(ident)[4:])
         values = {key: value for key, value in self.lesson_values(body, False).items() if key in body and value is not None}
         if "criterion" in body and not values.get("criterion"):
@@ -790,7 +790,7 @@ class Panel:
         return next(one for one in self.library_view()["items"] if one["id"] == item["id"])
 
     def regimen(self, ident):
-        """A regimen as title, text and steps: one that comes with the panel by its id, or one of the store by its number."""
+        """A regimen as title, text and steps: an included one by its id, or a saved one by its number."""
         shipped = next((one for one in self.library["regimens"] if one["id"] == str(ident)), None)
         if shipped:
             items = {item["id"]: item for item in self.library["items"]}
@@ -1251,9 +1251,9 @@ class Panel:
             "get": {
                 "/api/state": "every table in one document, with rev; ?rev=N answers {same: true} when nothing changed",
                 "/api/status": "address, seat time totals, who sits now, last run, active plan items",
-                "/api/library": "lessons, drills, setup lessons and regimens that come with the panel, by category and level",
-                "/api/regimens/ID/export": "a regimen as a document to share: one that comes with the panel by its id, or one of "
-                                           "the store by its number",
+                "/api/library": "included lessons, drills, setup lessons and regimens, by category and level",
+                "/api/regimens/ID/export": "a regimen as a document to share: an included one by its id, or a saved one "
+                                           "by its number",
                 "/api/live": "decoded live values of each game that sent telemetry in the last 2 s",
                 "/api/live/stream": "game and hz, both optional: an event stream of one game's live values, at most "
                                     "hz a second, until that game is quiet for 3 s",
@@ -1293,7 +1293,7 @@ class Panel:
                                       "hides any library item",
                 "/api/regimens": "title, and steps (a list of objects with title, and optional lesson, drill, criterion) or plan "
                                  "(true: the plan's steps); optional text",
-                "/api/regimens/apply": "regimen (an id that comes with the panel, or a number of the store); optional game, car: "
+                "/api/regimens/apply": "regimen (an included id, or the number of a saved one); optional game, car: "
                                        "adds its steps to the end of the plan",
                 "/api/regimens/import": "document: a regimen that Export wrote, as an object or its text",
                 "/api/notes": "text; optional kind (%s), game, car, stage, at" % "/".join(NOTE_KINDS),
@@ -1513,7 +1513,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def load_library(path=os.path.join(HERE, "library.json")):
-    """The lessons, drills and setup lessons that come with the panel, checked field by field."""
+    """The included lessons, drills and setup lessons, checked field by field."""
     try:
         with open(path, encoding="utf-8") as fh:
             found = json.load(fh)
