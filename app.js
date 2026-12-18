@@ -1872,8 +1872,39 @@ async function openStorage() {
           download: row.name, text: "Download" }) : null))),
       caps.files.length > shown.length ? h("tr", {}, h("td", { colspan: 5 }, h("button", { type: "button", text: "Show all " + caps.files.length,
         onclick: () => { ui.storageAll = true; openStorage(); } }))) : null)) : null,
+    write ? backupPart(doc, dialog) : null,
     h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close", onclick: () => { ui.storageAll = false; } }))));
   if (!dialog.open) dialog.showModal();
+}
+function backupPart(doc, dialog) {
+  const caps = doc.captures, withCaptures = h("input", { type: "checkbox" });
+  const link = h("a", { class: "button", href: "/api/storage/backup", download: "", text: "Export backup" });
+  withCaptures.onchange = () => { link.href = "/api/storage/backup" + (withCaptures.checked ? "?captures=1" : ""); };
+  const file = h("input", { type: "file", accept: ".gz,.tar.gz,application/gzip", "aria-label": "Backup file to import", onchange: () => {
+    const chosen = file.files[0];
+    if (!chosen) return;
+    dialog.close();
+    openForm("Replace the panel's data with this backup?", [{ key: "about", type: "note", label: chosen.name + ", " + fmtBytes(chosen.size)
+      + ". The data now is kept first as a backup in " + doc.backups.path + ". The config file stays as it is." }], async () => {
+      const answer = await fetch("/api/storage/restore", { method: "POST", body: chosen,
+        headers: { "X-Pace-Notes": "1", "Content-Type": "application/gzip" } });
+      const got = await answer.json().catch(() => ({}));
+      if (!answer.ok) throw new Error(got.error ? got.error + ". " + got.fix : "the panel answered " + answer.status);
+      ui.library = null;
+      setTimeout(openStorage);
+    }, "Replace data");
+  } });
+  const kept = doc.backups.files;
+  return [h("h3", { text: "Backup" }),
+    h("p", { class: "store-use", text: "A backup is one .tar.gz file of the database, the Settings intervals, the capture limit and the config. "
+      + "Importing one replaces the panel's rows and settings, and adds its captures that are missing here." }),
+    h("div", { class: "store-limit" }, h("label", {}, withCaptures, " With captures, " + fmtBytes(caps.bytes)), link,
+      h("label", { class: "filebutton write" }, "Import backup", file)),
+    kept.length ? h("div", { class: "wrap" }, h("table", {},
+      h("tr", {}, h("th", { text: "Kept before a restore" }), h("th", { class: "n", text: "Size" }), h("th", { text: "Made" }), h("th", {})),
+      kept.map((row) => h("tr", {}, h("td", { class: "path", text: row.name }), h("td", { class: "n", text: fmtBytes(row.bytes) }),
+        h("td", { text: fmtWhen(row.at) }), h("td", { class: "act" }, h("a", { class: "quiet", href: "/api/storage/backups/" + encodeURIComponent(row.name),
+          download: row.name, text: "Download" })))))) : null];
 }
 async function openSettings() {
   const dialog = $("#settings");

@@ -256,8 +256,10 @@ dialog details .inner{display:grid;gap:12px}
 .store-rows,.store-use{font-size:13px;color:var(--text-secondary)}
 .store-meter{height:10px;border-radius:5px;background:var(--surface-2);border:1px solid var(--edge);overflow:hidden;margin:6px 0}
 .store-meter i{display:block;height:100%;background:var(--series-1)}
-.store-limit{display:flex;gap:8px;align-items:center;margin:8px 0 12px}
-.store-limit input{width:8em;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
+.store-limit{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
+.store-limit a.button{font-size:14px;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 11px;color:var(--text-primary);text-decoration:none}
+.store-limit a.button:hover{border-color:var(--text-secondary)}
+.store-limit input[type=number]{width:8em;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
 #library{width:min(760px,calc(100vw - 24px))}
 .lib-check{flex:none;vertical-align:-2px;margin-right:6px}
 .lib-item.done > .lib-head b,.lib-steps li.done{color:var(--text-secondary)}
@@ -278,6 +280,6 @@ dialog details .inner{display:grid;gap:12px}
 .lib-own{justify-content:flex-start;flex-wrap:wrap}
 .filebutton{font-size:14px;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 11px;cursor:pointer;position:relative;overflow:hidden}
 .filebutton:hover{border-color:var(--text-secondary)}
-.lib-own input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
+.lib-own input[type=file],.filebutton input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
 .plan p.which{color:var(--text-muted);font-size:13px}
 .lib-hidden{font-size:14px;color:var(--text-secondary);white-space:nowrap}
