@@ -22,6 +22,7 @@ class Follower:
         clock = reading["stage_time"]
         self.done = False
         self.run = {"start": now - clock, "clock": clock, "changed": now, "alive_since": now, "paused": False,
+                    "packet": reading.get("packet"),
                     "pauses": 0, "paused_s": 0.0, "stops": 0, "stopped_since": None, "top_kmh": 0.0,
                     "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
                     "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0}
@@ -58,11 +59,13 @@ class Follower:
             if run["paused"]:
                 run["paused_s"] += now - run["changed"]
             run["clock"], run["changed"], run["paused"] = clock, now, False
+            run["packet"] = reading.get("packet")
             self.sample(now, reading)
             return None
         held = now - run["changed"]
         if held >= HOLD_S:
-            if alive and run["alive_since"] is not None and run["alive_since"] <= run["changed"] + 0.2:
+            running = reading.get("packet") is None or reading["packet"] != run["packet"]
+            if running and alive and run["alive_since"] is not None and run["alive_since"] <= run["changed"] + 0.2:
                 return self.close(True)
             if not alive and not run["paused"]:
                 run["paused"] = True

@@ -12,9 +12,9 @@ import recorder  # noqa: E402
 from test_imports import fstring, record  # noqa: E402
 
 
-def reading(clock, speed=60.0, rpm=4000, x=0.0):
+def reading(clock, speed=60.0, rpm=4000, x=0.0, packet=None):
     return {"stage_time": clock, "speed_kmh": speed, "rpm": rpm, "throttle": 0.5, "brake": 0.0, "steer": 0.1,
-            "gear": "3", "distance": x, "position": (x, 0.0, 0.0)}
+            "gear": "3", "distance": x, "position": (x, 0.0, 0.0), "packet": packet}
 
 
 def drive(follower, now, clock, seconds, speed=60.0, rpm=4000, x=0.0, running=True):
@@ -55,6 +55,23 @@ class Followers(unittest.TestCase):
         f.feed(now + 1, reading(None))
         now, clock, x, ended = drive(f, now + 1, 0.0, 2)
         self.assertIsNotNone(f.run)
+
+    def test_frozen_game_is_no_finish(self):
+        f, now, clock, packet = recorder.Follower(), 0.0, 0.0, 100
+        for _ in range(400):
+            now, clock, packet = now + 0.05, clock + 0.05, packet + 1
+            self.assertIsNone(f.feed(now, reading(clock, packet=packet)))
+        for _ in range(80):
+            now += 0.05
+            self.assertIsNone(f.feed(now, reading(clock, packet=packet)), "the same page again is a game that stands still")
+        for _ in range(200):
+            now, clock, packet = now + 0.05, clock + 0.05, packet + 1
+            self.assertIsNone(f.feed(now, reading(clock, packet=packet)))
+        ended = None
+        for _ in range(60):
+            now, packet = now + 0.05, packet + 1
+            ended = ended or f.feed(now, reading(clock, packet=packet))
+        self.assertEqual((ended["finished"], ended["time_ms"]), (True, 30000), "new pages with a held clock are a finish")
 
     def test_left_and_restarted(self):
         f = recorder.Follower()

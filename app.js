@@ -290,7 +290,8 @@ function renderTelemetry() {
     if (t.fault) return g.name + ": " + t.fault;
     const live = t.last != null && serverNow() - t.last < 3;
     const state = live ? Math.round(t.rate) + " packets a second" : t.packets ? t.packets + " packets kept" : "nothing received";
-    return g.name + ": " + state + (t.bridge && !live ? ", " + t.bridge : "");
+    return g.name + ": " + state + (t.bridge && !live ? ", " + t.bridge : "")
+      + (t.faults ? ", " + t.faults + " faults in the service log" : "");
   });
   $("#lamp-telemetry").textContent = parts.join("; ") || "not set up";
 }

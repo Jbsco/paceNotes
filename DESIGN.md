@@ -113,3 +113,9 @@ This entry extends D4 and D10.
 Some fields of a run are not known when it is logged. An import may fill them while they are empty: splits from a save record of that run, and rally, leg, penalty and place from a weekend's standings. An import never replaces a value that was entered.
 
 A person may put a run in a rally, take it out, and record a rally's place, since no file keeps a weekend's last result. Times, cars and stages of a row still change only by deleting it and entering it again.
+
+## D16. Standing game is no finish (2026-12-17)
+
+This entry extends D12.
+
+A game that hangs in mid-stage also stops its clock with engine speed above zero, and the bridge keeps sending that last page. A finish therefore needs new pages while the clock stands: the page counter of the graphics page must move on. Captures of six real finishes all show it moving.

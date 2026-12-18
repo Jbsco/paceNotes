@@ -58,6 +58,34 @@ class Listeners(unittest.TestCase):
             kept = [data for _, data in telemetry.read_capture(listener.capture.path)]
             self.assertEqual(kept, [bytes([n]) * 8 for n in range(5)])
 
+    def test_fault_in_capture_keeps_listening(self):
+        class Full:
+            path = None
+
+            def write(self, now, data):
+                raise OSError(28, "No space left on device")
+
+            def rest(self, now):
+                raise OSError(28, "No space left on device")
+
+        heard = []
+        listener = telemetry.Listener("acr", 0, Full(), heard=lambda game, now, data: heard.append(data))
+        listener.start()
+        sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            for n in range(3):
+                sender.sendto(bytes([n]) * 8, ("127.0.0.1", listener.port))
+            deadline = time.time() + 3
+            while len(heard) < 3 and time.time() < deadline:
+                time.sleep(0.02)
+            time.sleep(0.05)
+        sender.close()
+        self.assertEqual((len(heard), listener.is_alive(), listener.stats(time.time())["faults"]), (3, True, 3))
+        self.assertIn("No space left", said.getvalue())
+        listener.fault = "stopped by the test"
+        listener.join(3)
+        listener.sock.close()
+
     def test_fault_in_hearer_keeps_listening(self):
         def hearer(game, now, data):
             raise ValueError("no use for %r" % data[:1])

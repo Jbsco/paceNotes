@@ -94,8 +94,7 @@ class Listener(threading.Thread):
             try:
                 data, _ = self.sock.recvfrom(65535)
             except socket.timeout:
-                if self.capture:
-                    self.capture.rest(time.time())
+                self.guard(lambda: self.capture and self.capture.rest(time.time()))
                 continue
             except OSError:
                 return
@@ -105,20 +104,22 @@ class Listener(threading.Thread):
             self.last = now
             self.recent.append(now)
             self.latest[chr(data[4]) if data[:4] == b"PNSM" and len(data) > 4 else "u"] = (now, data)
-            if self.capture:
-                self.capture.write(now, data)
-            if self.heard:
-                try:
-                    self.heard(self.game, now, data)
-                except Exception as error:
-                    self.faults += 1
-                    if self.faults <= 5:
-                        print("telemetry %s: %s: %s" % (self.game, type(error).__name__, error), file=sys.stderr)
+            self.guard(lambda: self.capture and self.capture.write(now, data))
+            self.guard(lambda: self.heard and self.heard(self.game, now, data))
+
+    def guard(self, work):
+        """Runs one step of handling a datagram. A fault in it is counted and printed, and receiving goes on."""
+        try:
+            work()
+        except Exception as error:
+            self.faults += 1
+            if self.faults <= 5:
+                print("telemetry %s: %s: %s" % (self.game, type(error).__name__, error), file=sys.stderr)
 
     def stats(self, now):
         rate = sum(1 for at in tuple(self.recent) if at >= now - 2.0) / 2.0
         return {"port": self.port, "packets": self.packets, "bytes": self.bytes, "last": self.last,
-                "rate": rate, "fault": self.fault,
+                "rate": rate, "fault": self.fault, "faults": self.faults,
                 "capture": os.path.basename(self.capture.path) if self.capture and self.capture.path else None}
 
 
