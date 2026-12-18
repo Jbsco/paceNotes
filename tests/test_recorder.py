@@ -146,6 +146,23 @@ class Incidents(unittest.TestCase):
         self.assertEqual(marks, sorted(marks), "in the order they came")
         self.assertAlmostEqual(marks[0][0], 5.05, places=2, msg="at the stage clock of the first reading past 70 degrees")
 
+    def test_reset_after_roll_is_part_of_it(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 3, speed=40.0, tilt=150.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 0.5, speed=34.0, slip=95.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 5, speed=0.5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.5, jump=21.0)
+        self.assertEqual((f.run["rolls"], f.run["offs"]), (1, 0), "the car put back after a roll and a slide is the roll")
+        now, clock, x, _ = self.feed(f, now, clock, x, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 4, speed=0.5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.5, jump=18.0)
+        self.assertEqual(f.run["offs"], 1, "one after driving on is an off")
+        now, clock, x, _ = self.feed(f, now, clock, x, 3, speed=40.0, tilt=150.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 61, speed=0.5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.5, jump=30.0)
+        self.assertEqual((f.run["rolls"], f.run["offs"]), (2, 2), "and so is one more than 60 s after a roll")
+
     def test_no_attitude_counts_nothing(self):
         f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
         now, clock, x, ended = drive(f, now, clock, 10)
