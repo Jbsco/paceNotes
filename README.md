@@ -95,6 +95,8 @@ Each run that telemetry logs also gets its offs, spins and rolls. A roll is a ti
 
 Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID/trace`. The page draws it under a stage's chart: speed, pedals, steering and gear by distance, a map of its path, and time gained or lost against another run of that stage. A click on a run in that chart shows its trace, and so does the Trace button on a run's row.
 
+A trace also keeps the car's heading against its direction of travel, as a band under gear. Sliding, in the trace's summary and the look back, is the share of the distance with the car over 10 degrees from its travel. A fast time with much sliding points to a car driven sideways on purpose, and a slow one to a car that got away. The map's Sliding switch colours the path by that angle, and All runs marks with a ring each stretch where the typical run slides 10 degrees or more.
+
 ![Stage chart and run trace, with one run set against another](docs/run-trace.png)
 
 With two or more traced runs of a stage in one car, a switch in that frame shows all of them at once. Each 100 m stretch gets a bar for the seconds between its typical time and its best time, and the map is coloured by that figure. `GET /api/heat` gives those figures.

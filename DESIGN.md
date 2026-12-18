@@ -320,3 +320,15 @@ The follower counts a roll when tilt passes 70 degrees, and again only after the
 One stage had a roll near its start and a tree near its end. Tilt reached 109 degrees and came back, and the follower counts one roll. At the tree, speed fell from 94 to 15 km/h in one 54 ms step, tilt stayed under 24 degrees, and slip reached 163 degrees under 30 km/h. A recovery then moved the car 40 m. The follower counts one off and no spin there.
 
 Offs that the car drives back from leave no mark in either game. A run's counts can be set by hand from its Counts button or `pace-notes run counts`, and telemetry only fills counts that no person gave.
+
+## D40. Heading against travel (2026-12-18)
+
+D39 gave each reading a slip angle for spins. Each trace row now keeps it too, as its eleventh column, rounded to 0.1 degree, or empty below 2 m/s. A row with a slip angle and no place keeps empty places, so the column stays eleventh. Traces from before have ten columns or fewer and show no such band.
+
+Sliding is the share of a trace's rows over 10 degrees. Rows lie 5 m apart, so that is the share of the distance. On one Assetto Corsa Rally stage driven with no handbrake, slip read 2.8 degrees at the median, and its Sliding was low. We chose a share over 10 degrees in place of a mean, because a mean hides a few hard slides among many straight metres.
+
+For All runs, each stretch gets its typical slip: each run's mean slip through that stretch, then the median over runs, as typical times are. A median over all rows of all runs read lower, because a slide that covers half a stretch is fewer than half its rows.
+
+Rings mark stretches of 10 degrees or more on the map, over the colours of time to gain, so a ring on a dark stretch is time lost while sliding. We kept rings apart from colours because one path cannot show two values in one colour scale, and a second axis on the stretch chart would mislead.
+
+The sample data gives each trace a slip that grows with cornering load, and more at the trouble spots of slower runs. Its demo then shows rings where its runs lose time.
