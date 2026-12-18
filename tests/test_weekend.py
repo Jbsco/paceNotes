@@ -50,6 +50,17 @@ class Parsing(unittest.TestCase):
             {"car": "MiniCooperS1275", "time_ms": 522566, "splits_ms": [126824, 281913], "penalty_ms": 34000},
             {"car": "MiniCooperS1275", "time_ms": 270250, "splits_ms": [90000], "penalty_ms": 0}])
 
+    def test_driver_name_in_two_byte_text(self):
+        name = "Sj\u00f6holm(Li)"
+        wide = struct.pack("<i", -(len(name) + 1)) + (name + "\0").encode("utf-16-le")
+        sound = weekend(FIELD)
+        blob = sound.replace(fstring("Ada(Bo)"), wide)
+        length = blob.index(b"RaceEventRallyWeekendResultsComponent\0") + 38
+        grown = len(blob) - len(sound)
+        blob = blob[:length] + struct.pack("<i", struct.unpack_from("<i", blob, length)[0] + grown) + blob[length + 4:]
+        got = imports.acr_weekend(blob)
+        self.assertEqual([driver["name"] for driver in got["drivers"]], ["LOCAL_PLAYER", name, "Cy(Di)"])
+
     def test_absent_or_cut_short(self):
         blob = weekend(FIELD)
         self.assertIsNone(imports.acr_weekend(b"no weekend here"))

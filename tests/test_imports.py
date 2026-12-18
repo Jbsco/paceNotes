@@ -25,6 +25,23 @@ def record(stage, car, totals, when, event=None, bad_zero=False):
     return head + body
 
 
+class Texts(unittest.TestCase):
+    def test_one_byte_and_two_byte_text(self):
+        plain = fstring("MiniCooperS1275")
+        self.assertEqual(imports.read_text(b"xx" + plain + b"yy", 2), ("MiniCooperS1275", 2 + len(plain)))
+        wide = "Sj\u00f6holm(Li)\0".encode("utf-16-le")
+        blob = struct.pack("<i", -12) + wide
+        self.assertEqual(imports.read_text(blob, 0, imports.PRINTED, 200), ("Sj\u00f6holm(Li)", len(blob)))
+        self.assertEqual(imports.read_text(blob, 0), (None, 0), "a code holds letters, digits and underscores only")
+
+    def test_not_a_text(self):
+        plain = fstring("MiniCooperS1275")
+        for blob in (plain[:-1] + b"x", plain[:-3], struct.pack("<i", 500) + b"a" * 499 + b"\0",
+                     struct.pack("<i", 1) + b"\0", struct.pack("<i", 5) + b"a b!\0", b"\x05\0"):
+            self.assertEqual(imports.read_text(blob, 0), (None, 0), blob[:12])
+        self.assertEqual(imports.read_text(plain, len(plain) - 2), (None, len(plain) - 2))
+
+
 class Names(unittest.TestCase):
     def test_words(self):
         for code, name in (("Fiat131Abarth", "Fiat 131 Abarth"), ("MiniCooperS1275", "Mini Cooper S1275"),
