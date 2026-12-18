@@ -271,6 +271,93 @@ class Bridge:
         self.log("started %s" % label)
 
 
+def event(name, doc):
+    """One event of an event stream. Readings have no name."""
+    head = b"event:" + name.encode() + b"\n" if name else b""
+    return head + b"data:" + json.dumps(doc, separators=(",", ":")).encode() + b"\n\n"
+
+
+class Feed:
+    """Each game's live values as events, made once for every open stream."""
+
+    def __init__(self):
+        self.changed = threading.Condition()
+        self.began = time.time()
+        self.games = {}
+
+    def put(self, game, now, reading, fast=True, slow=True):
+        """Takes one reading. fast: speed, engine speed, pedals and gear. slow: clock, progress, status."""
+        at = round((now - self.began) * 1000.0, 1)
+        with self.changed:
+            state = self.games.setdefault(game, {"mark": 0, "about": None, "meta": None, "fast": None, "slow": None})
+            state["mark"] += 1
+            state["last"] = now
+            about = dict(state["about"] or {"game": game, "status": None, "max_rpm": None}, decoded=reading is not None)
+            if reading:
+                late = []
+                if slow:
+                    about.update(status=reading["status"], max_rpm=reading["max_rpm"] and round(reading["max_rpm"]))
+                    late = [None if reading[key] is None else round(reading[key], places)
+                            for key, places in (("stage_time", 3), ("progress", 4))]
+                if fast:
+                    state["fast"] = (now, event("", [at, round(reading["speed_kmh"], 1), round(reading["rpm"]),
+                                                     round(reading["throttle"], 3), round(reading["brake"], 3),
+                                                     reading["gear"]] + late))
+                elif slow:
+                    state["slow"] = (now, event("clock", [at] + late))
+            if about != state["about"]:
+                state["about"], state["meta"] = about, event("meta", about)
+            self.changed.notify_all()
+
+    def newest(self):
+        """The game heard last, or None."""
+        with self.changed:
+            return max(self.games, key=lambda game: self.games[game]["last"], default=None)
+
+    def follow(self, game, per_second, quiet=3.0, clock=time.time):
+        """Yields what one stream of a game sends, and ends once the game sent nothing for quiet seconds."""
+        stream, seen = Stream(per_second), None
+        while True:
+            with self.changed:
+                self.changed.wait_for(lambda: self.games.get(game, {}).get("mark") != seen, timeout=0.5)
+                state = dict(self.games.get(game) or {})
+            seen, now = state.get("mark"), clock()
+            if not state or now - state["last"] > quiet:
+                yield event("end", {})
+                return
+            out = stream.take(state, now)
+            if out:
+                yield out
+
+
+class Stream:
+    """What one open stream has sent of a game."""
+
+    def __init__(self, per_second):
+        self.gap, self.due = 1.0 / per_second, 0.0
+        self.meta = self.fast = self.slow = None
+
+    def take(self, state, now):
+        """The events to send for a game's state: each new reading, at most the stream's rate of fast ones.
+
+        A clock reading goes out with the next fast one, or alone 20 ms after it came. A fast reading that the
+        rate held back goes out once none newer came for 250 ms.
+        """
+        out, fast, slow = [], state["fast"], state["slow"]
+        if state["meta"] is not self.meta:
+            self.meta = state["meta"]
+            out.append(self.meta)
+        go = fast is not None and fast is not self.fast and (fast[0] >= self.due - 1e-6 or now - fast[0] >= 0.25)
+        if slow is not None and slow is not self.slow and (go or now - slow[0] >= 0.02):
+            self.slow = slow
+            out.append(slow[1])
+        if go:
+            self.fast = fast
+            self.due = (self.due if fast[0] - self.due < self.gap else fast[0]) + self.gap
+            out.append(fast[1])
+        return b"".join(out)
+
+
 class Telemetry:
     """Every game's listener and bridge."""
 
@@ -279,7 +366,7 @@ class Telemetry:
         folder = os.path.join(state, "captures") if state else None
         self.listeners, self.bridges, self.kinds = {}, {}, {}
         self.followers, self.pages, self.sink, self.folder = {}, {}, None, folder
-        self.names, self.looked = {}, {}
+        self.names, self.looked, self.feed = {}, {}, Feed()
         for game in config["games"]:
             want = game.get("telemetry")
             if not want:
@@ -313,7 +400,11 @@ class Telemetry:
             time.sleep(2.0)
 
     def heard(self, game, now, data, followers=None, pages=None, sink=None):
-        """Feeds a game's follower with each graphics page, and hands a run that ended to the sink."""
+        """Feeds a game's follower with each graphics page, and hands a run that ended to the sink.
+
+        Each reading of a running game also goes to the live feed. A replay names its own followers and feeds none.
+        """
+        feed = self.feed if followers is None else None
         followers = self.followers if followers is None else followers
         pages = self.pages if pages is None else pages
         sink = sink or self.sink
@@ -321,17 +412,25 @@ class Telemetry:
             return
         if isinstance(followers[game], recorder.LapFollower):
             reading = decode.dr2(data)
+            if feed:
+                feed.put(game, now, reading)
             ended = followers[game].feed(now, reading) if reading else None
             if ended and sink:
                 sink(game, ended)
             return
         if data[:4] != b"PNSM" or len(data) < 5:
+            if feed:
+                feed.put(game, now, None)
             return
         latest = pages.setdefault(game, {})
         latest[data[4:5]] = data
+        if feed and data[4:5] == b"p":
+            feed.put(game, now, decode.acr(data, None), slow=False)
         if data[4:5] != b"g" or b"p" not in latest:
             return
         reading = decode.acr(latest[b"p"], data)
+        if feed:
+            feed.put(game, now, reading, fast=False)
         ended = followers[game].feed(now, reading) if reading else None
         if ended and sink:
             sink(game, ended)

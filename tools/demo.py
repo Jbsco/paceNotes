@@ -19,20 +19,6 @@ import pace_notes  # noqa: E402
 import sample  # noqa: E402
 
 
-def frames(rows, start=40.0, seconds=80.0, every=0.1):
-    """Live readings ten times a second, from one part of a trace."""
-    out, clock, at, end = [], start, 0, rows[-1]
-    while clock < min(start + seconds, end[1]):
-        while at + 1 < len(rows) and rows[at + 1][1] <= clock:
-            at += 1
-        row = rows[at]
-        out.append({"stage_time": round(clock, 2), "distance": row[0], "length": end[0], "speed_kmh": row[2], "throttle": row[3],
-                    "brake": row[4], "steer": row[5], "clutch": 0.0, "gear": row[6], "rpm": row[7], "max_rpm": 6500,
-                    "progress": round(row[0] / end[0], 4), "status": "live"})
-        clock += every
-    return out
-
-
 def build(out, version="", repository="", now=None):
     """Writes the site into out and returns the names of its data files."""
     os.makedirs(os.path.join(out, "data"), exist_ok=True)
@@ -46,7 +32,7 @@ def build(out, version="", repository="", now=None):
         state = panel.state()
         state.update(update=None, imports={}, repository=repository, read_only=True,
                      steam={game: {"minutes": minutes + 7, "last_played": None} for game, minutes in made["minutes"].items()},
-                     telemetry={"acr": {"port": 20778, "packets": 48210, "bytes": 0, "last": state["now"], "rate": 60.0, "fault": None,
+                     telemetry={"acr": {"port": 20778, "packets": 48210, "bytes": 0, "last": state["now"], "rate": 100.0, "fault": None,
                                         "faults": 0, "capture": None, "bridge": "running inside the game's container"},
                                 "dr2": {"port": 20777, "packets": 0, "bytes": 0, "last": None, "rate": 0.0, "fault": None,
                                         "faults": 0, "capture": None, "bridge": None}})
@@ -62,7 +48,8 @@ def build(out, version="", repository="", now=None):
                 files["heat-%d-%d" % (stage, car)] = panel.heat({"stage": stage, "car": car})
         latest = max((run for run in runs.values() if str(run["id"]) in state["traced"] or run["id"] in state["traced"]),
                      key=lambda run: run["at"])
-        files["live"] = frames(files["trace-%s" % latest["id"]]["rows"])
+        files["live"] = {"about": {"game": "acr", "status": "live", "max_rpm": 6500, "decoded": True}, "rate": 100,
+                         "rows": sample.drive(files["trace-%s" % latest["id"]]["rows"], rate=100)}
         store.db.close()
     for name, doc in files.items():
         with open(os.path.join(out, "data", name + ".json"), "w", encoding="utf-8") as fh:

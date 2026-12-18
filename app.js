@@ -236,7 +236,9 @@ function renderLamps() {
   $("#lamp-steam").textContent = steam.join(", ") || "nothing";
   renderTelemetry();
 }
-const live = { timer: null, quiet: 0, built: false, asking: false };
+// Live strip: each animation frame draws a moment shortly before now, between its game's two samples around it.
+const live = { source: null, game: null, hz: 0, el: null, fast: [], slow: [], about: {}, shown: {}, off: null, heard: 0,
+  frame: 0, drawn: 0, lag: null, tally: null, rate: null };
 function buildLive() {
   const gauge = (cls, unit) => h("div", { class: "live-cell " + cls }, h("b", {}), h("span", { text: unit }));
   const bar = (cls, unit) => h("div", { class: "live-cell " + cls }, h("div", { class: "lbar" }, h("i", {})), h("span", { text: unit }));
@@ -246,61 +248,133 @@ function buildLive() {
     h("div", { class: "live-cell live-pedals" }, h("div", { class: "lped" }, h("i", { class: "thr" })),
       h("div", { class: "lped" }, h("i", { class: "brk" })), h("span", { text: "throttle, brake" })),
     gauge("live-clock", "stage time"), bar("live-progress", "of stage"));
-  live.built = true;
+  const at = (sel) => $("#live " + sel);
+  live.el = { id: at(".live-id b"), state: at(".live-id span"), gear: at(".live-gear b"), speed: at(".live-speed b"),
+    rpm: at(".live-rpm i"), revs: at(".live-rpm span"), thr: at(".thr"), brk: at(".brk"), clock: at(".live-clock b"),
+    stage: at(".live-progress"), progress: at(".live-progress i"), share: at(".live-progress span") };
+  live.shown = {};
 }
-function liveText(sel, value) { $(sel + " b").textContent = value; }
-function renderLive(doc) {
-  const el = $("#live"), found = Object.entries(doc).filter(([game]) => inGame({ game }));
-  if (!found.length) { el.hidden = true; return false; }
-  if (!live.built) buildLive();
-  const [game, item] = found[0], r = item.reading;
+function liveText(key, text) {
+  if (live.shown[key] !== text) { live.shown[key] = text; live.el[key].textContent = text; }
+}
+function liveBar(key, axis, share) {
+  const text = "scale" + axis + "(" + Math.min(1, Math.max(0, share || 0)).toFixed(4) + ")";
+  if (live.shown[key] !== text) { live.shown[key] = text; live.el[key].style.transform = text; }
+}
+function liveAbout() {
+  const el = $("#live");
+  if (!live.el) buildLive();
   el.hidden = false;
-  el.classList.toggle("raw", !r);
-  liveText(".live-id", gameName(game));
-  $(".live-id span").textContent = r ? (r.status && r.status !== "live" ? r.status : "live") : "receiving, not decoded";
-  if (!r) return true;
-  liveText(".live-gear", r.gear);
-  liveText(".live-speed", String(Math.max(0, Math.round(r.speed_kmh * unit().per))).padStart(3, "\u2007"));
-  const top = r.max_rpm || 9000;
-  $(".live-rpm i").style.width = Math.min(100, 100 * r.rpm / top).toFixed(1) + "%";
-  $(".live-rpm span").textContent = String(Math.round(r.rpm)).padStart(5, "\u2007") + " rpm";
-  $(".live-pedals .thr").style.height = Math.round(100 * Math.min(1, Math.max(0, r.throttle))) + "%";
-  $(".live-pedals .brk").style.height = Math.round(100 * Math.min(1, Math.max(0, r.brake))) + "%";
-  liveText(".live-clock", r.stage_time == null ? "\u2013" : fmtMs(Math.round(r.stage_time * 1000)).replace(/\d$/, ""));
-  const cell = $(".live-progress");
-  cell.hidden = r.progress == null;
-  if (r.progress != null) {
-    $(".live-progress i").style.width = (100 * r.progress).toFixed(1) + "%";
-    $(".live-progress span").textContent = Math.round(100 * r.progress) + " % of stage";
-  }
-  return true;
+  el.classList.toggle("raw", !live.about.decoded);
+  liveText("id", gameName(live.game));
+  const status = live.about.status;
+  liveText("state", live.about.decoded ? (status && status !== "live" ? status : "live") : "receiving, not decoded");
 }
-async function livePoll() {
-  live.timer = null;
-  if (document.hidden || live.asking) return;
-  live.asking = true;
-  try {
-    const shown = renderLive(await call("/api/live"));
-    live.quiet = shown ? 0 : live.quiet || Date.now();
-    if (shown || Date.now() - live.quiet < 3000) live.timer = setTimeout(livePoll, ui.doc.timing.live_ms || 100);
-  } catch (error) {
-    live.timer = setTimeout(livePoll, 1000);
-  } finally {
-    live.asking = false;
+// Keeps a sample, and how late it came after the least delayed one.
+function liveHeard(lag, row, rows) {
+  const now = performance.now(), late = now - row[0];
+  if (lag.t !== null && row[0] < lag.t - 1000) { live.fast.length = live.slow.length = 0; live.off = null; }
+  live.off = live.off === null ? late : Math.min(late, live.off + 0.0005 * (now - live.heard));
+  live.heard = now;
+  const fade = lag.at === null ? 0 : Math.exp((lag.at - now) / 2000), step = lag.t === null ? 0 : row[0] - lag.t;
+  lag.late = Math.max(late - live.off, lag.late * fade);
+  if (step > 0 && step < 250) lag.gap = Math.max(step, lag.gap * fade);
+  lag.t = row[0];
+  lag.at = now;
+  rows.push(row);
+  if (rows.length > 600) rows.splice(0, 300);
+  if (!live.frame && !document.hidden) live.frame = requestAnimationFrame(liveFrame);
+}
+// Two samples around a moment and the share of the way between them. A dry buffer gives its newest sample.
+function liveAt(rows, lag, frame, step) {
+  const want = lag.gap + lag.late + 2;
+  lag.delay = lag.delay === null ? want : lag.delay + (want - lag.delay) * Math.min(1, step / 250);
+  const at = frame - live.off - lag.delay;
+  while (rows.length > 2 && rows[1][0] <= at) rows.shift();
+  const a = rows[0], b = rows[1];
+  if (!b || at <= a[0]) return [a, a, 0];
+  return at >= b[0] || b[0] - a[0] > 250 ? [b, b, 0] : [a, b, (at - a[0]) / (b[0] - a[0])];
+}
+function liveFrame(frame) {
+  live.frame = 0;
+  if (!live.source || document.hidden) return;
+  live.frame = requestAnimationFrame(liveFrame);
+  const step = live.drawn ? frame - live.drawn : 0;
+  live.drawn = frame;
+  if (live.fast.length) {
+    const [a, b, k] = liveAt(live.fast, live.lag.fast, frame, step), mix = (i) => a[i] + (b[i] - a[i]) * k;
+    liveText("gear", (k < 0.5 ? a : b)[5]);
+    liveText("speed", String(Math.max(0, Math.round(mix(1) * unit().per))).padStart(3, " "));
+    liveBar("rpm", "X", mix(2) / (live.about.max_rpm || 9000));
+    liveText("revs", String(Math.round(mix(2) / 10) * 10).padStart(5, " ") + " rpm");
+    liveBar("thr", "Y", mix(3));
+    liveBar("brk", "Y", mix(4));
   }
+  if (live.slow.length) {
+    const [a, b, k] = liveAt(live.slow, live.lag.slow, frame, step);
+    // A clock that stands, steps back or jumps ahead is drawn as sent.
+    const ran = a[1] != null && b[1] != null && b[1] >= a[1] && b[1] - a[1] <= (b[0] - a[0]) / 500 + 0.05 ? k : 0;
+    const clock = a[1] == null ? null : a[1] + (b[1] - a[1]) * ran;
+    const share = a[2] == null || b[2] == null ? a[2] : a[2] + (b[2] - a[2]) * ran;
+    liveText("clock", clock == null ? "–" : fmtMs(Math.round(clock * 1000)).replace(/\d$/, ""));
+    if (live.shown.staged !== (share != null)) { live.shown.staged = share != null; live.el.stage.hidden = share == null; }
+    if (share != null) {
+      liveBar("progress", "X", share);
+      liveText("share", Math.round(100 * share) + " % of stage");
+    }
+  }
+  const tally = live.tally;
+  tally.frames += 1;
+  if (frame - tally.since >= 1000) {
+    const span = (frame - tally.since) / 1000;
+    live.rate = tally.since ? { values: Math.round(tally.values / span), frames: Math.round(tally.frames / span) } : null;
+    Object.assign(tally, { values: 0, frames: 0, since: frame });
+    if (ui.doc) renderTelemetry();
+  }
+}
+function liveClose(hide) {
+  if (live.source) live.source.close();
+  if (live.frame) cancelAnimationFrame(live.frame);
+  Object.assign(live, { source: null, rate: null, frame: 0 });
+  if (hide) $("#live").hidden = true;
+}
+function liveOpen(game, hz) {
+  const source = new EventSource("/api/live/stream?game=" + encodeURIComponent(game) + "&hz=" + hz);
+  const lag = () => ({ late: 0, gap: 0, delay: null, t: null, at: null });
+  Object.assign(live, { source, game, hz, fast: [], slow: [], about: {}, off: null, drawn: 0,
+    lag: { fast: lag(), slow: lag() }, tally: { values: 0, frames: 0, since: 0 } });
+  const mine = (work) => (event) => { if (live.source === source) work(JSON.parse(event.data)); };
+  source.onmessage = mine((row) => {
+    live.tally.values += 1;
+    if (row.length > 6) liveHeard(live.lag.slow, [row[0], row[6], row[7]], live.slow);
+    liveHeard(live.lag.fast, row, live.fast);
+  });
+  source.addEventListener("clock", mine((row) => liveHeard(live.lag.slow, row, live.slow)));
+  source.addEventListener("meta", mine((about) => { live.about = about; liveAbout(); }));
+  source.addEventListener("end", mine(() => liveClose(true)));
+  source.onerror = () => { if (live.source === source && source.readyState === 2) liveClose(true); };
 }
 function liveCheck() {
-  const wanted = Object.values(ui.doc.telemetry || {}).some((t) => t.last != null && serverNow() - t.last < 3);
-  if (wanted && !live.timer && !live.asking) livePoll();
+  const seen = document.hidden ? null : ui.doc.games.find((g) => {
+    const t = inGame({ game: g.id }) && ui.doc.telemetry[g.id];
+    return t && t.last != null && serverNow() - t.last < 3;
+  });
+  const hz = ui.doc.timing.live_hz;
+  if (live.source && (document.hidden || !inGame({ game: live.game }) || (seen && (seen.id !== live.game || hz !== live.hz)))) {
+    liveClose(!document.hidden);
+  }
+  if (seen && !live.source) liveOpen(seen.id, hz);
+  if (!live.source && !document.hidden) $("#live").hidden = true;
 }
 function renderTelemetry() {
   liveCheck();
   const parts = ui.doc.games.filter((g) => inGame({ game: g.id }) && ui.doc.telemetry[g.id]).map((g) => {
     const t = ui.doc.telemetry[g.id];
     if (t.fault) return g.name + ": " + t.fault;
-    const live = t.last != null && serverNow() - t.last < 3;
-    const state = live ? Math.round(t.rate) + " packets a second" : t.packets ? t.packets + " packets kept" : "nothing received";
-    return g.name + ": " + state + (t.bridge && !live ? ", " + t.bridge : "")
+    const rate = live.game === g.id && live.rate, sends = !!rate || (t.last != null && serverNow() - t.last < 3);
+    const state = rate ? rate.values + " values and " + rate.frames + " frames a second"
+      : sends ? Math.round(t.rate) + " packets a second" : t.packets ? t.packets + " packets kept" : "nothing received";
+    return g.name + ": " + state + (t.bridge && !sends ? ", " + t.bridge : "")
       + (t.faults ? ", " + t.faults + " faults in the service log" : "");
   });
   $("#lamp-telemetry").textContent = parts.join("; ") || "not set up";
@@ -1175,8 +1249,8 @@ async function openSettings() {
     const sample = h("div", { class: "sample" },
       h("div", { class: "stripe", "aria-hidden": "true" }, h("i", {}), h("i", {}), h("i", {})),
       h("div", { class: "strip", "aria-hidden": "true" }, h("b", { text: "3" }), h("b", { text: "87" }),
-        h("div", { class: "lped" }, h("i", { class: "thr", style: "height:70%" })),
-        h("div", { class: "lped" }, h("i", { class: "brk", style: "height:35%" }))),
+        h("div", { class: "lped" }, h("i", { class: "thr", style: "transform:scaleY(.7)" })),
+        h("div", { class: "lped" }, h("i", { class: "brk", style: "transform:scaleY(.35)" }))),
       h("div", { class: "ramp", "aria-hidden": "true" }, [1, 2, 3, 4].map((step) => h("i", { style: "background:var(--heat-" + step + ")" }))),
       chart, h("span", { class: "up", text: "\u22121.204 s" }), h("span", { class: "down", text: "+0.532 s" }),
       h("span", { class: "chip", text: "Log a run" }));
@@ -1191,7 +1265,8 @@ async function openSettings() {
       choice("Distances and speeds", [["metric", "Metric"], ["imperial", "Imperial"]], ui.units, (key) => {
         ui.units = key;
         localStorage.setItem("pn-units", key);
-        live.built = false;
+        if (live.el) buildLive();
+        if (live.source && live.about.game) liveAbout();
         render();
       }),
       ui.doc.read_only ? null : [h("div", { class: "tgroup", text: "Other devices" }),
@@ -1346,7 +1421,7 @@ document.addEventListener("click", (event) => {
 });
 $("#settings-open").addEventListener("click", openSettings);
 $("#update").addEventListener("click", applyUpdate);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) liveClose(); else load(); });
 let resizeTimer = null;
 addEventListener("resize", () => {
   clearTimeout(resizeTimer);

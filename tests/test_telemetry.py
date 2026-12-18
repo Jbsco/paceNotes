@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import socket
 import struct
@@ -10,6 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pace_notes  # noqa: E402
+import recorder  # noqa: E402
 import telemetry  # noqa: E402
 
 
@@ -349,6 +351,103 @@ class Replays(unittest.TestCase):
             self.assertEqual([(run["finished"], run["time_ms"]) for run in ended], [(True, 40000)])
             self.assertEqual(live, [], "a run read back never reaches the live sink by itself")
             self.assertIsNone(tel.replay("acr", "no-such-file.pncap.gz"))
+
+
+def reading(**values):
+    found = {"speed_kmh": 88.26, "rpm": 5210.4, "throttle": 0.5004, "brake": 0.0, "gear": "3", "stage_time": 61.2345,
+             "progress": 0.25004, "status": None, "max_rpm": 6500.2}
+    found.update(values)
+    return found
+
+
+def events(data):
+    """Each event of some stream bytes as (name, document)."""
+    found = []
+    for block in data.decode().split("\n\n"):
+        lines = block.split("\n") if block else []
+        if lines:
+            name = lines[0][6:] if lines[0].startswith("event:") else ""
+            found.append((name, json.loads(lines[-1][5:])))
+    return found
+
+
+class Feed(unittest.TestCase):
+    def test_whole_reading_is_one_event_after_what_it_is_about(self):
+        feed = telemetry.Feed()
+        feed.began = 1000.0
+        feed.put("dr2", 1000.25, reading())
+        stream = telemetry.Stream(125)
+        self.assertEqual(events(stream.take(feed.games["dr2"], 1000.25)), [
+            ("meta", {"game": "dr2", "status": None, "max_rpm": 6500, "decoded": True}),
+            ("", [250.0, 88.3, 5210, 0.5, 0.0, "3", 61.234, 0.25])])
+        self.assertEqual(stream.take(feed.games["dr2"], 1000.26), b"", "nothing new sends nothing")
+        feed.put("dr2", 1000.26, reading(stage_time=None, progress=None))
+        self.assertEqual(events(stream.take(feed.games["dr2"], 1000.26)), [("", [260.0, 88.3, 5210, 0.5, 0.0, "3", None, None])])
+
+    def test_clock_waits_for_next_fast_reading(self):
+        feed, stream = telemetry.Feed(), telemetry.Stream(125)
+        feed.began = 0.0
+        feed.put("acr", 1.000, reading(), slow=False)
+        self.assertEqual([name for name, _ in events(stream.take(feed.games["acr"], 1.000))], ["meta", ""])
+        feed.put("acr", 1.004, reading(status="live", max_rpm=None), fast=False)
+        self.assertEqual(events(stream.take(feed.games["acr"], 1.004)),
+                         [("meta", {"game": "acr", "status": "live", "max_rpm": None, "decoded": True})])
+        feed.put("acr", 1.010, reading(), slow=False)
+        self.assertEqual(events(stream.take(feed.games["acr"], 1.010)),
+                         [("clock", [1004.0, 61.234, 0.25]), ("", [1010.0, 88.3, 5210, 0.5, 0.0, "3"])])
+        feed.put("acr", 1.054, reading(stage_time=61.284, status="live", max_rpm=None), fast=False)
+        self.assertEqual(stream.take(feed.games["acr"], 1.060), b"")
+        self.assertEqual(events(stream.take(feed.games["acr"], 1.075)), [("clock", [1054.0, 61.284, 0.25])],
+                         "a clock reading goes alone once no fast one came for 20 ms")
+
+    def test_rate_is_kept_under_a_faster_game(self):
+        for rate, expected in ((125, 100), (60, 60), (30, 30), (10, 10)):
+            feed, stream, sent = telemetry.Feed(), telemetry.Stream(rate), 0
+            feed.began = 0.0
+            for i in range(100):
+                feed.put("dr2", 5.0 + i / 100.0, reading())
+                sent += len([1 for name, _ in events(stream.take(dict(feed.games["dr2"]), 5.0 + i / 100.0)) if not name])
+            self.assertEqual(sent, expected, rate)
+
+    def test_reading_held_back_goes_out_when_none_newer_comes(self):
+        feed, stream = telemetry.Feed(), telemetry.Stream(50)
+        feed.began = 0.0
+        feed.put("dr2", 2.000, reading())
+        self.assertTrue(stream.take(feed.games["dr2"], 2.000))
+        feed.put("dr2", 2.005, reading(gear="4"))
+        self.assertEqual(stream.take(feed.games["dr2"], 2.005), b"")
+        self.assertEqual(stream.take(feed.games["dr2"], 2.2), b"")
+        self.assertEqual(events(stream.take(feed.games["dr2"], 2.26))[0][1][5], "4")
+
+    def test_undecoded_data_says_so(self):
+        feed, stream = telemetry.Feed(), telemetry.Stream(125)
+        feed.put("acr", feed.began + 1.0, None)
+        self.assertEqual(events(stream.take(feed.games["acr"], feed.began + 1.0)),
+                         [("meta", {"game": "acr", "status": None, "max_rpm": None, "decoded": False})])
+
+    def test_follow_ends_once_a_game_is_quiet(self):
+        feed, now = telemetry.Feed(), [50.0]
+        feed.began = 0.0
+        self.assertEqual(events(b"".join(feed.follow("dr2", 125, clock=lambda: now[0]))), [("end", {})], "a game never heard")
+        feed.put("dr2", 50.0, reading())
+        following = feed.follow("dr2", 125, clock=lambda: now[0])
+        self.assertEqual([name for name, _ in events(next(following))], ["meta", ""])
+        feed.put("dr2", 50.01, reading())
+        self.assertEqual([name for name, _ in events(next(following))], [""])
+        now[0] = 53.5
+        self.assertEqual(events(b"".join(following)), [("end", {})])
+        self.assertEqual(feed.newest(), "dr2")
+
+    def test_replay_feeds_no_live_values(self):
+        config = {"games": [{"id": "dr2", "name": "D", "telemetry": {"kind": "udp", "port": 0}}], "telemetry": {}}
+        tel = telemetry.Telemetry(config, None, ".")
+        for listener in tel.listeners.values():
+            self.addCleanup(listener.sock.close)
+        packet = struct.pack("<66f", *[0.0] * 66)
+        tel.heard("dr2", 10.0, packet, followers={"dr2": recorder.LapFollower()}, pages={})
+        self.assertEqual(tel.feed.games, {})
+        tel.heard("dr2", 10.0, packet)
+        self.assertEqual(list(tel.feed.games), ["dr2"])
 
 
 class PartConfig(unittest.TestCase):

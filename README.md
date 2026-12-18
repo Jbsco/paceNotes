@@ -100,7 +100,9 @@ With two or more traced runs of a stage in one car, a switch in that frame shows
 
 A section at the top of the page looks back at the latest sitting. Each run is set against the best run before it on that stage in that car, with throttle and brake figures and time lost or gained for each 500 m stretch. `pace-notes lookback` prints it.
 
-While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where a game gives its length. `GET /api/live` gives the same values. Each value is range checked, and a reading out of range shows as received but not decoded.
+While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where a game gives its length. Each value is range checked, and a reading out of range shows as received but not decoded.
+
+The service sends each reading as it arrives, and the strip draws every frame of its display on a line between the two readings around it. A 144 Hz display then moves on every frame, from a game that sends 100 readings a second. `GET /api/live/stream` is that event stream, and `GET /api/live` answers with one reading. `tools/drive.py` sends an invented drive to the service, to see the strip with no game running.
 
 ## Imports
 
@@ -120,7 +122,7 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
     bash verify.do
 
-`style.do` checks that sources parse, that Python sources pass pyflakes where it is installed, that markdown passes `tools/prose_check.py`, and that `DESIGN.md` numbers its entries from D1 without a gap. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests. `e2e.do` opens the page in headless Firefox, on a service with sample data and on a static demo site, and is skipped where Node or Firefox is missing.
+`style.do` checks that sources parse, that Python sources pass pyflakes where it is installed, that markdown passes `tools/prose_check.py`, and that `DESIGN.md` numbers its entries from D1 without a gap. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests. `e2e.do` opens the page in headless Firefox, on a service with sample data and on a static demo site, and is skipped where Node or Firefox is missing. `tools/drive.py` feeds that service live readings meanwhile.
 
 `packaging/release.sh` builds a release tarball, and `packaging/aur.sh` updates a clone of the AUR package to a release. Workflow `Release` publishes a release for each merge to `main` that changes what a release installs, once repository variable `RELEASES` is `on`. Versions start at v0.1.0 and each release raises the last number. Variable `RELEASE_LINE`, such as `0.2`, starts another version line. Workflow `AUR` updates the package named by variable `AUR_PACKAGE` each night when such a release is newer.
 
@@ -144,6 +146,7 @@ These gates run as workflows `Style`, `Tests` and `End to end` on each pull requ
 | `tests/` | unit tests |
 | `tools/prose_check.py` | prose gate for markdown |
 | `tools/sample.py`, `tools/demo.py`, `tools/demo.js` | sample database, and a static demo site built on it |
+| `tools/drive.py` | invented drive sent to the service as telemetry, for the live strip with no game |
 | `tools/firefox.mjs`, `tools/check_page.mjs` | headless Firefox, and the page check of the end to end gate |
 | `packaging/` | user unit, release tarball script, AUR package files |
 | `docs/` | install and configuration, and pictures of the page for this document |

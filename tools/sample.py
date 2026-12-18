@@ -74,6 +74,39 @@ def trace(path, speed, seconds, rng, trouble=()):
     return rows
 
 
+def drive(rows, start=40.0, seconds=60.0, rate=100):
+    """Part of a trace as live readings at the rate a game sends them, each a row of the live stream.
+
+    A row is milliseconds, km/h, engine speed, throttle, brake, gear, stage clock and share of the stage. Road
+    speed runs straight between trace rows. Each pedal follows its trace value as a foot moves, and engine speed
+    follows road speed in each gear.
+    """
+    marks, out, at, end = (0, 38, 66, 98, 135), [], 0, rows[-1]
+    throttle, brake, rpm = rows[0][3], rows[0][4], None
+    for step in range(int(min(seconds, end[1] - start) * rate)):
+        clock = start + step / rate
+        while at + 2 < len(rows) and rows[at + 1][1] <= clock:
+            at += 1
+        a, b = rows[at], rows[at + 1]
+        share = min(1.0, max(0.0, (clock - a[1]) / max(b[1] - a[1], 1e-6)))
+        kmh, gear = a[2] + (b[2] - a[2]) * share, int(a[6])
+        throttle += (a[3] - throttle) * (1 - math.exp(-1 / (rate * 0.055)))
+        brake += (a[4] - brake) * (1 - math.exp(-1 / (rate * 0.04)))
+        wanted = 1700 + 4600 * (kmh - marks[gear - 1]) / (marks[gear] - marks[gear - 1])
+        rpm = wanted if rpm is None else rpm + max(-25000 / rate, min(25000 / rate, wanted - rpm))
+        out.append([round(step * 1000.0 / rate, 1), round(kmh, 1), round(rpm), round(throttle, 3), round(brake, 3), str(gear),
+                    round(clock, 3), round((a[0] + (b[0] - a[0]) * share) / end[0], 4)])
+    return out
+
+
+def invented_drive(seconds=60.0, rate=100):
+    """Live readings of one invented run, with its stage length in metres."""
+    rng = random.Random(7)
+    path = road(rng, 5370.0)
+    rows = trace(path, pace(path), 262.0, rng)
+    return drive(rows, 40.0, seconds, rate), rows[-1][0]
+
+
 def stamp(day, hour, minute=0):
     return datetime.datetime.combine(day, datetime.time(hour, minute)).timestamp()
 

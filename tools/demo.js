@@ -9,7 +9,7 @@
     return files.get(name);
   };
   const answer = (doc, status = 200) => new Response(JSON.stringify(doc), { status, headers: { "Content-Type": "application/json" } });
-  let shift = null, frame = 0;
+  let shift = null;
   const moved = (value, key) => {
     if (Array.isArray(value)) return value.map((item) => moved(item));
     if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, moved(item, name)]));
@@ -30,11 +30,6 @@
       return answer(url.searchParams.get("rev") === String(doc.rev)
         ? { rev: doc.rev, same: true, now: doc.now, started: doc.started, telemetry: doc.telemetry } : doc);
     }
-    if (path === "/api/live") {
-      const frames = await file("live");
-      frame = (frame + 1) % frames.length;
-      return answer({ acr: { age: 0.02, reading: frames[frame] } });
-    }
     if (path === "/timing") return answer(await file("timing"));
     const trace = path.match(/^\/api\/runs\/(\d+)\/trace$/);
     if (trace) return answer(await file("trace-" + trace[1]) || { error: "this run has no trace", fix: "choose a run with a Trace button" }, 200);
@@ -43,6 +38,37 @@
         || { runs: 0, finished: 0, size: 100, best_ms: null, best_run: null, gain_ms: null, stretches: [] });
     }
     return answer({ error: "this demo has no such address", fix: "install paceNotes for its whole API" }, 404);
+  };
+  // Live stream: a file's readings, sent at the times they name and repeated.
+  window.EventSource = class {
+    constructor() {
+      const began = performance.now(), heard = {};
+      let sent = 0;
+      Object.assign(this, { readyState: 1, heard, onmessage: null });
+      const say = (name, doc) => {
+        const hears = name ? heard[name] : this.onmessage;
+        if (hears) hears({ data: JSON.stringify(doc) });
+      };
+      file("live").then((drive) => {
+        const lap = drive.rows.length * 1000 / drive.rate;
+        say("meta", drive.about);
+        this.timer = setInterval(() => {
+          const now = performance.now() - began;
+          if (now - sent * 1000 / drive.rate > 1000) sent = Math.floor(now * drive.rate / 1000);
+          for (; sent * 1000 / drive.rate <= now; sent += 1) {
+            const row = drive.rows[sent % drive.rows.length];
+            say("", [Math.floor(sent / drive.rows.length) * lap + row[0]].concat(row.slice(1)));
+          }
+        }, 4);
+      });
+    }
+
+    addEventListener(name, hears) { this.heard[name] = hears; }
+
+    close() {
+      clearInterval(this.timer);
+      this.readyState = 2;
+    }
   };
   addEventListener("DOMContentLoaded", async () => {
     const state = await file("state"), note = document.createElement("p"), link = document.createElement("a");

@@ -274,3 +274,17 @@ The service listens on a second address when the config names one: this machine'
 That listener checks each request's Host header against its address and named host names, as the loopback listener does for its own. Its page is read only by default, and its state says so, so the page hides each control that writes, as D31's demo site does. `lan.writes` lets other devices change rows. Updates are applied on the machine itself only.
 
 Other devices are often phones on a busy network. Answers over 1 kB go gzip compressed to a client that accepts it. A pairing code was left out: rows here are practice records, and the host is where they are kept.
+
+## D36. Live strip at its display's rate (2026-12-18)
+
+The page asked for live values every 100 ms. On a 144 Hz display, 7 % of frames then showed a new value, and the strip trailed its game by about 62 ms. Each figure here is from headless Firefox at 144 Hz, on a capture of Assetto Corsa Rally replayed at its recorded pace.
+
+The service now sends each reading as it arrives, on one event stream at `GET /api/live/stream`. Assetto Corsa Rally gives speed, engine speed, pedals and gear about 100 times a second, and its clock 20 times a second. DiRT Rally 2.0 gave all of them about 87 times a second. A clock reading waits up to 20 ms for the next fast reading, so both leave in one packet.
+
+Each animation frame draws a moment shortly before now, on a line between the two readings around it. That moment trails by the widest recent gap between readings, how late readings have lately come, and 2 ms. A display faster than its game then still moves on every frame. Under that replay, 98 % of frames showed a new value, and the strip trailed by about 20 ms. With each event delayed at random by up to 30 ms, motion stayed as smooth and the strip trailed by about 50 ms.
+
+A clock that stands, steps back or jumps ahead is drawn as sent. Times between a penalty's two clock readings are times its game never showed. Bars are scaled by a transform, which needs no layout. Engine speed is written to 10 rpm, since nobody reads a last digit that changes every frame.
+
+A stream of 100 readings a second is about 4.9 kB/s in 99 packets. An answer to the old request was about 0.7 kB, ten times a second. An open page costs the service about 0.2 % of one core in both forms. Each reading is about 40 bytes of text inside 66 bytes of Ethernet, IP and TCP headers, so a shorter encoding would save little. Timing "Live values" caps readings a second for every page, which is what lowers a slow network's load.
+
+We chose an event stream over a WebSocket because the page's content policy and each listener's Host check cover it unchanged, and `curl -N` reads it. The demo site plays a drive of 100 readings a second through that same drawing code. `tools/drive.py` sends that drive to a service as telemetry, and the end to end gate checks the strip with it.
