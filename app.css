@@ -179,6 +179,7 @@ button.del.armed{color:var(--bad);border-color:var(--bad)}
 
 footer{margin-top:40px;display:flex;gap:14px;align-items:center;min-height:2.2em}
 #fault{color:var(--bad);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#version{margin-left:auto;color:var(--text-muted);font-size:13px;white-space:nowrap}
 
 dialog{background:var(--surface-1);color:var(--text-primary);border:1px solid var(--edge);border-radius:6px;padding:0;
   width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px)}

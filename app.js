@@ -1163,6 +1163,7 @@ function arrange() {
 function render() {
   if (ui.game !== "all" && !ui.doc.games.some((g) => g.id === ui.game)) ui.game = "all";
   arrange();
+  $("#version").textContent = ui.doc.version ? "paceNotes " + ui.doc.version : "";
   seg($("#game-filter"), [["all", "All games"]].concat(ui.doc.games.map((g) => [g.id, g.name])), ui.game, (key) => {
     ui.game = key;
     ui.allRuns = false;
