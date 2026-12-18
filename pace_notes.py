@@ -5,6 +5,7 @@ import glob
 import gzip
 import ipaddress
 import json
+import math
 import socket
 import os
 import re
@@ -742,6 +743,9 @@ class Panel:
             if self.importer and not capture:
                 saved = self.importer.saved_run(game, ended["time_ms"], ended["start"]) if ended["finished"] else None
                 chosen = saved or self.importer.selection(game)
+                course = None if saved or not chosen else self.stage_by_course(game, ended)
+                if course:
+                    chosen = (chosen[0], course)
             sign = ended.get("signature") or {}
             if sign.get("length"):
                 km = sign["length"] / 1000
@@ -778,6 +782,24 @@ class Panel:
             store.insert("traces", {"run": run, "data": recorder.pack(ended["trace"]), "metres": ended["metres"],
                                     "pauses": ended["pauses"], "stops": ended["stops"], "top_kmh": ended["top_kmh"]})
         return run
+
+    def stage_by_course(self, game, ended, near=30.0):
+        """Stage of earlier finished runs whose traces start and end within near metres of this run's, or None.
+
+        Each such run must name the same stage, and its trace must be within a tenth of this one's length.
+        """
+        trace = ended.get("trace") or []
+        if not ended["finished"] or len(trace) < 2 or len(trace[0]) < 10 or len(trace[-1]) < 10:
+            return None
+        first, last, found = trace[0][8:10], trace[-1][8:10], set()
+        for row in self.store.rows("SELECT r.stage AS stage, t.data AS data FROM traces t JOIN runs r ON r.id = t.run "
+                                   "WHERE r.game = ? AND r.finished = 1 AND abs(t.metres - ?) <= ? / 10.0",
+                                   (game, ended["metres"], ended["metres"])):
+            rows = recorder.unpack(row["data"])
+            if len(rows[0]) >= 10 and len(rows[-1]) >= 10 and math.dist(rows[0][8:10], first) <= near \
+                    and math.dist(rows[-1][8:10], last) <= near:
+                found.add(row["stage"])
+        return found.pop() if len(found) == 1 else None
 
     def trace_of(self, run):
         """A run's trace rows with their figures, kept after its first read, or None."""

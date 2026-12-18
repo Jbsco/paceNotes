@@ -298,6 +298,29 @@ class Records(unittest.TestCase):
         self.assertEqual((self.panel.row("stages", runs[0]["stage"])["name"], runs[0]["splits"]),
                          ("Hafren South (full, forward)", "[97175, 180696]"))
 
+    def test_course_names_stage_that_save_does_not(self):
+        path = [[m * 5.0, m * 0.2, 90.0, 0.5, 0.0, 0.0, "3", 5000, -968.5 + m * 2.0, 934.9 - m * 3.0] for m in range(1001)]
+        south = self.panel.store.insert("stages", {"game": "acr", "name": "Hafren South (full, forward)",
+                                                   "code": "WelesS4HafrenSouthFullForward", "who": "t", "created": 1.0})
+        car = self.panel.store.insert("cars", {"game": "acr", "name": "Mini Cooper S 1275", "code": "MiniCooperS1275",
+                                               "who": "t", "created": 1.0})
+        earlier = self.panel.store.insert("runs", {"at": self.start - 86400, "game": "acr", "car": car, "stage": south,
+                                                   "time_ms": 229184, "finished": 1, "source": "telemetry", "who": "t", "created": 1.0})
+        self.panel.store.insert("traces", {"run": earlier, "data": recorder.pack(path), "metres": 5000.0, "pauses": 0, "stops": 0,
+                                           "top_kmh": 120.0})
+        self.write(fstring("WelesS3HafrenNorthFullForward") + fstring("MiniCooperS1275"))
+        moved = [row[:8] + [row[8] + 12.0, row[9] - 9.0] for row in path]
+        run = self.panel.row("runs", self.panel.record("acr", dict(self.ended(time_ms=254423), trace=moved, metres=5114.0)))
+        self.assertEqual((run["stage"], run["car"]), (south, car))
+        far = [row[:8] + [row[8] + 400.0, row[9]] for row in path]
+        other = self.panel.row("runs", self.panel.record("acr", dict(self.ended(time_ms=300000, start=self.start + 4000),
+                                                                      trace=far, metres=5114.0)))
+        self.assertEqual(self.panel.row("stages", other["stage"])["name"], "Hafren North (full, forward)",
+                         "a course that matches no earlier run keeps the save's last stage")
+        unfinished = self.panel.row("runs", self.panel.record("acr", dict(self.ended(finished=False, time_ms=200000,
+                                                                                      start=self.start + 8000), trace=moved, metres=5114.0)))
+        self.assertNotEqual(unfinished["stage"], south, "a run not finished ends where it was left")
+
     def test_trace_joins_run_from_save(self):
         self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))
         self.panel.importer.tick(time.time())
