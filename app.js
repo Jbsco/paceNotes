@@ -2022,8 +2022,44 @@ function backupPart(doc, dialog) {
           download: row.name, text: "Download" }), " ", h("button", { type: "button", class: "quiet write", text: "Delete", onclick: () => removeFiles(dialog,
           [row.name], "Delete this backup?", row.name + ", " + fmtBytes(row.bytes) + ", goes for good. It kept the panel's data from before a restore.") })))))) : null];
 }
+function crossMark() {
+  return s("svg", { class: "lib-check", width: 14, height: 14, viewBox: "0 0 14 14", role: "img", "aria-label": "Not read" },
+    s("path", { d: "M3 3L11 11M11 3L3 11", fill: "none", stroke: "var(--bad)", "stroke-width": 2.2, "stroke-linecap": "round" }));
+}
+const SOURCE_FROM = { page: "set here", config: "named in the config", usual: "at the usual place", found: "found in a Steam library", off: "off" };
+async function fillGameFiles(box) {
+  let doc;
+  try { doc = await call("/api/sources"); } catch (error) { put(box, h("p", { class: "thelp", text: error.message })); return; }
+  const write = !ui.doc.read_only;
+  put(box, doc.sources.map((one) => {
+    const input = h("input", { type: "text", value: one.set ? one.path : "", placeholder: "Path, or empty to find it",
+      "aria-label": "Path of the " + one.label, spellcheck: false });
+    const result = h("p", { class: "thelp source-check" });
+    const check = async () => {
+      try {
+        const got = await call("/api/sources", { key: one.key, path: input.value, dry: true });
+        put(result, got.ok ? checkMark() : crossMark(), (got.ok ? "Reads: " : "Not read: ") + got.detail + (got.path ? ", " + got.path : ""));
+      } catch (error) { fault(error.message); }
+    };
+    const use = async (path) => {
+      try { await call("/api/sources", { key: one.key, path }); await fillGameFiles(box); } catch (error) { fault(error.message); }
+    };
+    return h("div", { class: "source" },
+      h("div", { class: "source-head" }, one.ok ? checkMark() : crossMark(), h("b", { text: one.label }),
+        h("span", { text: (one.ok ? "" : "not read: ") + one.detail })),
+      h("code", { class: "source-path", text: one.from === "off" ? "Off in the config"
+        : one.path ? one.path + (one.from ? ", " + SOURCE_FROM[one.from] : "") : "No path found" }),
+      write ? h("div", { class: "source-set" }, input,
+        h("button", { type: "button", class: "write", text: "Check", onclick: check }),
+        h("button", { type: "button", class: "write", text: "Use", onclick: () => use(input.value) }),
+        one.set ? h("button", { type: "button", class: "write", text: "Find it again", onclick: () => use("auto") }) : null) : null,
+      result);
+  }), h("p", { class: "thelp", text: "The panel looks in every Steam library, Flatpak and Snap Steam included. A path set here is kept by the service "
+    + "and is used in place of the config's." }));
+}
 async function openSettings() {
-  const dialog = $("#settings");
+  const dialog = $("#settings"), gameFiles = h("div", { class: "sources" });
+  fillGameFiles(gameFiles);
   const draw = (rows, keep) => {
     let group = "";
     const controls = () => [...dialog.querySelectorAll("button, input")], held = controls().indexOf(document.activeElement);
@@ -2085,6 +2121,7 @@ async function openSettings() {
           h("code", { text: ui.doc.lan.address }))
           : h("p", { class: "thelp", text: ui.doc.lan ? "Not open: " + ui.doc.lan.address + ", " + ui.doc.lan.fault + "."
             : "Off. Set lan address in the config to this machine's address on its network." })],
+      h("div", { class: "tgroup", text: "Game files" }), gameFiles,
       h("div", { class: "tgroup srow" }, h("span", { text: "Sections" }), moved ? h("button", { type: "button", text: "Reset",
         onclick: () => place((now) => { now.order = standard.slice(); now.folded = []; now.hidden = []; }) }) : null),
       partRows,

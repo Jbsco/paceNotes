@@ -26,6 +26,53 @@ TICKS_1970 = 621355968000000000
 
 
 SESSION_GAP_S = 24 * 3600
+STEAM_ROOTS = (".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+               "snap/steam/common/.local/share/Steam")
+ACR_SAVE = "steamapps/compatdata/%s/pfx/drive_c/users/steamuser/AppData/Local/acr/Saved/SaveGames/PlayerDataSaveSlot.sav"
+
+
+def steam_roots(home):
+    """Steam folders under a home folder, native, Flatpak and Snap, each once."""
+    out, seen = [], set()
+    for root in STEAM_ROOTS:
+        path = os.path.join(home, root)
+        real = os.path.realpath(path)
+        if os.path.isdir(real) and real not in seen:
+            seen.add(real)
+            out.append(path)
+    return out
+
+
+def steam_libraries(roots):
+    """The Steam folders and every library folder their libraryfolders.vdf names, each once."""
+    out, seen = [], set()
+    for root in roots:
+        found = [root]
+        try:
+            with open(os.path.join(root, "steamapps", "libraryfolders.vdf"), encoding="utf-8", errors="replace") as fh:
+                found += [match.group(1).replace("\\\\", "\\") for match in re.finditer(r'"path"\s+"([^"]+)"', fh.read())]
+        except OSError:
+            pass
+        for path in found:
+            real = os.path.realpath(path)
+            if os.path.isdir(real) and real not in seen:
+                seen.add(real)
+                out.append(path)
+    return out
+
+
+def find_save(app, roots):
+    """The Assetto Corsa Rally save in the Steam library that has the game, the newest where several do, or None."""
+    found = [path for path in (os.path.join(library, ACR_SAVE % app) for library in steam_libraries(roots)) if os.path.isfile(path)]
+    return max(found, key=os.path.getmtime) if found else None
+
+
+def find_in_roots(roots, pattern):
+    """A glob pattern under the first Steam folder where it matches a file, or None."""
+    for root in roots:
+        if glob.glob(os.path.join(root, pattern)):
+            return os.path.join(root, pattern)
+    return None
 
 
 def steam_sessions(paths, apps):
@@ -257,7 +304,7 @@ class Importer:
         self.weekends = {}
 
     def steam_logs(self):
-        pattern = os.path.expanduser(self.config.get("steam_logs") or "")
+        pattern = self.panel.source_path("steam_logs")
         return sorted(glob.glob(pattern)) if pattern else []
 
     def sittings(self, now):
@@ -326,7 +373,7 @@ class Importer:
             save = game.get("save")
             if not save or save.get("kind") != "acr-gvas":
                 continue
-            path = os.path.expanduser(save.get("path", ""))
+            path = self.panel.source_path(game["id"] + ".save") or ""
             try:
                 stamp = os.stat(path).st_mtime
             except OSError:
@@ -439,7 +486,7 @@ class Importer:
         if not save or save.get("kind") != "acr-gvas":
             return None
         try:
-            with open(os.path.expanduser(save.get("path", "")), "rb") as fh:
+            with open(self.panel.source_path(game_id + ".save") or "", "rb") as fh:
                 found = [one for one in acr_records(fh.read())
                          if abs(one["time_ms"] - time_ms) <= 2 and abs(one["at"] - at) < 1800]
         except OSError:
@@ -458,7 +505,7 @@ class Importer:
         if not save or save.get("kind") != "acr-gvas":
             return None
         try:
-            with open(os.path.expanduser(save.get("path", "")), "rb") as fh:
+            with open(self.panel.source_path(game_id + ".save") or "", "rb") as fh:
                 chosen = acr_selection(fh.read())
         except OSError:
             return None

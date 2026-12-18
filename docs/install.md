@@ -82,7 +82,7 @@ A config file's `games` list replaces the default list, so keep each game you wa
 
 Only `id` and `name` are required. A game with neither `telemetry` nor `save` still gets seat time from `processes`, and runs logged by hand.
 
-Steam in another place, such as a second library folder, needs its own paths in `steam_localconfig`, `steam_logs` and each `save`.
+The service finds these files in every Steam library that `libraryfolders.vdf` names, under native, Flatpak and Snap Steam, when the paths above find nothing. Settings shows each one under Game files: a check mark with what it read, or a cross with the reason. A path set there is checked first and then used in place of the config's. An empty `steam_logs` or `steam_localconfig` turns that file off.
 
 ## Other devices
 
@@ -105,7 +105,7 @@ Nothing is set in the game. While it runs under Proton, the service starts its b
 2. If Telemetry reads "bridge program is not built", install zig and run `./install-service.sh` again. An AUR install has that program already.
 3. If Telemetry reads "bridge could not reach the game", read `~/.local/state/pace-notes/bridge.log`. It records each start and its result.
 
-Car and stage of a run come from the game's save. Its layout was read from game version 0.7, and a save that no longer matches gives no rows.
+Car and stage of a run come from the game's save, found in the Steam library that has the game. Its layout was read from game version 0.7, and a save that no longer matches gives no rows. If Settings shows a cross beside the save under Game files, give its path there: `steamapps/compatdata/3917090/pfx/drive_c/users/steamuser/AppData/Local/acr/Saved/SaveGames/PlayerDataSaveSlot.sav` in that library.
 
 ## DiRT Rally 2.0
 

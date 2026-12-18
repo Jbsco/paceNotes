@@ -13,7 +13,9 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import imports  # noqa: E402
 import pace_notes  # noqa: E402
+import test_damage  # noqa: E402
 
 
 class Times(unittest.TestCase):
@@ -729,6 +731,62 @@ class Storage(unittest.TestCase):
         with self.assertRaises(pace_notes.Problem) as caught:
             call(*args)
         return caught.exception
+
+
+class Sources(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = home = folder.name
+        config = pace_notes.load_config(os.devnull + ".none")
+        config.update(steam_logs=os.path.join(home, "none", "*.txt"), steam_localconfig=os.path.join(home, "none", "x.vdf"))
+        for game in config["games"]:
+            if game.get("save"):
+                game["save"]["path"] = os.path.join(home, "none", "save.sav")
+        self.panel = pace_notes.Panel(config, pace_notes.Store(":memory:"), os.path.join(home, "state", "timing.json"))
+        self.addCleanup(self.panel.store.db.close)
+        self.panel.home = home
+        native = os.path.join(home, ".local", "share", "Steam", "steamapps")
+        os.makedirs(native)
+        with open(os.path.join(native, "libraryfolders.vdf"), "w") as fh:
+            fh.write('"libraryfolders"\n{\n "0" { "path" "%s" }\n "1" { "path" "%s" }\n}\n'
+                     % (os.path.join(home, ".local", "share", "Steam"), os.path.join(home, "drive", "SteamLibrary")))
+        self.save = os.path.join(home, "drive", "SteamLibrary", imports.ACR_SAVE % "3917090")
+        os.makedirs(os.path.dirname(self.save))
+        with open(self.save, "wb") as fh:
+            fh.write(b"GVAS" + test_damage.sound())
+        logs = os.path.join(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam", "logs")
+        os.makedirs(logs)
+        with open(os.path.join(logs, "gameprocess_log.txt"), "w") as fh:
+            fh.write("[2026-12-10 20:00:00] AppID 3917090 adding PID 100 as tracked process\n"
+                     "[2026-12-10 21:30:00] AppID 3917090 no longer tracking PID 100\n")
+
+    def test_found_in_another_library_and_in_flatpak_steam(self):
+        doc = self.panel.sources()
+        save, logs, played = doc["sources"]
+        self.assertEqual((save["key"], save["from"], save["path"], save["ok"]), ("acr.save", "found", self.save, True))
+        self.assertRegex(save["detail"], r"^\d+ stage records, latest ")
+        self.assertEqual((logs["from"], logs["ok"], logs["detail"]), ("found", True, "1 log files, 1 sittings of these games, latest 10 Dec 2026"))
+        self.assertEqual((played["ok"], played["detail"]), (False, "not found"))
+        self.assertIn(os.path.join(self.home, "drive", "SteamLibrary"), doc["steam"]["libraries"])
+        self.assertEqual(self.panel.source_path("acr.save"), self.save, "the importer reads that save")
+
+    def test_path_set_on_page(self):
+        wrong = os.path.join(self.home, "notes.sav")
+        with open(wrong, "wb") as fh:
+            fh.write(b"not a save")
+        check = self.panel.set_source({"key": "acr.save", "path": wrong, "dry": True})
+        self.assertEqual((check["ok"], check["detail"], check["from"]), (False, "not a save this panel reads", "page"))
+        self.assertEqual(self.panel.sources()["sources"][0]["from"], "found", "a check changes nothing")
+        kept = self.panel.set_source({"key": "acr.save", "path": wrong})["sources"][0]
+        self.assertEqual((kept["from"], kept["path"], kept["ok"], kept["set"]), ("page", wrong, False, True), "a wrong path set here shows as wrong")
+        back = self.panel.set_source({"key": "acr.save", "path": "auto"})["sources"][0]
+        self.assertEqual((back["from"], back["ok"], back["set"]), ("found", True, False))
+        self.panel.config["steam_logs"] = ""
+        self.assertEqual(self.panel.sources()["sources"][1]["detail"], "off in the config", "an empty config path is no search")
+        for body in ({"key": "dr2.save", "path": wrong}, {"key": "acr.save", "path": 5}):
+            with self.assertRaises(pace_notes.Problem):
+                self.panel.set_source(body)
 
 
 class Http(unittest.TestCase):

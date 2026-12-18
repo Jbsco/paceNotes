@@ -29,6 +29,8 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   runs [--game G] [--limit N]
   lookback [--game G] [--sitting ID]      a sitting's runs, each against the best run before it
   storage                                 where the panel keeps its data, and how large each part is
+  sources                                 game files the panel reads, where each was found, and what it read
+  sources set KEY PATH|auto [--check]     read one game file from PATH, or find it again; --check only says what is there
   storage limit MB                        megabytes of capture files kept; the oldest above it are removed
   storage delete NAME... --yes            delete captures and backups kept before restores, by name
   storage age [--capture-days N|never] [--trace-days N|never] [--step 25|100] [--keep-best yes|no]
@@ -355,6 +357,25 @@ def megabytes(size):
     if size is None:
         return "-"
     return "%.1f MB" % (size / 1e6) if size >= 1e5 else "%d kB" % max(1, round(size / 1e3))
+
+
+def cmd_sources(args):
+    def text(doc):
+        for row in doc["sources"]:
+            print("%-4s %-26s %s" % ("ok" if row["ok"] else "no", row["label"], row["detail"]))
+            print("     %s%s" % (row["path"] or "no path", ", " + row["from"] if row["from"] else ""))
+        print("steam libraries: %s" % (", ".join(doc["steam"]["libraries"]) or "none found"))
+    show(args, call("/api/sources"), text)
+
+
+def cmd_sources_set(args):
+    body = {"key": args.key, "path": args.path, "dry": bool(args.check)}
+    doc = call("/api/sources", body)
+    if args.check:
+        show(args, doc, lambda row: print("%s: %s, %s" % (row["label"], "reads" if row["ok"] else "not read", row["detail"])))
+    else:
+        show(args, doc, lambda doc: print(next("%s: %s, %s" % (row["label"], "reads" if row["ok"] else "not read", row["detail"])
+                                               for row in doc["sources"] if row["key"] == args.key)))
 
 
 def cmd_storage(args):
@@ -771,6 +792,8 @@ def build():
     leaf(stage, "rename", cmd_stage_rename, ("id", "name"), ("location",))
     leaf(top, "backup", cmd_backup, (("file", {"nargs": "?"}),), (), ("captures",))
     leaf(top, "restore", cmd_restore, ("file",), (), ("yes",))
+    sources = branch("sources", cmd_sources)
+    leaf(sources, "set", cmd_sources_set, ("key", "path"), (), ("check",))
     storage = branch("storage", cmd_storage)
     leaf(storage, "limit", cmd_storage_limit, (("mb", {"type": int}),))
     leaf(storage, "delete", cmd_storage_delete, (("names", {"nargs": "+"}),), (), ("yes",))

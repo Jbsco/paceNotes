@@ -455,6 +455,7 @@ class Panel:
     def __init__(self, config, store, timing_path=None):
         self.config, self.store, self.timing_path = config, store, timing_path
         self.paths = {"database": None, "timing": timing_path, "config": None}
+        self.home = None
         self.games = {game["id"]: game for game in config["games"]}
         self.timing = {key: default for key, _, _, _, default, _, _, _ in TIMING}
         self.version = release_version()
@@ -1312,6 +1313,112 @@ class Panel:
         doc["cars"].sort(key=lambda row: row["ideal_ms"])
         return doc
 
+    def source_keys(self):
+        """Game files the panel reads, as (key, label)."""
+        saves = [(game["id"] + ".save", game["name"] + " save") for game in self.config["games"]
+                 if (game.get("save") or {}).get("kind") == "acr-gvas"]
+        return saves + [("steam_logs", "Steam process logs"), ("steam_localconfig", "Steam play time")]
+
+    def sources_given(self):
+        try:
+            with open(os.path.join(self.state_folder(), "sources.json"), encoding="utf-8") as fh:
+                found = json.load(fh)
+            return {key: value for key, value in found.items() if isinstance(value, str) and value} if isinstance(found, dict) else {}
+        except (OSError, ValueError, TypeError):
+            return {}
+
+    def resolve_source(self, key, given=None):
+        """A game file's path and where it came from: set on the page, named in config, or found in a Steam folder.
+        A path set on the page is used whether or not it is there, so a wrong one shows as wrong."""
+        given = given if given is not None else self.sources_given().get(key)
+        if given:
+            return os.path.expanduser(given), "page"
+        save = key.endswith(".save")
+        game = next((one for one in self.config["games"] if one["id"] + ".save" == key), None) if save else None
+        if not save and self.config.get(key) == "":
+            return None, "off"
+        configured = os.path.expanduser((game.get("save") or {}).get("path", "") if game else self.config.get(key) or "")
+        if configured and (os.path.isfile(configured) if save else glob.glob(configured)):
+            default = next((one for one in DEFAULT_CONFIG["games"] if one["id"] + ".save" == key), {}).get("save", {}).get("path") \
+                if save else DEFAULT_CONFIG.get(key)
+            return configured, "usual" if default and os.path.expanduser(default) == configured else "config"
+        roots = imports.steam_roots(self.home) if self.home else []
+        if save:
+            found = imports.find_save(game.get("steam_app"), roots)
+        else:
+            found = imports.find_in_roots(roots, {"steam_logs": "logs/gameprocess_log*.txt",
+                                                  "steam_localconfig": "userdata/*/config/localconfig.vdf"}[key])
+        return (found, "found") if found else (configured or None, None)
+
+    def source_path(self, key):
+        return self.resolve_source(key)[0]
+
+    def source_status(self, key, given=None):
+        """One game file: its path, where it came from, whether the panel can read it, and what it found there."""
+        label = dict(self.source_keys())[key]
+        path, origin = self.resolve_source(key, given)
+        status = {"key": key, "label": label, "path": path, "from": origin, "set": bool(given or self.sources_given().get(key)),
+                  "ok": False, "detail": "off in the config" if origin == "off" else "not found"}
+        day = lambda at: time.strftime("%d %b %Y", time.localtime(at))
+        if key.endswith(".save"):
+            try:
+                with open(path or "", "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                return status
+            if data[:4] != b"GVAS":
+                return dict(status, detail="not a save this panel reads")
+            records = imports.acr_records(data)
+            return dict(status, ok=True, detail="%d stage records" % len(records) + (
+                ", latest %s" % day(max(one["at"] for one in records)) if records else ""))
+        files = sorted(glob.glob(path or ""))
+        if not files:
+            return status
+        if key == "steam_logs":
+            apps = {str(game["steam_app"]): game["id"] for game in self.config["games"] if game.get("steam_app")}
+            sessions = imports.steam_sessions(files, apps)
+            return dict(status, ok=True, detail="%d log files, %d sittings of these games" % (len(files), len(sessions))
+                        + (", latest %s" % day(sessions[-1][1]) if sessions else ""))
+        played = [game["name"] for game in self.games.values() if self.steam().get(game["id"])] if given is None else []
+        return dict(status, ok=True, detail="play time of " + " and ".join(played) if played else "found")
+
+    def sources(self):
+        """Every game file the panel reads, and the Steam folders and libraries it looked in."""
+        roots = imports.steam_roots(self.home) if self.home else []
+        return {"sources": [self.source_status(key) for key, _ in self.source_keys()],
+                "steam": {"folders": roots, "libraries": imports.steam_libraries(roots)}}
+
+    def set_source(self, body):
+        """Sets the path of one game file, or with path empty or auto goes back to finding it. With dry, says what is
+        there and changes nothing."""
+        key = body.get("key")
+        if key not in dict(self.source_keys()):
+            raise Problem("game file %r is not known" % key, "send key as one of: %s" % ", ".join(k for k, _ in self.source_keys()))
+        path = body.get("path")
+        if path is not None and not isinstance(path, str):
+            raise Problem("path is not text", "send path as a file path, or auto")
+        path = (path or "").strip()
+        path = "" if path.lower() == "auto" else path
+        if body.get("dry") is True:
+            return self.source_status(key, path or None)
+        folder = self.state_folder()
+        if not folder:
+            raise Problem("this panel has no state folder", "run the service with its state folder", 409)
+        given = self.sources_given()
+        if path:
+            given[key] = path
+        else:
+            given.pop(key, None)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        target = os.path.join(folder, "sources.json")
+        with open(target + ".new", "w", encoding="utf-8") as fh:
+            json.dump(given, fh)
+        os.replace(target + ".new", target)
+        if self.importer:
+            self.importer.save_stamp.clear()
+        self.steam_cache = (0.0, {})
+        return self.sources()
+
     def state_folder(self):
         found = self.paths.get("database") or self.timing_path
         return os.path.dirname(found) if found else None
@@ -1744,7 +1851,7 @@ class Panel:
         if time.time() - stamp < 60:
             return found
         found = {}
-        paths = glob.glob(os.path.expanduser(self.config.get("steam_localconfig") or ""))
+        paths = glob.glob(self.source_path("steam_localconfig") or "")
         if paths:
             try:
                 with open(max(paths, key=os.path.getmtime), encoding="utf-8", errors="replace") as fh:
@@ -1860,6 +1967,8 @@ class Panel:
                                        "fastest car's best, traced runs and seconds lost to incidents",
                 "/api/stages/ID/splits": "?car= optional: sector times of a stage's finished runs with splits, the best of each "
                                          "sector, what they add up to, and each car's best sectors",
+                "/api/sources": "game files the panel reads: each one's path, where the path came from (page, config or "
+                                "found in a Steam folder), whether it reads and what it found, and the Steam folders looked in",
                 "/api/storage": "where the panel keeps its data: database with its size and rows, capture files with their "
                                 "size and the share of the capture limit in use, and its other files",
                 "/api/storage/captures/NAME": "one capture file, as a download",
@@ -1905,6 +2014,8 @@ class Panel:
                                     "keep_incidents (true or false), dry (true: say what it removes and thins now, change "
                                     "nothing): how long captures and whole traces are kept" % (AGE_DAYS + ("/".join(map(str, TRACE_STEPS)),)),
                 "/api/storage/keep": "name, kept (true or false): keeps one capture past every limit, or lets it go",
+                "/api/sources": "key, path (a file path, or empty or auto to find it again), dry (true: say what is there, "
+                                "change nothing): sets where the panel reads one game file",
                 "/api/storage/limit": "keep_mb: megabytes of capture files kept, %d to %d; the oldest files above it are removed"
                                       % KEEP_MB,
                 "/api/library/done": "item, done (true or false): marks a library item done by hand, or not done. A plan step "
@@ -2108,6 +2219,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.cars_on(parts[3]))
         if path == "/api/storage":
             return self.answer(200, panel.storage())
+        if path == "/api/sources":
+            return self.answer(200, panel.sources())
         if len(parts) == 5 and parts[1:4] == ["api", "storage", "captures"]:
             if self.looks_only():
                 raise Problem("this device may look at the panel and download nothing",
@@ -2161,6 +2274,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.place(body))
         if path == "/api/storage/limit":
             return self.answer(200, panel.set_keep(body))
+        if path == "/api/sources":
+            return self.answer(200, panel.set_source(body))
         if path == "/api/storage/age":
             return self.answer(200, panel.set_ageing(body))
         if path == "/api/storage/keep":
@@ -2284,6 +2399,7 @@ def serve(config, db_path, timing_path, watch=True):
             panel.lan = {"address": "http://%s:%d/" % (address, other.server_address[1]), "writes": bool(lan.get("writes")),
                          "fault": None}
     if watch:
+        panel.home = os.path.expanduser("~")
         watcher = Watcher(store, config["games"], panel.timing)
         threading.Thread(target=watcher.run, daemon=True).start()
         panel.telemetry = telemetry.Telemetry(config, os.path.dirname(db_path), HERE)
