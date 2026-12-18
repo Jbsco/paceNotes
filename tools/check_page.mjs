@@ -331,7 +331,13 @@ try {
     await page.until("/of the 1500 MB kept/.test((document.querySelector('#storage .store-use') || {}).textContent || '')");
     await page.evaluate("{ const box = document.querySelector('#storage .store-limit input'); box.value = '2000'; [...document.querySelectorAll('#storage button')].find((el) => el.textContent === 'Set limit').click(); }");
     await page.until("/of the 2000 MB kept/.test((document.querySelector('#storage .store-use') || {}).textContent || '')");
-    check("storage sets the capture limit", store.inputs === 1, store);
+    check("storage sets the capture limit", store.inputs >= 1, store);
+    const backup = await read(`{ link: (document.querySelector("#storage a.button[download]") || {}).getAttribute?.("href"),
+      import: !!document.querySelector("#storage input[type=file]"), box: !!document.querySelector("#storage .store-limit input[type=checkbox]") }`);
+    await page.evaluate("{ const box = document.querySelector('#storage .store-limit input[type=checkbox]'); box.checked = true; box.dispatchEvent(new Event('change')); }");
+    const withCaptures = await read(`document.querySelector("#storage a.button[download]").getAttribute("href")`);
+    check("storage exports a backup, with captures on request, and imports one", backup.link === "/api/storage/backup" && backup.import
+      && withCaptures === "/api/storage/backup?captures=1", { backup, withCaptures });
   } else {
     check("storage offers no change or download where the page is read only", store.inputs === 0 && store.downloads === 0, store);
   }
