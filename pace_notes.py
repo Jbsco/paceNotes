@@ -50,8 +50,9 @@ TIMING = [
     ("reload_s", "Page", "Reload data", "s", 5, 1, 600, "How often an open page asks for new rows. Default 5 s."),
     ("watch_s", "Seat time", "Look for a running game", "s", 15, 2, 300,
      "How often the panel checks whether a game runs. Default 15 s."),
-    ("live_ms", "Page", "Refresh live strip", "ms", 100, 50, 2000,
-     "How often the live strip asks for new values while a game sends telemetry. Default 100 ms."),
+    ("live_hz", "Page", "Live values", "a second", 125, 5, 250,
+     "The most live values a second that a page is sent while a game sends telemetry. The live strip draws every "
+     "frame of its display between them. Default 125, which is each value today's games send."),
     ("gap_s", "Seat time", "Join sittings closer than", "s", 120, 0, 3600,
      "A game that starts again within this time continues its sitting. Default 120 s."),
     ("import_s", "Imports", "Look for past sittings and saved times", "s", 60, 10, 3600,

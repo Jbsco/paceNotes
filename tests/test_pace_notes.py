@@ -220,7 +220,7 @@ class SavedTiming(unittest.TestCase):
             store = pace_notes.Store(os.path.join(folder, "t.db"))
             self.addCleanup(store.db.close)
             panel = pace_notes.Panel(pace_notes.load_config(os.devnull + ".none"), store, path)
-            self.assertEqual(panel.timing["reload_s"], 9)
+            self.assertEqual((panel.timing["reload_s"], panel.timing["live_hz"]), (9, 125))
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump([1, 2], fh)
             self.assertEqual(pace_notes.Panel(panel.config, store, path).timing["reload_s"], 5, "a file that is no object")

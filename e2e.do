@@ -1,6 +1,6 @@
 #!/bin/bash
 # End to end gate: the page in headless Firefox, on a service with the sample data, from another device's address,
-# and on the static demo site.
+# and on the static demo site. The service gets live readings from tools/drive.py meanwhile.
 # E2E_REQUIRED=1 makes a missing Node or Firefox a failure. E2E_SITE names a folder that keeps the built site, and
 # E2E_VERSION and E2E_REPOSITORY give that site's version and the address of its repository.
 exec >&2
@@ -27,16 +27,18 @@ for _ in range(100):
         time.sleep(0.2)
 sys.exit(1)" "$1"; }
 FAIL=0
-port=$(free); site_port=$(free); lan_port=$(free)
+port=$(free); site_port=$(free); lan_port=$(free); drive_port=$(free)
 mkdir -p "$work/config/pace-notes" "$work/state/pace-notes"
 python3 tools/sample.py "$work/state/pace-notes/pace-notes.db" || exit 1
 cat > "$work/config/pace-notes/config.json" <<CONFIG
 {"port": $port, "steam_logs": "", "steam_localconfig": "",
  "games": [{"id": "acr", "name": "Assetto Corsa Rally", "processes": [], "telemetry": {"kind": "ac-shm", "port": $(free)}},
-           {"id": "dr2", "name": "DiRT Rally 2.0", "processes": [], "steam_app": "690790", "telemetry": {"kind": "udp", "port": $(free)}}],
+           {"id": "dr2", "name": "DiRT Rally 2.0", "processes": [], "steam_app": "690790", "telemetry": {"kind": "udp", "port": $drive_port}}],
  "telemetry": {"capture": false}, "lan": {"address": "127.0.0.2", "port": $lan_port}}
 CONFIG
 XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" python3 pace_notes.py > "$work/service.log" 2>&1 &
+pids="$pids $!"
+python3 tools/drive.py "$drive_port" 600 > /dev/null 2>&1 &
 pids="$pids $!"
 echo "== 1/3  Another device on the network"
 if answers "http://127.0.0.2:$lan_port/api/state"; then

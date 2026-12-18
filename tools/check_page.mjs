@@ -1,5 +1,6 @@
 // Opens the page in headless Firefox and checks what a person sees and can do.
 //   node tools/check_page.mjs URL service|lan|demo
+// A service is expected to get live readings meanwhile, as tools/drive.py sends them.
 // Exits 1 when a check fails. Without Firefox it is skipped, or fails when E2E_REQUIRED is set.
 import { hasFirefox, openFirefox, sleep } from "./firefox.mjs";
 
@@ -86,10 +87,28 @@ try {
       note: (document.querySelector("#demo-note") || {}).textContent, live: !document.querySelector("#live").hidden,
       clock: (document.querySelector(".live-clock b") || {}).textContent }`);
     check("demo is read only and says what it is", demo.readonly && demo.forms === 0 && /sample data/.test(demo.note || ""), demo);
-    check("demo plays a live strip", demo.live && /\d:\d\d/.test(demo.clock || ""), demo);
     const refused = await read("call('/api/notes', { kind: 'note', text: 'x' }).then(() => 'kept', (error) => error.message)");
     check("demo refuses a write", /keeps nothing/.test(refused), refused);
   }
+  await page.until("!document.querySelector('#live').hidden && /frames a second/.test(document.querySelector('#lamp-telemetry').textContent)");
+  const strip = await read(`new Promise((done) => {
+    const bar = document.querySelector(".live-rpm i"), clock = document.querySelector(".live-clock b"), seen = [];
+    const began = performance.now();
+    const frame = () => {
+      seen.push([bar.style.transform, clock.textContent]);
+      if (seen.length < 121) return requestAnimationFrame(frame);
+      const rates = document.querySelector("#lamp-telemetry").textContent.match(/(\\d+) values and (\\d+) frames a second/) || [];
+      done({ bars: seen.filter((now, at) => at && now[0] !== seen[at - 1][0]).length, clocks: new Set(seen.map((now) => now[1])).size,
+        ms: Math.round(performance.now() - began),
+        values: Number(rates[1]), drawn: Number(rates[2]), clock: clock.textContent, gear: document.querySelector(".live-gear b").textContent,
+        stage: document.querySelector(".live-progress span").textContent });
+    };
+    requestAnimationFrame(frame);
+  })`);
+  check("live strip shows gear, clock and share of the stage", /^\d$/.test(strip.gear) && /^\d:\d\d\.\d\d$/.test(strip.clock) && /^\d+ % of stage$/.test(strip.stage), strip);
+  // Its clock reads to 10 ms, so it can show a new time on each frame that comes 10 ms or more after the last.
+  check("live strip gets its game's readings and draws between them",
+    strip.values >= 60 && strip.drawn >= 20 && strip.bars >= 40 && strip.clocks >= 0.8 * Math.min(121, strip.ms / 10), strip);
   check("no script error", page.errors.length === 0, page.errors.slice(0, 3));
 } catch (error) {
   check("check ran to its end", false, String(error.message || error));

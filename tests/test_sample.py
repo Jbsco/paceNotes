@@ -89,9 +89,14 @@ class Demos(unittest.TestCase):
             for (stage, car), count in pairs.items():
                 self.assertEqual("heat-%d-%d" % (stage, car) in names, count > 1)
             with open(os.path.join(out, "data", "live.json"), encoding="utf-8") as fh:
-                frames = json.load(fh)
-            self.assertGreater(len(frames), 300)
-            self.assertTrue(all(0 <= frame["progress"] <= 1 and frame["rpm"] > 0 for frame in frames))
+                live = json.load(fh)
+            rows = live["rows"]
+            self.assertEqual((live["rate"], live["about"]["game"], len(rows)), (100, "acr", 6000))
+            self.assertTrue(all(len(row) == 8 and 0 <= row[7] <= 1 and row[2] > 0 and 0 <= row[3] <= 1 and 0 <= row[4] <= 1
+                                for row in rows))
+            self.assertTrue(all(abs(b[0] - a[0] - 10.0) < 0.01 and b[6] > a[6] for a, b in zip(rows, rows[1:])),
+                            "a reading each 10 ms, with a clock that runs")
+            self.assertLess(max(abs(b[2] - a[2]) for a, b in zip(rows, rows[1:])), 251, "engine speed has no step")
             with open(os.path.join(out, "data", "timing.json"), encoding="utf-8") as fh:
                 self.assertTrue(any(row["key"] == "reload_s" for row in json.load(fh)))
 
