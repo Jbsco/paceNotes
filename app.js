@@ -939,6 +939,10 @@ function renderLookback() {
       run.against && run.against.sections.length ? strip(run) : null];
     }))));
 }
+function mapText(p, text, size) {
+  const left = p[0] + 8 + text.length * 7 > size;
+  return s("text", { class: "ink", x: left ? p[0] - 8 : p[0] + 8, y: p[1] < 16 ? p[1] + 16 : p[1] - 6, "text-anchor": left ? "end" : "start", text });
+}
 const traces = new Map();
 async function traceOf(run) {
   const key = [run.id, run.at, run.time_ms, run.created, ((ui.doc.traced || {})[run.id] || {}).lost_s].join(":");
@@ -1109,9 +1113,9 @@ async function renderTrace(set) {
       });
     }
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
-    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), s("text", { class: "ink", x: a[0] + 8, y: a[1] - 6, text: "start" }),
+    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), mapText(a, "start", mapSize),
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
-      s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: shown.finished ? "finish" : "left" }), here);
+      mapText(z, shown.finished ? "finish" : "left", mapSize), here);
   }
   const facts = fmtFar(info.metres, 2) + ", top " + fmtFast(info.top_kmh) + ", " + info.pauses + (info.pauses === 1 ? " pause, " : " pauses, ")
     + info.stops + (info.stops === 1 ? " stop" : " stops") + ". Median throttle " + Math.round(100 * main.median_throttle) + " %, above 90 % for "
@@ -1178,7 +1182,7 @@ async function renderAllRuns(box, run, modes, turn) {
     return true;
   }
   const rows = best.rows, end = parts[parts.length - 1].to, loss = parts.map((part) => (part.best == null ? 0 : Math.max(0, part.typical - part.best)));
-  const most = Math.max(0.1, ...loss), level = (i) => (i < loss.length ? 1 + Math.min(3, Math.floor(4 * loss[i] / (most + 1e-9))) : 0);
+  const most = Math.max(0.1, ...loss), level = (i) => (i < loss.length && parts[i].best != null ? 1 + Math.min(3, Math.floor(4 * loss[i] / (most + 1e-9))) : 0);
   const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
   const room = box.clientWidth - 28, stacked = room < 440;
   const mapSize = stacked ? Math.min(320, room) : Math.max(150, Math.min(300, Math.round(room * 0.28)));
@@ -1193,6 +1197,7 @@ async function renderAllRuns(box, run, modes, turn) {
     s("text", { class: "ink", x: m.l, y: b1.y0 - 10, text: "Speed of the best run, " + unit().fast }));
   [0.5, 1].forEach((share) => rule(b0.y1 - (b0.y1 - b0.y0) * share, (most * share).toFixed(1)));
   parts.forEach((part, i) => {
+    if (part.best == null) return;
     const tall = Math.max(1, (b0.y1 - b0.y0) * loss[i] / most);
     svg.append(s("rect", { x: x(part.from) + 0.5, width: Math.max(1, x(part.to) - x(part.from) - 1), y: b0.y1 - tall, height: tall,
       fill: "var(--heat-" + level(i) + ")" }));
@@ -1245,9 +1250,9 @@ async function renderAllRuns(box, run, modes, turn) {
         "stroke-width": 1.5 }));
     });
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
-    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), s("text", { class: "ink", x: a[0] + 8, y: a[1] - 6, text: "start" }),
+    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), mapText(a, "start", mapSize),
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
-      s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: "finish" }), here);
+      mapText(z, "finish", mapSize), here);
   }
   const named = (i) => far(parts[i].from, 1) + " to " + fmtFar(parts[i].to, 1);
   const sliding = parts.map((part, i) => [part.slip, i]).filter(([angle]) => angle != null && angle >= 10).sort((p, q) => q[0] - p[0]).slice(0, 3);

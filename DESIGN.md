@@ -253,7 +253,7 @@ A pull request from a fork runs its own workflow files and scripts. Where reposi
 A fourth independent review read pull requests 48 to 64 and named ten faults. Each was confirmed in code and has a test.
 
 - DiRT Rally 2.0: a run ends as not finished when stage or car changes, and a race of several laps is not followed. A run also ends 15 s after its game closes, or after 10 min with no datagram.
-- All runs view: runs are lined up by nearest point on the best run's path, so time spent going back stays in its own stretch. A trace counts only for stretches it covers from start to end, and the time to gain sums the best run's own time over best time stretch by stretch.
+- All runs view: runs are lined up by nearest point on the best run's path, so time spent going back stays in its own stretch. A trace counts only for stretches it covers from start to end, and the time to gain sums the best run's own time over best time stretch by stretch. Stretches run to the end of the longest trace, so a run left after 0.7 km does not cut the view of a finished 10 km run. Stretches one trace covers show the best run's speed and no heat.
 - Names: a car or stage first known by its figures takes the code of a list entry that later names it. A name a person gave stays.
 - Page files are read at start, so a page and its service are one version. A failed All runs view goes back to one run.
 - Updates: one that runs out of time in its compile check takes its move back. An error in a check no longer ends later checks.
