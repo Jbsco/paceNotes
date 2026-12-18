@@ -134,6 +134,23 @@ try {
   await sleep(200);
   const after = await read("getComputedStyle(document.documentElement).getPropertyValue('--lamp')");
   check("settings list seven sections and change colours at once", rows === 7 && before !== after, { rows, before, after });
+  await page.until("document.querySelectorAll('#settings .source').length >= 2");
+  const files = await read(`{ rows: document.querySelectorAll("#settings .source").length,
+    marks: [...document.querySelectorAll("#settings .source-head svg")].map((el) => el.getAttribute("aria-label")),
+    inputs: document.querySelectorAll("#settings .source-set input").length }`);
+  if (kind === "service") {
+    await page.evaluate(`{ const row = document.querySelector("#settings .source"), input = row.querySelector("input");
+      input.value = "/nowhere/gameprocess_log.txt"; [...row.querySelectorAll("button")].find((el) => el.textContent === "Check").click(); }`);
+    await page.until("/^Not read: not found/.test((document.querySelector('#settings .source-check') || {}).textContent || '')");
+    await page.evaluate(`[...document.querySelector("#settings .source").querySelectorAll("button")].find((el) => el.textContent === "Use").click()`);
+    await page.until("/set here$/.test((document.querySelector('#settings .source-path') || {}).textContent || '')");
+    await page.evaluate(`[...document.querySelector("#settings .source").querySelectorAll("button")].find((el) => el.textContent === "Find it again").click()`);
+    await page.until("(document.querySelector('#settings .source-path') || {}).textContent === 'Off in the config'");
+    check("settings show each game file, check a path and set one", files.rows >= 2 && files.inputs === files.rows, files);
+  } else {
+    check("settings show each game file with a mark and no change where read only", files.rows >= 2 && files.inputs === 0
+      && files.marks.every((mark) => mark === (kind === "demo" ? "Done" : mark)), files);
+  }
   await press("#settings .seg button", "Amber");
   await page.evaluate("document.querySelector('#settings').close()");
 
