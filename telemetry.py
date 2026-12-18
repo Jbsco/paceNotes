@@ -289,10 +289,11 @@ class Telemetry:
                     print("bridge %s: %s" % (game, error), file=sys.stderr)
             time.sleep(2.0)
 
-    def heard(self, game, now, data, followers=None, pages=None):
+    def heard(self, game, now, data, followers=None, pages=None, sink=None):
         """Feeds a game's follower with each graphics page, and hands a run that ended to the sink."""
         followers = self.followers if followers is None else followers
         pages = self.pages if pages is None else pages
+        sink = sink or self.sink
         if game not in followers or data[:4] != b"PNSM" or len(data) < 5:
             return
         latest = pages.setdefault(game, {})
@@ -301,29 +302,21 @@ class Telemetry:
             return
         reading = decode.acr(latest[b"p"], data)
         ended = followers[game].feed(now, reading) if reading else None
-        if ended and self.sink:
-            self.sink(game, ended)
+        if ended and sink:
+            sink(game, ended)
 
     def replay(self, game, name):
-        """Feeds one kept capture through a fresh follower. Returns how many runs ended in it."""
+        """Feeds one kept capture through a fresh follower. Returns the runs that ended in it, or None."""
         path = os.path.join(self.folder or "", os.path.basename(name))
         if game not in self.followers or not os.path.isfile(path):
             return None
-        followers, pages, count = {game: recorder.Follower()}, {}, 0
-        sink, ended = self.sink, []
-        self.sink = lambda g, run: ended.append(run)
+        followers, pages, ended = {game: recorder.Follower()}, {}, []
         try:
             for at, data in read_capture(path):
-                self.heard(game, at, data, followers, pages)
+                self.heard(game, at, data, followers, pages, lambda g, run: ended.append(run))
         except EOFError:
             pass
-        finally:
-            self.sink = sink
-        for run in ended:
-            if sink:
-                sink(game, run)
-            count += 1
-        return count
+        return ended
 
     def live(self):
         """Decoded live values of each game that sent telemetry in the last 2 s."""

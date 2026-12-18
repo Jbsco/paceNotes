@@ -67,7 +67,7 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 
 `GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
 
-For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. Car and stage come from the event last chosen in the game's save. `POST /api/replay` reads a kept capture again.
+For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. Car and stage come from the event last chosen in the game's save. `POST /api/replay` reads a kept capture again. A run it adds names that capture, with placeholders for car and stage.
 
 Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID/trace`. The page draws it under a stage's chart: speed, pedals, steering and gear by distance, a map of its path, and time gained or lost against another run of that stage. A click on a run in that chart shows its trace, and so does the Trace button on a run's row.
 

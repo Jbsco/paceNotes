@@ -627,31 +627,38 @@ class Panel:
         self.store.write("DELETE FROM %s WHERE id = ?" % table, (row["id"],))
         return row
 
-    def record(self, game, ended):
-        """Stores a run that telemetry saw end: its trace on a matching run, or a new run."""
+    def record(self, game, ended, capture=None):
+        """Stores a run that telemetry saw end: its trace on a matching run, or a new run.
+
+        A run read back from a kept capture names that capture. Its car and stage are not known then.
+        """
         store, now = self.store, time.time()
         if not ended["finished"] and ended["time_ms"] < 30000:
             return None
-        twin = None
         if ended["finished"]:
             twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 AND "
                              "abs(at - ?) < 1800 ORDER BY abs(at - ?)",
                              (game, ended["time_ms"], ended["start"], ended["start"]))
+        else:
+            twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 0 AND source = 'telemetry' AND "
+                             "abs(at - ?) < 5 ORDER BY abs(at - ?)", (game, ended["start"], ended["start"]))
         if twin:
             run = twin["id"]
         else:
-            chosen = self.importer.selection(game) if self.importer else None
+            chosen = self.importer.selection(game) if self.importer and not capture else None
             if chosen:
                 car, stage = chosen
             else:
                 car = self.importer.named("cars", game, "UnknownCar", "Unknown car", {})
                 stage = self.importer.named("stages", game, "UnknownStage", "Unknown stage", {})
-            left = "" if ended["finished"] else "Left the stage at %s after %.1f km." % (
-                format_ms(ended["time_ms"]), ended["metres"] / 1000)
+            notes = ["" if ended["finished"] else "Left the stage at %s after %.1f km." % (
+                format_ms(ended["time_ms"]), ended["metres"] / 1000),
+                "Read back from capture %s." % capture if capture else ""]
             run = store.insert("runs", {
                 "at": ended["start"], "game": game, "car": car, "stage": stage,
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
-                "source": "telemetry", "note": left or None, "who": "telemetry", "created": now})
+                "source": "telemetry", "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
+                "created": now})
         if ended["trace"] and not store.one("SELECT run FROM traces WHERE run = ?", (run,)):
             store.insert("traces", {"run": run, "data": recorder.pack(ended["trace"]), "metres": ended["metres"],
                                     "pauses": ended["pauses"], "stops": ended["stops"], "top_kmh": ended["top_kmh"]})
@@ -733,11 +740,13 @@ class Panel:
 
     def replay(self, body):
         game, name = self.game(body), clean(body, "capture", 120, True)
-        count = self.telemetry.replay(game, name) if self.telemetry else None
-        if count is None:
+        ended = self.telemetry.replay(game, name) if self.telemetry else None
+        if ended is None:
             raise Problem("capture %r of game %s cannot be replayed" % (name, game),
                           "name a file of the captures folder, for a game with shared memory telemetry", 404)
-        return {"game": game, "capture": os.path.basename(name), "runs": count}
+        for run in ended:
+            self.record(game, run, os.path.basename(name))
+        return {"game": game, "capture": os.path.basename(name), "runs": len(ended)}
 
     def timing_rows(self):
         return [{"key": key, "group": group, "label": label, "unit": unit, "default": default, "min": low,
