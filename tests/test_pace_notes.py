@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import types
 import unittest
 import urllib.error
 import urllib.request
@@ -666,6 +667,21 @@ class Storage(unittest.TestCase):
         self.assertEqual([row["name"] for row in kept], [done["kept_before"]], "the data before is kept first")
         self.assertEqual(panel.kept_file(done["kept_before"]), os.path.join(self.folder.name, "backups", done["kept_before"]))
         self.assertEqual(self.problem(panel.kept_file, "../pace-notes.db").status, 404)
+
+    def test_files_deleted_by_name(self):
+        kept = self.panel.backup_file(os.path.join(self.folder.name, "backups"), "pace-notes-before-restore-20261218-100000.tar.gz")
+        done = self.panel.remove_files({"names": ["acr-20261201-200000.pncap.gz", "dr2-20261202-200000.pncap.gz", os.path.basename(kept)]})
+        self.assertEqual(done["removed"]["files"], 3)
+        self.assertEqual(([row["name"] for row in done["captures"]["files"]], done["backups"]["files"]), (["acr-20261203-200000.pncap.gz"], []))
+        for body in ({}, {"names": []}, {"names": "acr-20261203-200000.pncap.gz"}, {"names": ["../pace-notes.db"]},
+                     {"names": ["acr-20261201-200000.pncap.gz"]}):
+            self.assertIn(self.problem(self.panel.remove_files, body).status, (400, 404))
+        self.assertTrue(os.path.exists(os.path.join(self.captures, "acr-20261203-200000.pncap.gz")), "a refused list deletes nothing")
+        open_one = os.path.join(self.captures, "acr-20261203-200000.pncap.gz")
+        self.panel.telemetry = types.SimpleNamespace(folder=self.captures, listeners={
+            "acr": types.SimpleNamespace(capture=types.SimpleNamespace(path=open_one, file=object()))})
+        self.addCleanup(setattr, self.panel, "telemetry", None)
+        self.assertEqual(self.problem(self.panel.remove_files, {"names": [os.path.basename(open_one)]}).status, 409)
 
     def test_restore_refuses_what_is_no_backup(self):
         bad = os.path.join(self.folder.name, "bad")
