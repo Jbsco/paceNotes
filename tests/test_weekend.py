@@ -19,11 +19,18 @@ def stage(name, car, clock, penalty=0.0):
             + struct.pack("<fii", penalty, 0, 0))
 
 
-def weekend(drivers, name="WalesWeekendShort"):
+ORDER = ("WelesS3HafrenNorthFullForward", "WelesS4HafrenSouthFullForward")
+
+
+def weekend(drivers, name="WalesWeekendShort", order=ORDER):
+    """A save with a weekend's settings and, when drivers are given, its standings."""
+    settings = (b"junk" + fstring("RaceEventRaceSettingsRallyWeekendComponent") + b"\x07\0\0\0" + fstring(name)
+                + b"".join(fstring(code) + b"\x01" + b"\0" * 7 + fstring("ServiceParkDefault") + b"\0" * 4 for code in order))
+    if not drivers:
+        return settings + fstring("DefaultTimeAttack") + fstring(order[0]) + fstring("MiniCooperS1275")
     people = b"".join(fstring(who) + struct.pack("<i", len(stages)) + b"".join(stage(who, *given)
                       for given in stages) for who, stages in drivers)
-    return (b"junk" + fstring("RaceEventRaceSettingsRallyWeekendComponent") + b"\x07\0\0\0" + fstring(name)
-            + fstring("WelesS3HafrenNorthFullForward") + fstring("ServiceParkDefault")
+    return (settings + fstring("ERaceEventSerializableContext::RaceEventState")
             + fstring("RaceEventRallyWeekendDataComponent") + struct.pack("<ii", 4, 1)
             + fstring("RaceEventRallyWeekendResultsComponent") + struct.pack("<ii", len(people) + 4, len(drivers)) + people)
 
@@ -38,6 +45,7 @@ class Parsing(unittest.TestCase):
         got = imports.acr_weekend(weekend(FIELD))
         self.assertEqual((got["name"], [driver["name"] for driver in got["drivers"]]),
                          ("WalesWeekendShort", ["LOCAL_PLAYER", "Ada(Bo)", "Cy(Di)"]))
+        self.assertEqual(got["stages"], list(ORDER), "the weekend's stages in order, without its service parks")
         self.assertEqual(got["drivers"][0]["stages"], [
             {"car": "MiniCooperS1275", "time_ms": 522566, "splits_ms": [126824, 281913], "penalty_ms": 34000},
             {"car": "MiniCooperS1275", "time_ms": 270250, "splits_ms": [90000], "penalty_ms": 0}])
@@ -65,11 +73,11 @@ class Grouping(unittest.TestCase):
         for name in ("Hafren North", "Hafren South"):
             self.panel.add_stage({"game": "acr", "name": name}, "test")
 
-    def write(self, drivers):
+    def write(self, drivers, **options):
         with open(self.save, "wb") as fh:
-            fh.write(weekend(drivers))
-        stamp = time.time() + len(drivers[0][1])
-        os.utime(self.save, (stamp, stamp))
+            fh.write(weekend(drivers, **options))
+        self.stamp = getattr(self, "stamp", time.time()) + 5
+        os.utime(self.save, (self.stamp, self.stamp))
         self.panel.importer.tick(time.time())
 
     def run_of(self, stage_name, text):
@@ -101,6 +109,27 @@ class Grouping(unittest.TestCase):
         run = self.panel.row("runs", first)
         self.assertEqual((run["rally"], run["leg"], run["position"]), (mine, 4, 3), "a leg set by hand stays")
         self.assertEqual(len(self.panel.listing("rallies", {})), 1)
+
+    def test_last_stage_joins_when_the_weekend_ends(self):
+        south = self.panel.importer.named("stages", "acr", ORDER[1], "Hafren South (full, forward)", {})
+        first = self.run_of("north", "8:42.566")
+        self.write([(who, stages[:1]) for who, stages in FIELD])
+        rally = self.panel.row("runs", first)["rally"]
+        last = self.panel.add_run({"game": "acr", "car": "mini", "stage": south, "time": "4:15.089"}, "test")["id"]
+        self.write([])
+        run = self.panel.row("runs", last)
+        self.assertEqual((run["rally"], run["leg"], run["position"]), (rally, 2, None), "no standings, so no place")
+        self.assertEqual(self.panel.rally(rally)["total_ms"], 522566 + 34000 + 255089)
+        self.assertEqual(self.panel.importer.weekends, {})
+
+    def test_weekend_left_early_adds_no_leg(self):
+        south = self.panel.importer.named("stages", "acr", ORDER[1], "Hafren South (full, forward)", {})
+        self.run_of("north", "8:42.566")
+        three = ORDER + ("WelesS3HafrenNorthCut2Reverse",)
+        self.write([(who, stages[:1]) for who, stages in FIELD], order=three)
+        later = self.panel.add_run({"game": "acr", "car": "mini", "stage": south, "time": "4:15.089"}, "test")["id"]
+        self.write([], order=three)
+        self.assertIsNone(self.panel.row("runs", later)["rally"])
 
     def test_waits_for_its_run(self):
         self.write([(who, stages[:1]) for who, stages in FIELD])
