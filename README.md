@@ -30,7 +30,9 @@ Open <http://127.0.0.1:8772/>.
 
 ## Use
 
-On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same. Each plan step that names a car shows a small calendar of that car's runs by day. A control in the page's header switches distances and speeds between metric and imperial units.
+On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same. Each plan step that names a car shows a small calendar of that car's runs by day.
+
+A Settings dialog at the bottom of the page sets its look and units: light or dark scheme, three sets of colours, colours for red-green and blue-yellow colour vision, and metric or imperial distances and speeds.
 
 ![Practice plan, with a calendar of runs in each step's car](docs/practice-plan.png)
 
@@ -89,7 +91,7 @@ Every 60 s by default, the service reads two kinds of file and adds new rows. Ea
 
 Defaults need no config file. `pace-notes init` copies `config.example.json` to `~/.config/pace-notes/config.json`, where port, games and program names can be changed. `python3 pace_notes.py --check` checks an edit. Restart the service after it.
 
-Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable only by its owner. Intervals set in the page's Timing dialog are kept in `timing.json` beside it.
+Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable only by its owner. Intervals set in the page's Settings dialog are kept in `timing.json` beside it. Look and units are kept by each browser.
 
 ## Gates
 
@@ -109,7 +111,7 @@ Both gates run as workflows `Style` and `Tests` on each pull request and on `mai
 | `imports.py` | past sittings from Steam's log, stage records from saves |
 | `bridge/` | shared memory bridge for Assetto Corsa titles, in C |
 | `pace-notes` | command, a client of the API |
-| `index.html`, `app.js`, `app.css` | page |
+| `index.html`, `app.js`, `app.css`, `look.js` | page, and its palettes |
 | `tests/` | unit tests |
 | `tools/prose_check.py` | prose gate for markdown |
 | `docs/` | pictures of the page for this document |

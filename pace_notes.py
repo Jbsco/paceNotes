@@ -23,6 +23,7 @@ STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/look.js": ("look.js", "text/javascript; charset=utf-8"),
 }
 DEFAULT_CONFIG = {
     "port": DEFAULT_PORT,

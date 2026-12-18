@@ -301,7 +301,7 @@ class Http(unittest.TestCase):
         self.assertNotIn("Smuggled", names)
 
     def test_page_files(self):
-        for path in ("/", "/app.js", "/app.css", "/api", "/timing"):
+        for path in ("/", "/app.js", "/app.css", "/look.js", "/api", "/timing"):
             self.assertEqual(self.ask(path)[0], 200, path)
 
     def test_response_headers(self):

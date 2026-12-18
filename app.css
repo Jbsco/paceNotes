@@ -73,20 +73,20 @@ h2 button,h2 select{font-family:var(--body);font-weight:400}
   background:#121110;border:1px solid #000;border-radius:6px;padding:12px 18px;margin-top:18px;
   box-shadow:inset 0 0 0 3px #2a2926,inset 0 0 0 4px #000;color:#efeee8}
 .live-cell{display:grid;gap:4px;min-width:0}
-.live-cell b{font:600 30px/1 var(--display);color:#ff8a2a;font-variant-numeric:tabular-nums;white-space:nowrap}
+.live-cell b{font:600 30px/1 var(--display);color:var(--glow,#ff8a2a);font-variant-numeric:tabular-nums;white-space:nowrap}
 .live-cell span{font-size:12px;color:#99988f;white-space:nowrap;font-variant-numeric:tabular-nums}
 .live-id b{font-size:15px;color:#efeee8;overflow:hidden;text-overflow:ellipsis}
 .live-speed b{min-width:2.6em;text-align:right}
 .live-clock b{min-width:5.2em;font-size:26px}
 .live-gear b{font-size:40px;min-width:1.1em;text-align:center}
 .lbar{height:12px;background:#2a2926;border-radius:2px;overflow:hidden}
-.lbar i{display:block;height:100%;width:0;background:#ff8a2a}
+.lbar i{display:block;height:100%;width:0;background:var(--glow,#ff8a2a)}
 .live-rpm .lbar{background:linear-gradient(90deg,#2a2926 88%,#5a1d18 88%)}
 .live-pedals{grid-template-columns:14px 14px auto;align-items:end}
 .live-pedals span{grid-column:1/-1}
 .lped{height:40px;background:#2a2926;border-radius:2px;display:flex;align-items:flex-end}
 .lped i{display:block;width:100%;height:0}
-.lped .thr{background:#3fb950}.lped .brk{background:#f97066}
+.lped .thr{background:var(--live-good,#3fb950)}.lped .brk{background:var(--live-bad,#f97066)}
 .live.raw .live-cell:not(.live-id){visibility:hidden}
 @media (max-width:760px){.live{grid-template-columns:repeat(3,minmax(0,1fr))}.live-id,.live-rpm,.live-progress{grid-column:1/-1}.live-clock{grid-column:span 2}}
 .lamps{margin:0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 16px;align-content:center;
@@ -180,6 +180,8 @@ dialog details .inner{display:grid;gap:12px}
 .trow{display:grid;grid-template-columns:minmax(0,1fr) 9ch 3ch max-content;gap:8px;align-items:center}
 .trow input{background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:4px 6px;text-align:right;width:100%}
 .tgroup{font-weight:600;margin-top:6px}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center}
+.srow .seg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:baseline}
 .thelp{color:var(--text-muted);font-size:13px;margin:-6px 0 0}
 
 .tip{position:fixed;pointer-events:none;background:var(--surface-2);border:1px solid var(--edge);border-radius:4px;padding:7px 10px;
