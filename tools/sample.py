@@ -53,14 +53,17 @@ def pace(path, top=36.0, grip=5.5, drive=3.0, brakes=6.5):
 
 
 def trace(path, speed, seconds, rng, trouble=()):
-    """One run of a stage in a given time, as trace rows. Trouble spots each cost about their seconds on this run."""
+    """One run of a stage in a given time, as trace rows. Trouble spots each cost about their seconds on this run.
+
+    Heading against travel grows with cornering load, and more at this run's trouble spots.
+    """
     waves = [(rng.uniform(400, 1900), rng.uniform(0, 6.28), rng.uniform(0.004, 0.012)) for _ in range(4)]
     lost = [(at, max(0.0, rng.gauss(mean, mean * 0.45))) for at, mean in trouble]
     steps = []
     for (s, _, _, _), a, b in zip(path, speed, speed[1:]):
         slow = 1.0 + sum(size * math.sin(s / length + phase) for length, phase, size in waves)
         steps.append(STEP / max((a + b) / 2, 0.5) * slow + sum(cost * math.exp(-((s - at) / 45.0) ** 2) / 16.0 for at, cost in lost))
-    scale, clock, rows = seconds / sum(steps), 0.0, []
+    scale, clock, rows, noise = seconds / sum(steps), 0.0, [], random.Random(round(seconds * 1000))
     for i, (s, x, z, bend) in enumerate(path):
         took = steps[min(i, len(steps) - 1)] * scale
         kmh = STEP / took * 3.6 if i else 2.0
@@ -69,7 +72,9 @@ def trace(path, speed, seconds, rng, trouble=()):
         low, high = (0, 38, 66, 98)[gear - 1], (38, 66, 98, 135)[gear - 1]
         rows.append([round(s, 1), round(clock, 3), round(kmh, 1), round(min(1.0, max(0.0, 0.3 + gain / 3.0 + rng.gauss(0, 0.04))) if gain > -0.4 else 0.0, 3),
                      round(min(1.0, max(0.0, -gain / 6.5)), 3), round(max(-1.0, min(1.0, bend * 14 + rng.gauss(0, 0.02))), 3), str(gear),
-                     int(1700 + 4600 * (kmh - low) / (high - low)), round(x, 1), round(z, 1)])
+                     int(1700 + 4600 * (kmh - low) / (high - low)), round(x, 1), round(z, 1),
+                     round(max(0.0, 0.6 + 0.8 * (kmh / 3.6) ** 2 * abs(bend) + abs(noise.gauss(0, 1.4))
+                               + sum(22 * min(1.2, 0.4 + cost) * math.exp(-((s - at) / 45.0) ** 2) for at, cost in lost)), 1)])
         clock += took
     return rows
 

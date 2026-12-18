@@ -130,6 +130,32 @@ class Incidents(unittest.TestCase):
         self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (None, None, None))
 
 
+class Slips(unittest.TestCase):
+    def test_trace_rows_keep_heading_against_travel(self):
+        f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
+        for i in range(200):
+            now, clock, x = now + 0.05, clock + 0.05, x + 1.0
+            f.feed(now, dict(reading(clock, 72.0, 4000, x), slip=4.0 if i % 10 else 14.0, tilt=3.0))
+        rows = f.run["trace"]
+        self.assertTrue(all(len(row) == 11 for row in rows))
+        figures = recorder.measures(rows)
+        self.assertEqual(figures["median_slip"], 4.0)
+        self.assertAlmostEqual(figures["sliding"], sum(1 for row in rows if row[10] > 10) / len(rows))
+        g, now, clock = recorder.Follower(), 100.0, 0.0
+        for i in range(100):
+            now, clock = now + 0.05, clock + 0.05
+            g.feed(now, dict(reading(clock, 72.0, 4000, i * 1.0), position=None, slip=None, distance=i * 1.0))
+        self.assertEqual(g.run["trace"][-1][8:], [None, None, None], "no place and no slip below 2 m/s")
+        self.assertIsNone(recorder.measures(g.run["trace"])["sliding"])
+
+    def test_typical_slip_of_a_stretch(self):
+        runs = [[[m, 0.0, 20.0 if 120 <= m < 170 else 3.0] for m in range(0, 300, 5)] for _ in range(3)]
+        runs.append([[m, 0.0, None] for m in range(0, 300, 5)])
+        self.assertEqual(recorder.typical_slip(runs, 100, 200), 11.5, "half the stretch at 20, half at 3")
+        self.assertEqual(recorder.typical_slip(runs, 0, 100), 3.0)
+        self.assertIsNone(recorder.typical_slip(runs[:1], 100, 200), "one run gives no typical figure")
+
+
 class Selections(unittest.TestCase):
     def test_last_choice(self):
         blob = (b"xx" + fstring("WelesS3HafrenNorthFullForward") + struct.pack("<i", 7) + fstring("ServiceParkDefault")

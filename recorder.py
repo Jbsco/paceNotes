@@ -143,10 +143,14 @@ class Follower:
             run["stopped_since"] = None
         if run["metres"] >= run["next_m"]:
             run["next_m"] = run["metres"] + SAMPLE_M
-            run["trace"].append([round(run["metres"], 1), round(run["clock"] - run.get("penalty", 0.0), 3), round(speed, 1),
-                                 round(reading["throttle"], 3), round(reading["brake"], 3),
-                                 round(reading["steer"], 3), reading["gear"], int(reading["rpm"])]
-                                + ([round(position[0], 1), round(position[2], 1)] if position else []))
+            row = [round(run["metres"], 1), round(run["clock"] - run.get("penalty", 0.0), 3), round(speed, 1),
+                   round(reading["throttle"], 3), round(reading["brake"], 3), round(reading["steer"], 3), reading["gear"],
+                   int(reading["rpm"])]
+            if position or "slip" in reading:
+                row += [round(position[0], 1), round(position[2], 1)] if position else [None, None]
+            if "slip" in reading:
+                row.append(None if reading["slip"] is None else round(reading["slip"], 1))
+            run["trace"].append(row)
 
 
 class LapFollower(Follower):
@@ -203,12 +207,22 @@ class LapFollower(Follower):
         return ended
 
 
+SLIDE_DEG = 10.0
+
+
+def slips(rows):
+    """Heading against travel of each row of a trace that has one."""
+    return [row[10] for row in rows if len(row) > 10 and row[10] is not None]
+
+
 def measures(trace):
-    """Throttle and brake use of a trace, as shares of its rows."""
+    """Throttle and brake use of a trace as shares of its rows, and its heading against travel where it has one."""
     if not trace:
         return None
-    count, throttle = len(trace), sorted(row[3] for row in trace)
-    return {"median_throttle": throttle[count // 2],
+    count, throttle, slid = len(trace), sorted(row[3] for row in trace), sorted(slips(trace))
+    return {"sliding": sum(1 for angle in slid if angle > SLIDE_DEG) / len(slid) if slid else None,
+            "median_slip": slid[len(slid) // 2] if slid else None,
+            "median_throttle": throttle[count // 2],
             "full_throttle": sum(1 for row in trace if row[3] > 0.9) / count,
             "coasting": sum(1 for row in trace if row[3] < 0.05 and row[4] < 0.05) / count,
             "brake_applications": sum(1 for i, row in enumerate(trace)
@@ -279,6 +293,23 @@ def stretches(traces, size=STRETCH_M, edge=2 * SAMPLE_M):
     while out and out[-1]["best"] is None:
         out.pop()
     return out
+
+
+def typical_slip(traces, start, stop):
+    """Median over traces of each one's mean heading against travel between two marks, or None under two traces.
+
+    Each trace is a list of [metres, clock, slip] rows.
+    """
+    means = []
+    for rows in traces:
+        angles = [row[2] for row in rows if row[2] is not None and start <= row[0] < stop]
+        if len(angles) >= 2:
+            means.append(sum(angles) / len(angles))
+    if len(means) < 2:
+        return None
+    means.sort()
+    middle = len(means) // 2
+    return round(means[middle] if len(means) % 2 else (means[middle - 1] + means[middle]) / 2, 1)
 
 
 def pack(trace):
