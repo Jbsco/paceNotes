@@ -398,6 +398,18 @@ def incident_costs(trace, marks, reference=None):
     return out
 
 
+def thin(trace, step):
+    """A trace with one row for each step metres: the first row of each step, and the last row."""
+    out, due = [], None
+    for row in trace:
+        if due is None or row[0] >= due:
+            out.append(row)
+            due = row[0] + step
+    if trace and out[-1] is not trace[-1]:
+        out.append(trace[-1])
+    return out
+
+
 def pack(trace):
     """A trace as compressed bytes for one database field."""
     return zlib.compress(json.dumps(trace, separators=(",", ":")).encode("ascii"), 6)

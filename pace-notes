@@ -31,6 +31,10 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   storage                                 where the panel keeps its data, and how large each part is
   storage limit MB                        megabytes of capture files kept; the oldest above it are removed
   storage delete NAME... --yes            delete captures and backups kept before restores, by name
+  storage age [--capture-days N|never] [--trace-days N|never] [--step 25|100] [--keep-best yes|no]
+              [--keep-incidents yes|no] [--dry]
+                                          how long captures and whole traces are kept; --dry says what goes now
+  storage keep NAME | storage unkeep NAME keep one capture past every limit, or let it go
   backup [FILE] [--captures]              write a backup archive of the panel's data, with its captures if asked
   restore FILE --yes                      take a backup archive in place of the panel's data; the data before is kept
   seat add GAME MINUTES [--at TIME | --undated] [--source manual|steam] [--note TEXT]
@@ -368,6 +372,8 @@ def cmd_storage(args):
             print("backups kept before restores, in %s:" % kept["path"])
             for row in kept["files"]:
                 print("  %s  %s" % (row["name"], megabytes(row["bytes"])))
+        print("keeping       %s" % describe_ageing(doc["ageing"]))
+        print("traces        %d, %s, %d thinned" % (doc["traces"]["count"], megabytes(doc["traces"]["bytes"]), doc["traces"]["thinned"]))
         if caps["files"]:
             print("latest captures:")
             table(caps["files"][:10], [("NAME", lambda r: r["name"]), ("GAME", lambda r: r["game"]),
@@ -380,6 +386,40 @@ def cmd_storage_delete(args):
         raise Fail(3, "this deletes %d files for good" % len(args.names), "run it again with --yes")
     show(args, call("/api/storage/delete", {"names": args.names}), lambda doc: print(
         "%d files deleted, %s freed" % (doc["removed"]["files"], megabytes(doc["removed"]["bytes"]))))
+
+
+def describe_ageing(age):
+    return "captures kept %s, whole traces kept %s%s" % (
+        "until %d days old" % age["capture_days"] if age["capture_days"] else "until the size limit",
+        "for %d days, then one row per %d m" % (age["trace_days"], age["trace_step"]) if age["trace_days"] else "for good",
+        "" if not age["trace_days"] else ", except " + (" and ".join(
+            word for word, on in (("personal bests", age["keep_best"]), ("runs with incidents", age["keep_incidents"])) if on) or "none"))
+
+
+def cmd_storage_age(args):
+    body = {"dry": True} if args.dry else {}
+    for key, value in (("capture_days", args.capture_days), ("trace_days", args.trace_days), ("trace_step", args.step)):
+        if value is not None:
+            body[key] = None if value == "never" else value
+    for key, value in (("keep_best", args.keep_best), ("keep_incidents", args.keep_incidents)):
+        if value is not None:
+            if value not in ("yes", "no"):
+                raise Fail(3, "--%s takes yes or no" % key.replace("_", "-"), "pace-notes --help lists every form")
+            body[key] = value == "yes"
+    doc = call("/api/storage/age", body)
+
+    def text(doc):
+        plan = doc["now"] if args.dry else doc["done"]
+        print(describe_ageing(doc["settings"] if args.dry else doc["ageing"]))
+        print("%s: %d captures, %s; %d traces thinned, %s freed" % (
+            "would go now" if args.dry else "went now", plan["captures"]["files"], megabytes(plan["captures"]["bytes"]),
+            plan["traces"]["traces"], megabytes(plan["traces"]["saved"])))
+    show(args, doc, text)
+
+
+def cmd_storage_keep(args, kept=True):
+    show(args, call("/api/storage/keep", {"name": args.name, "kept": kept}),
+         lambda doc: print("%s %s" % (args.name, "kept past every limit" if kept else "let go")))
 
 
 def cmd_storage_limit(args):
@@ -734,6 +774,9 @@ def build():
     storage = branch("storage", cmd_storage)
     leaf(storage, "limit", cmd_storage_limit, (("mb", {"type": int}),))
     leaf(storage, "delete", cmd_storage_delete, (("names", {"nargs": "+"}),), (), ("yes",))
+    leaf(storage, "age", cmd_storage_age, (), ("capture-days", "trace-days", "step", "keep-best", "keep-incidents"), ("dry",))
+    leaf(storage, "keep", cmd_storage_keep, ("name",))
+    leaf(storage, "unkeep", lambda args: cmd_storage_keep(args, False), ("name",))
     leaf(stage, "cars", cmd_stage_cars, (whole,))
     leaf(stage, "splits", cmd_stage_splits, (whole,), ("car",))
     run = branch("run")

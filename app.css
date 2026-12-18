@@ -259,6 +259,8 @@ dialog details .inner{display:grid;gap:12px}
 .store-limit{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 12px}
 .store-limit a.button{font-size:14px;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 11px;color:var(--text-primary);text-decoration:none}
 .store-limit a.button:hover{border-color:var(--text-secondary)}
+.store-keep{display:grid;gap:8px;margin:8px 0 12px}
+.store-keep input[type=number],.store-keep select{width:6em;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
 .store-limit input[type=number]{width:8em;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
 #library{width:min(760px,calc(100vw - 24px))}
 .lib-check{flex:none;vertical-align:-2px;margin-right:6px}

@@ -470,3 +470,13 @@ Each page state used to ask every traced run for the seconds its incidents cost,
 Now only traces with incident marks are costed, found by their `incidents` column. Each result is kept in `traces.costs` with the reference run and the number of marks it was worked out for, and is worked out again only when either changes. Writing it raises no revision, since nothing a person sees changed. The latest 48 unpacked traces stay in memory, and All runs keeps its aligned traces for the latest 4 stages and cars.
 
 With the same 1,014 runs the service keeps 40 MB in use. A state takes 0.03 s, also right after a start. The first state after this change costs every marked run once, which took 14 s for about 120 of them under Python's memory tracer, and is then never repeated.
+
+## D56. How long data is kept (2026-12-18)
+
+On one panel, captures came to 36 MB per hour of game traffic and about 110 MB per hour of stage driving, while traces came to 4.1 kB per km, about 306 kB per hour of stage time. The capture size limit already keeps captures to a window, about 55 hours of play at 2000 MB. Traces are the part that grows for good, by about 300 MB per thousand hours of stage time.
+
+The Storage dialog's Keeping part adds two limits, both off until a person sets them. Captures go once they are a number of days old. A capture marked Keep stays past both the age and the size limit, and still counts toward the size. Traces of runs older than a number of days are thinned to one row every 25 m or 100 m, about 5 or 20 times smaller.
+
+A stage and car's fastest run keeps its whole trace, since All runs and the costs of incidents measure against it. Runs with incident marks keep theirs too, so their costs stay as measured. Either box can be cleared. Before a trace is thinned, the figures of its whole rows go in `traces.figures`, so its summary and the look back stay as they were. Its kept costs are cleared, to be worked out again from what is left.
+
+Saving shows how many captures go and how many traces are thinned now, with their sizes, and asks first. Thinning cannot be undone. The settings go in `storage.json` with the size limit and the kept captures, a backup includes them, and the service applies them a minute after it starts and every six hours.

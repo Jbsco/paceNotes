@@ -29,6 +29,7 @@ class Capture:
 
     def __init__(self, folder, game, keep_mb=2000, idle_s=10.0):
         self.folder, self.game, self.keep_mb, self.idle_s = folder, game, keep_mb, idle_s
+        self.days, self.pinned = None, set()
         self.file, self.path, self.last, self.lock = None, None, 0.0, threading.Lock()
         self.flushed = 0.0
 
@@ -53,13 +54,20 @@ class Capture:
                 return
             self.file.close()
             self.file = None
-        trim(self.folder, self.keep_mb)
+        trim(self.folder, self.keep_mb, days=self.days, pinned=self.pinned)
 
 
-def trim(folder, keep_mb, keep=()):
-    """Removes the oldest capture files of a folder until the rest fit in keep_mb, never a file named in keep."""
-    files = sorted((path for path in glob.glob(os.path.join(folder, "*.pncap.gz")) if path not in keep), key=os.path.getmtime)
-    total = sum(os.path.getsize(path) for path in glob.glob(os.path.join(folder, "*.pncap.gz")))
+def trim(folder, keep_mb, keep=(), days=None, pinned=(), now=None):
+    """Removes capture files older than days, then the oldest until the rest fit in keep_mb. Never removes a file
+    named in keep, which is still being written, or one whose name is pinned."""
+    every = glob.glob(os.path.join(folder, "*.pncap.gz"))
+    files = sorted((path for path in every if path not in keep and os.path.basename(path) not in pinned), key=os.path.getmtime)
+    total = sum(os.path.getsize(path) for path in every)
+    if days:
+        cut = (now or time.time()) - days * 86400
+        while files and os.path.getmtime(files[0]) < cut:
+            total -= os.path.getsize(files[0])
+            os.remove(files.pop(0))
     while files and total > keep_mb * 1e6:
         total -= os.path.getsize(files[0])
         os.remove(files.pop(0))
@@ -430,16 +438,17 @@ class Telemetry:
                 self.bridges[game["id"]] = Bridge(game["id"], game.get("processes", []), exe,
                                                   self.listeners[game["id"]].port, state)
 
-    def keep(self, keep_mb):
-        """Sets the megabytes of capture files kept, and removes the oldest files above it now."""
+    def keep(self, keep_mb, days=None, pinned=()):
+        """Sets the megabytes and days of capture files kept and the names always kept, and removes the files past
+        those limits now."""
         open_files = []
         for listener in self.listeners.values():
             if listener.capture:
-                listener.capture.keep_mb = keep_mb
+                listener.capture.keep_mb, listener.capture.days, listener.capture.pinned = keep_mb, days, set(pinned)
                 if listener.capture.file is not None:
                     open_files.append(listener.capture.path)
         if self.folder and os.path.isdir(self.folder):
-            trim(self.folder, keep_mb, open_files)
+            trim(self.folder, keep_mb, open_files, days, set(pinned))
 
     def start(self):
         for listener in self.listeners.values():

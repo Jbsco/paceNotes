@@ -29,7 +29,7 @@ def storage(panel, folder, now):
     doc["database"]["path"] = "~/.local/state/pace-notes/pace-notes.db"
     caps = doc["captures"]
     caps["files"] = [{"name": "%s-%s.pncap.gz" % (game, time.strftime("%Y%m%d-%H%M%S", time.localtime(now - back))), "game": game,
-                      "bytes": size, "at": now - back}
+                      "bytes": size, "at": now - back, "kept": back > 100000}
                      for game, back, size in (("acr", 900, 13644698), ("acr", 4200, 14181761), ("dr2", 90000, 9710233),
                                               ("acr", 176000, 15106749), ("acr", 181000, 14403384))]
     caps["bytes"] = sum(row["bytes"] for row in caps["files"])
