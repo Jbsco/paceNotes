@@ -84,6 +84,20 @@ try {
   check("a run's trace shows the seconds each incident cost", !!cost && cost.labels >= 1 && cost.rings >= 1
     && /Incidents cost about \d+\.\d s against the run of .*: \d+\.\d s for the (off|spin|roll)/.test(cost.facts), cost);
   check("stage chart marks a run's time without its incidents", !!cost && cost.without >= 1, cost && cost.without);
+  const shared = await read(`(() => { const by = {};
+    ui.doc.runs.filter((r) => ui.doc.traced[r.id] && r.finished).forEach((r) => { (by[r.stage] = by[r.stage] || new Set()).add(r.car); });
+    return Number(Object.keys(by).find((stage) => by[stage].size > 1)) || null; })()`);
+  if (shared) {
+    await choose("#pick-stage", shared);
+    await choose("#pick-car", 0);
+    await page.until(`document.querySelectorAll("#progress table tr").length > 2 && document.querySelectorAll("#trace .trace-head select option:checked").length === 2`);
+  }
+  const across = shared && await read(`{ rows: document.querySelectorAll("#progress table tr").length - 1,
+    fastest: [...document.querySelectorAll("#progress td.gap")].filter((el) => el.textContent === "fastest").length,
+    behind: [...document.querySelectorAll("#progress td.gap")].filter((el) => /^\\+\\d+\\.\\d{3} s, \\+\\d+\\.\\d %$/.test(el.textContent)).length,
+    cars: new Set([...document.querySelectorAll("#trace .trace-head select option:checked")].map((el) => el.textContent.replace(/^Against /, "").split(",")[0])).size }`);
+  check("one stage shows its cars side by side, and traces of two cars together", !!across && across.rows >= 2 && across.fastest === 1
+    && across.behind >= 1 && across.cars === 2, across);
 
   await press('[data-fold="notes"]');
   check("a section collapses", await read(`document.querySelector('[data-section="notes"]').classList.contains("folded")`), false);
