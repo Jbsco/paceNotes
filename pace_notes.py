@@ -1318,6 +1318,13 @@ def load_library(path=os.path.join(HERE, "library.json")):
                 or len(item["path"]) != 2 or not item["title"] or not item["text"]:
             raise ValueError("library item %r is not sound" % item.get("id"))
         seen.add(item["id"])
+    named = set()
+    for regimen in found.get("regimens", []):
+        if regimen["id"] in named or not regimen["title"] or not regimen["steps"] or str(regimen["level"]) not in found["levels"] \
+                or any(step not in seen for step in regimen["steps"]):
+            raise ValueError("library regimen %r is not sound" % regimen.get("id"))
+        named.add(regimen["id"])
+    found.setdefault("regimens", [])
     return found
 
 
