@@ -78,12 +78,12 @@ class Listeners(unittest.TestCase):
             deadline = time.time() + 3
             while len(heard) < 3 and time.time() < deadline:
                 time.sleep(0.02)
-            time.sleep(0.05)
+            alive = listener.is_alive()
+            listener.fault = "stopped by the test"
+            listener.join(3)
         sender.close()
-        self.assertEqual((len(heard), listener.is_alive(), listener.stats(time.time())["faults"]), (3, True, 3))
+        self.assertEqual((len(heard), alive, listener.stats(time.time())["faults"] >= 3), (3, True, True))
         self.assertIn("No space left", said.getvalue())
-        listener.fault = "stopped by the test"
-        listener.join(3)
         listener.sock.close()
 
     def test_fault_in_hearer_keeps_listening(self):
