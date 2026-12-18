@@ -5,6 +5,7 @@ import gzip
 import json
 import os
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -163,6 +164,23 @@ def bridge_commands(pid, exe, args, environ=read_environ, readlink=os.readlink, 
     return ways
 
 
+def shared_copy(exe, state, home=None):
+    """Path of the bridge program that a game's container can read: a copy under the state folder when it is outside the home folder."""
+    home = os.path.realpath(home or os.path.expanduser("~"))
+    real = os.path.realpath(exe)
+    if not state or not os.path.isfile(real) or real.startswith(home + os.sep):
+        return exe
+    copy = os.path.join(state, "bridge", os.path.basename(exe))
+    try:
+        source = os.stat(real)
+        if not os.path.exists(copy) or (os.stat(copy).st_mtime_ns, os.stat(copy).st_size) != (source.st_mtime_ns, source.st_size):
+            os.makedirs(os.path.dirname(copy), mode=0o700, exist_ok=True)
+            shutil.copy2(real, copy)
+    except OSError:
+        return exe
+    return copy
+
+
 class Bridge:
     """Starts the shared memory bridge while its game runs, and stops it after."""
 
@@ -269,8 +287,8 @@ class Telemetry:
             self.kinds[game["id"]] = want.get("kind")
             if want.get("kind") == "ac-shm":
                 self.followers[game["id"]] = recorder.Follower()
-                exe = os.path.expanduser(options.get("bridge") or os.path.join(checkout, "bridge", "build",
-                                                                               "pace-notes-bridge.exe"))
+                exe = shared_copy(os.path.expanduser(options.get("bridge") or os.path.join(
+                    checkout, "bridge", "build", "pace-notes-bridge.exe")), state)
                 self.bridges[game["id"]] = Bridge(game["id"], game.get("processes", []), exe,
                                                   self.listeners[game["id"]].port, state)
 
