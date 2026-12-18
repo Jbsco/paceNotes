@@ -16,6 +16,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import imports  # noqa: E402
 import pace_notes  # noqa: E402
 import sample  # noqa: E402
 
@@ -37,6 +38,21 @@ def storage(panel, folder, now):
     return doc
 
 
+def sources(state):
+    """Game files as a usual install finds them, with figures of the sample."""
+    day = time.strftime("%d %b %Y", time.localtime(state["now"]))
+    sittings = len([row for row in state["seat"] if row["start"]])
+    steam = "~/.local/share/Steam"
+    return {"sources": [
+        {"key": "acr.save", "label": "Assetto Corsa Rally save", "path": steam + "/" + imports.ACR_SAVE % "3917090", "from": "usual",
+         "set": False, "ok": True, "detail": "%d stage records, latest %s" % (len([run for run in state["runs"] if run["game"] == "acr"]), day)},
+        {"key": "steam_logs", "label": "Steam process logs", "path": steam + "/logs/gameprocess_log*.txt", "from": "usual", "set": False,
+         "ok": True, "detail": "3 log files, %d sittings of these games, latest %s" % (sittings, day)},
+        {"key": "steam_localconfig", "label": "Steam play time", "path": steam + "/userdata/*/config/localconfig.vdf", "from": "usual",
+         "set": False, "ok": True, "detail": "play time of Assetto Corsa Rally and DiRT Rally 2.0"}],
+        "steam": {"folders": [steam], "libraries": [steam]}}
+
+
 def build(out, version="", repository="", now=None):
     """Writes the site into out and returns the names of its data files."""
     os.makedirs(os.path.join(out, "data"), exist_ok=True)
@@ -54,7 +70,8 @@ def build(out, version="", repository="", now=None):
                                         "faults": 0, "capture": None, "bridge": "running inside the game's container"},
                                 "dr2": {"port": 20777, "packets": 0, "bytes": 0, "last": None, "rate": 0.0, "fault": None,
                                         "faults": 0, "capture": None, "bridge": None}})
-        files = {"state": state, "timing": panel.timing_rows(), "library": panel.library_view(), "storage": storage(panel, folder, state["now"])}
+        files = {"state": state, "timing": panel.timing_rows(), "library": panel.library_view(), "storage": storage(panel, folder, state["now"]),
+                 "sources": sources(state)}
         runs = {run["id"]: run for run in state["runs"]}
         pairs = {}
         for ident in state["traced"]:

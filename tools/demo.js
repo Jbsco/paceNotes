@@ -33,6 +33,7 @@
     if (path === "/timing") return answer(await file("timing"));
     if (path === "/api/library") return answer(await file("library"));
     if (path === "/api/storage") return answer(moved(await file("storage")));
+    if (path === "/api/sources") return answer(await file("sources"));
     const trace = path.match(/^\/api\/runs\/(\d+)\/trace$/);
     if (trace) return answer(await file("trace-" + trace[1]) || { error: "this run has no trace", fix: "choose a run with a Trace button" }, 200);
     if (path === "/api/heat") {
