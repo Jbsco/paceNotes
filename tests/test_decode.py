@@ -51,6 +51,8 @@ class Dr2(unittest.TestCase):
         on_stage = decode.dr2(dr2_packet(f1=83.5, f2=1500.0, f59=0.0, f60=1.0, f61=6000.0, f63=733.0, f64=83.8, f65=4.0))
         self.assertEqual((on_stage["finished_s"], on_stage["gears"]), (None, 4))
         self.assertEqual((round(on_stage["max_rpm"]), round(on_stage["idle_rpm"])), (7000, 800))
+        self.assertEqual(decode.dr2(dr2_packet(f48=3.0))["sector"], 3, "sectors passed on the stage")
+        self.assertIsNone(decode.dr2(dr2_packet(f48=-1.0))["sector"])
         done = decode.dr2(dr2_packet(f2=6000.1, f59=1.0, f60=1.0, f61=6000.0, f62=640.0378))
         self.assertAlmostEqual(done["finished_s"], 640.0378, places=3)
         between = decode.dr2(dr2_packet())
