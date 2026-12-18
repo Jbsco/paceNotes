@@ -176,12 +176,12 @@ class Bridges(unittest.TestCase):
         ways = telemetry.bridge_commands(7, "/b/bridge.exe", ["127.0.0.1", "20778"], environ=lambda pid: env,
                                          readlink=links.__getitem__,
                                          exists=lambda path: path in ("/lib/proton/files/bin/wine64", "/lib/proton/proton"))
-        self.assertEqual([way[0] for way in ways], ["inside the game's container", "with the game's Wine", "with proton run"])
+        self.assertEqual([way[0] for way in ways], ["inside the game's container", "with the game's Wine"],
+                         "every way starts the game's own Wine program, and none starts its launcher")
         self.assertEqual(ways[0][1][:7], ["nsenter", "-t", "7", "-U", "-m", "--preserve-credentials", "--"])
         self.assertEqual(ways[1][1], ["/lib/proton/files/bin/wine64", "/b/bridge.exe", "127.0.0.1", "20778"])
         self.assertEqual(ways[1][2], {"WINEPREFIX": "/prefix", "STEAM_COMPAT_DATA_PATH": "/data"},
                          "a child's own server connection and load settings are not passed on")
-        self.assertEqual(ways[2][2]["STEAM_COMPAT_DATA_PATH"], "/data")
 
 
 class Config(unittest.TestCase):
