@@ -1,12 +1,10 @@
 """Imports past sittings from Steam's process log and stage records from game saves."""
-import datetime
 import glob
 import json
 import math
 import os
 import re
 import struct
-import threading
 import time
 
 STEAM_LOG = re.compile(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] AppID (\d+) (adding|no longer tracking) PID (\d+)")

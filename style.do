@@ -1,10 +1,12 @@
 #!/bin/bash
-# Style gate: sources parse, markdown passes the prose gate, and tracked files pass a hygiene scan.
+# Style gate: sources parse and pass lint, markdown passes the prose gate, and tracked files pass a hygiene scan.
 exec >&2
 FAIL=0
 
-echo "== 1/3  Sources parse"
-for f in pace_notes.py telemetry.py imports.py decode.py recorder.py pace-notes tools/prose_check.py tests/*.py; do
+PY="pace_notes.py telemetry.py imports.py decode.py recorder.py pace-notes tools/prose_check.py tests/*.py"
+
+echo "== 1/4  Sources parse"
+for f in $PY; do
     python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read(), sys.argv[1])" "$f" || FAIL=1
 done
 if command -v node >/dev/null 2>&1; then
@@ -16,14 +18,22 @@ for f in install-service.sh bridge/build.sh style.do test.do verify.do; do
     bash -n "$f" || FAIL=1
 done
 
-echo "== 2/3  Prose gate"
+echo "== 2/4  Lint"
+if python3 -c "import pyflakes" >/dev/null 2>&1; then
+    # shellcheck disable=SC2086
+    python3 -m pyflakes $PY || FAIL=1
+else
+    echo "  pyflakes not found - Python sources not linted"
+fi
+
+echo "== 3/4  Prose gate"
 MD=$(git ls-files '*.md')
 if [ -n "$MD" ]; then
     # shellcheck disable=SC2086
     python3 tools/prose_check.py $MD || FAIL=1
 fi
 
-echo "== 3/3  Hygiene scan of tracked files"
+echo "== 4/4  Hygiene scan of tracked files"
 FILES=$(git ls-files | grep -v -E '^(LICENSE|style\.do)$')
 check () {
     # shellcheck disable=SC2086
