@@ -122,12 +122,17 @@ class Incidents(unittest.TestCase):
         now, clock, x, _ = self.feed(f, now, clock, x, 4)
         _, _, _, ended = drive(f, now, clock, 3, x=x, running=False)
         self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (1, 2, 1))
+        marks = ended[0]["incidents"]
+        self.assertEqual([kind for _, kind, _ in marks], ["roll", "spin", "spin", "off"], "each counted one is marked")
+        self.assertEqual(marks, sorted(marks), "in the order they came")
+        self.assertAlmostEqual(marks[0][0], 5.05, places=2, msg="at the stage clock of the first reading past 70 degrees")
 
     def test_no_attitude_counts_nothing(self):
         f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
         now, clock, x, ended = drive(f, now, clock, 10)
         now, clock, x, ended = drive(f, now, clock, 3, x=x, running=False)
         self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (None, None, None))
+        self.assertIsNone(ended[0]["incidents"])
 
 
 class Slips(unittest.TestCase):

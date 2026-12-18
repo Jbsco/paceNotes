@@ -33,13 +33,13 @@ class Follower:
                     "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
                     "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0,
                     "offs": 0, "spins": 0, "rolls": 0, "watched": False, "tilted": False,
-                    "spinning": False, "last_incident": -APART_S}
+                    "spinning": False, "last_incident": -APART_S, "incidents": []}
 
     def close(self, finished):
         run, self.run = self.run, None
         self.done = finished
         length = run["metres"]
-        counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls")}
+        counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls", "incidents")}
         return {"finished": finished, "start": run["start"], "time_ms": int(round(run["clock"] * 1000)),
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
                 "trace": run["trace"], **counts}
@@ -92,7 +92,8 @@ class Follower:
 
     def watch(self, now, reading, jump):
         """Counts rolls past 70 degrees, spins past 90 degrees above 30 km/h, and recoveries: a jump of over 10 m
-        while stopped. Each counts once, and 3 s after the last of any of them.
+        while stopped. Each counts once, and 3 s after the last of any of them. Each counted one is marked with its
+        stage clock, its kind and the distance driven.
         """
         run, tilt, slip, speed = self.run, reading.get("tilt"), reading.get("slip"), reading["speed_kmh"]
         if tilt is None and slip is None:
@@ -100,16 +101,23 @@ class Follower:
         run["watched"] = True
         apart = now - run["last_incident"] >= APART_S
         recovery = jump is not None and jump > RECOVERY_M and speed < RECOVERY_KMH
+
+        def count(kind, key):
+            run[key] += 1
+            run["incidents"].append([round(run["clock"] - run.get("penalty", 0.0), 3), kind, round(run["metres"], 1)])
+
         if recovery and apart:
-            run["offs"] += 1
+            count("off", "offs")
         if tilt is not None and not run["tilted"] and tilt > ROLL_DEG:
             run["tilted"] = True
-            run["rolls"] += 1 if apart or not recovery else 0
+            if apart or not recovery:
+                count("roll", "rolls")
         elif tilt is not None and run["tilted"] and tilt < UPRIGHT_DEG:
             run["tilted"] = False
         if slip is not None and not run["spinning"] and slip > SPIN_DEG and speed > SPIN_KMH and not run["tilted"]:
             run["spinning"] = True
-            run["spins"] += 1 if apart else 0
+            if apart:
+                count("spin", "spins")
         elif slip is None or slip < SPUN_DEG:
             run["spinning"] = False
         if recovery or run["tilted"] or run["spinning"]:
