@@ -160,6 +160,7 @@ def acr_selection(data):
     return found
 
 
+WEEKEND_AGE_S = 30 * 86400
 WEEKEND_RESULTS = b"RaceEventRallyWeekendResultsComponent\x00"
 WEEKEND_SETTINGS = b"RaceEventRaceSettingsRallyWeekendComponent\x00"
 PLAYER = "LOCAL_PLAYER"
@@ -378,10 +379,12 @@ class Importer:
             return stage["time_ms"] + stage["penalty_ms"]
 
         me = next((driver for driver in found["drivers"] if driver["name"] == PLAYER), None)
-        rally, done = None, 0
+        rally, done, last = None, 0, now - WEEKEND_AGE_S
         for leg, stage in enumerate(me["stages"] if me else [], 1):
-            run = store.one("SELECT * FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 AND at > ? "
-                            "ORDER BY at DESC", (game, stage["time_ms"], now - 86400))
+            run = rally and store.one("SELECT * FROM runs WHERE rally = ? AND leg = ? AND abs(time_ms - ?) <= 2",
+                                      (rally, leg, stage["time_ms"]))
+            run = run or store.one("SELECT * FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 "
+                                   "AND at > ? ORDER BY at DESC", (game, stage["time_ms"], last))
             if not run or (leg > 1 and rally is None):
                 break
             if leg == 1:
