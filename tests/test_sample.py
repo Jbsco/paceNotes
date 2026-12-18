@@ -96,5 +96,20 @@ class Demos(unittest.TestCase):
                 self.assertTrue(any(row["key"] == "reload_s" for row in json.load(fh)))
 
 
+class Drive(unittest.TestCase):
+    def test_invented_drive_reads_as_a_game_sends_it(self):
+        import decode
+        import drive
+        rows, metres = sample.invented_drive(seconds=5.0)
+        self.assertEqual((len(rows), [row[0] for row in rows[:3]]), (500, [0.0, 10.0, 20.0]))
+        row = rows[250]
+        got = decode.dr2(drive.datagram(row, metres))
+        self.assertEqual((got["gear"], got["laps"], round(got["rpm"]), round(got["max_rpm"])), (row[5], 2, row[2], 6500))
+        for key, value in (("speed_kmh", row[1]), ("throttle", row[3]), ("brake", row[4]), ("stage_time", row[6]),
+                           ("progress", row[7])):
+            self.assertAlmostEqual(got[key], value, places=3, msg=key)
+        self.assertIsNone(got["finished_s"])
+
+
 if __name__ == "__main__":
     unittest.main()
