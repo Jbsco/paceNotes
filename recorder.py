@@ -33,7 +33,7 @@ class Follower:
                     "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
                     "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0,
                     "offs": 0, "spins": 0, "rolls": 0, "watched": False, "tilted": False,
-                    "spinning": False, "last_incident": -APART_S, "incidents": []}
+                    "spinning": False, "last_incident": -APART_S, "incidents": [], "names": reading.get("names")}
 
     def close(self, finished):
         run, self.run = self.run, None
@@ -42,7 +42,7 @@ class Follower:
         counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls", "incidents")}
         return {"finished": finished, "start": run["start"], "time_ms": int(round(run["clock"] * 1000)),
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
-                "trace": run["trace"], **counts}
+                "trace": run["trace"], "names": run.get("names"), **counts}
 
     def expire(self, now, quiet_s):
         """Ends an open run as not finished when no reading came for quiet_s seconds."""
@@ -56,6 +56,8 @@ class Follower:
         run = self.run
         if run is not None:
             run["seen"] = now
+            if reading.get("names"):
+                run["names"] = reading["names"]
         if run is None:
             if clock is None or clock <= 0:
                 self.done = False

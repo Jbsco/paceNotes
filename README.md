@@ -99,7 +99,9 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 
 `GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
 
-For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. Car and stage come from the game's saved record of that run. Without one, the stage comes from earlier runs whose traces start and end at the same places, and the car from the last car named in the save. `POST /api/replay` reads a kept capture again. A run it adds names that capture, with placeholders for car and stage.
+For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. Car and stage come from the game's saved record of that run. Without one, the stage comes from earlier runs whose traces start and end at the same places, else the last stage named in the save. The car comes from the game's shared memory, else the last car named in the save.
+
+Where no save is found, a stage that no earlier run matches is named for the place shared memory gives, such as "Unknown stage at Wales Banc Gwyn". Once renamed, it keeps that place's later runs. `POST /api/replay` reads a kept capture again. A run it adds names that capture and takes car and place from it.
 
 DiRT Rally 2.0 reports each finish with its time, and the service logs that run with its trace. Time that the game adds on the way, such as 10 s for a jump start, is kept as a penalty apart from the driven time. The game also counts the sectors a car has passed, and a run keeps the driven time at each new sector as its splits.
 

@@ -141,5 +141,22 @@ class Live(unittest.TestCase):
         self.assertEqual(found["dr2"]["reading"]["gear"], "2")
 
 
+def static_page(car, place):
+    body = bytearray(400)
+    body[68:68 + 2 * len(car)] = car.encode("utf-16-le")
+    body[134:134 + 2 * len(place)] = place.encode("utf-16-le")
+    return page(b"s", bytes(body))
+
+
+class AcrNames(unittest.TestCase):
+    def test_car_and_place_from_static_page(self):
+        self.assertEqual(decode.acr_names(static_page("Mini Cooper S 1275", "Wales Banc Gwyn")),
+                         ("Mini Cooper S 1275", "Wales Banc Gwyn"))
+        self.assertEqual(decode.acr_names(static_page("Alpine A110", "")), ("Alpine A110", None))
+        self.assertIsNone(decode.acr_names(static_page("", "")), "a menu names nothing")
+        self.assertIsNone(decode.acr_names(page(b"s", b"\0" * 100)), "a short page names nothing")
+        self.assertIsNone(decode.acr_names(None))
+
+
 if __name__ == "__main__":
     unittest.main()

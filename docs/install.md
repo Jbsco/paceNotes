@@ -105,7 +105,7 @@ Nothing is set in the game. While it runs under Proton, the service starts its b
 2. If Telemetry reads "bridge program is not built", install zig and run `./install-service.sh` again. An AUR install has that program already.
 3. If Telemetry reads "bridge could not reach the game", read `~/.local/state/pace-notes/bridge.log`. It records each start and its result.
 
-Car and stage of a run come from the game's save, found in the Steam library that has the game. Its layout was read from game version 0.7, and a save that no longer matches gives no rows. If Settings shows a cross beside the save under Game files, give its path there: `steamapps/compatdata/3917090/pfx/drive_c/users/steamuser/AppData/Local/acr/Saved/SaveGames/PlayerDataSaveSlot.sav` in that library.
+Car and stage of a run come from the game's save, found in the Steam library that has the game. Its layout was read from game version 0.7, and a save that no longer matches gives no rows. If Settings shows a cross beside the save under Game files, give its path there: `steamapps/compatdata/3917090/pfx/drive_c/users/steamuser/AppData/Local/acr/Saved/SaveGames/PlayerDataSaveSlot.sav` in that library. Without a save, a run still gets its car by name and a stage named for its place.
 
 ## DiRT Rally 2.0
 
