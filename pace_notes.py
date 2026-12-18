@@ -373,7 +373,10 @@ class Panel:
         return value
 
     def resolve(self, table, game, ref, required=True):
-        """A car or stage row from its id, its full name, or text that only one name of that game contains."""
+        """A car or stage row from its id, its full name, or text that only one name of that game contains.
+
+        Digits that are no row's id match a name only as a whole number in it, so an old id finds nothing.
+        """
         what = table[:-1]
         if ref is None or ref == "":
             if required:
@@ -384,7 +387,9 @@ class Panel:
         found = [row for row in rows if row["id"] == int(text)] if text.isdigit() else []
         if not found:
             found = [row for row in rows if row["name"].lower() == text.lower()]
-        if not found:
+        if not found and text.isdigit():
+            found = [row for row in rows if re.search(r"(?<!\d)%s(?!\d)" % text, row["name"])]
+        elif not found:
             found = [row for row in rows if text.lower() in row["name"].lower()]
         if len(found) == 1:
             return found[0]
