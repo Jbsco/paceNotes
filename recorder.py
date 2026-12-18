@@ -117,6 +117,7 @@ class LapFollower(Follower):
                 self.begin(now, reading)
                 self.run.update(penalty=0.0, seen=now, shown=None, start=now - clock, signature={
                     key: reading.get(key) for key in ("length", "max_rpm", "idle_rpm", "gears")})
+                self.run["signature"]["start_z"] = (reading.get("position") or (None, None, None))[2]
             return None
         if done:
             run["shown"] = int(done * 1000 + 1e-6)

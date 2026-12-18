@@ -1,5 +1,6 @@
 """Decoders of a few telemetry fields for the live strip, each range checked."""
 import re
+import math
 import struct
 
 GEARS_DR2 = {-1: "R", 0: "N"}
@@ -10,6 +11,9 @@ def plausible(reading, limits):
     return all(lo <= reading[key] <= hi for key, (lo, hi) in limits.items() if reading.get(key) is not None)
 
 
+RPM = 60 / (2 * math.pi)
+
+
 def dr2(data):
     """Live values from a DiRT Rally 2.0 UDP packet sent with extradata 3, or None."""
     if len(data) < 256:
@@ -18,11 +22,11 @@ def dr2(data):
     length = f[61]
     reading = {
         "finished_s": f[62] if f[60] >= 1 and f[59] >= f[60] and f[62] > 0 else None,
-        "idle_rpm": f[64] * 10, "gears": int(round(f[65])),
+        "idle_rpm": f[64] * RPM, "gears": int(round(f[65])),
         "stage_time": f[1], "distance": f[2], "length": length if length > 0 else None,
         "speed_kmh": f[7] * 3.6, "throttle": f[29], "steer": f[30], "brake": f[31], "clutch": f[32],
-        "gear": GEARS_DR2.get(int(round(f[33])), str(int(round(f[33])))), "rpm": f[37] * 10,
-        "max_rpm": f[63] * 10 if f[63] > 0 else None,
+        "gear": GEARS_DR2.get(int(round(f[33])), str(int(round(f[33])))), "rpm": f[37] * RPM,
+        "max_rpm": f[63] * RPM if f[63] > 0 else None,
         "progress": max(0.0, min(1.0, f[2] / length)) if length > 0 else None, "status": None,
         "position": (f[4], f[5], f[6]),
     }

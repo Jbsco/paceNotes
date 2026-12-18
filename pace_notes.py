@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import imports  # noqa: E402
+import names_dr2  # noqa: E402
 import recorder  # noqa: E402
 import telemetry  # noqa: E402
 import update  # noqa: E402
@@ -40,6 +41,7 @@ DEFAULT_CONFIG = {
     "steam_logs": "~/.local/share/Steam/logs/gameprocess_log*.txt",
     "telemetry": {"capture": True, "keep_mb": 2000, "bridge": ""},
 }
+DR2_APP = "690790"
 TIMING = [
     ("reload_s", "Page", "Reload data", "s", 5, 1, 600, "How often an open page asks for new rows. Default 5 s."),
     ("watch_s", "Seat time", "Look for a running game", "s", 15, 2, 300,
@@ -695,11 +697,15 @@ class Panel:
             sign = ended.get("signature") or {}
             if sign.get("length"):
                 km = sign["length"] / 1000
-                stage = self.importer.named("stages", game, "length-%d" % round(sign["length"]), "Stage of %.2f km" % km,
-                                            {"km": round(km, 3)})
                 engine = (round(sign.get("max_rpm") or 0), round(sign.get("idle_rpm") or 0), sign.get("gears") or 0)
-                car = self.importer.named("cars", game, "engine-%d-%d-%d" % engine,
-                                          "Car of %d rpm and %d gears" % (engine[0], engine[2]), {})
+                listed = str(self.games.get(game, {}).get("steam_app")) == DR2_APP
+                where = names_dr2.stage(sign["length"], sign.get("start_z")) if listed else None
+                model = names_dr2.car(*engine) if listed else None
+                stage = self.importer.named("stages", game, "listed-" + " ".join(where) if where else "length-%d" % round(sign["length"]),
+                                            where[1] if where else "Stage of %.2f km" % km,
+                                            {"km": round(km, 3), "location": where[0] if where else None})
+                car = self.importer.named("cars", game, "listed-" + model if model else "engine-%d-%d-%d" % engine,
+                                          model or "Car of %d rpm and %d gears" % (engine[0], engine[2]), {})
             elif chosen:
                 car, stage = chosen
             else:
