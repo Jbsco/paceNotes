@@ -39,10 +39,10 @@ def acr(physics, graphics):
     steer, speed = struct.unpack_from("<ff", p, 24)
     reading = {"throttle": gas, "brake": brake, "gear": {0: "R", 1: "N"}.get(gear, str(gear - 1)), "rpm": rpm,
                "steer": steer, "speed_kmh": speed, "stage_time": None, "status": None, "progress": None,
-               "length": None, "distance": None, "max_rpm": None, "clutch": None, "position": None}
+               "length": None, "distance": None, "max_rpm": None, "clutch": None, "position": None, "packet": None}
     if graphics and len(graphics) >= 12 + 160:
         g = graphics[12:]
-        status, = struct.unpack_from("<i", g, 4)
+        reading["packet"], status = struct.unpack_from("<ii", g, 0)
         current_ms, = struct.unpack_from("<i", g, 140)
         distance, = struct.unpack_from("<f", g, 156)
         reading["status"] = {1: "replay", 2: "live", 3: "pause"}.get(status)
