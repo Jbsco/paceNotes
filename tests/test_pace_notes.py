@@ -65,7 +65,9 @@ class Versions(unittest.TestCase):
             with open(os.path.join(folder, "VERSION"), "w", encoding="utf-8") as fh:
                 fh.write("v0.1.4\n")
             self.assertEqual(pace_notes.release_version(folder), "v0.1.4")
-        self.assertEqual(panel().state()["version"], pace_notes.release_version())
+        shown = panel()
+        self.addCleanup(shown.store.db.close)
+        self.assertEqual(shown.state()["version"], pace_notes.release_version())
 
 
 class Rows(unittest.TestCase):
