@@ -320,7 +320,7 @@ class Store:
                                     ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
                                     ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
-                                    ("traces", "incidents", "TEXT")):
+                                    ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -533,7 +533,8 @@ class Panel:
             "difficulty": clean(body, "difficulty", 80), "focus": clean(body, "focus", 200),
             "rally": rally["id"] if rally else None, "leg": count(body, "leg", 1, 999),
             "penalty_ms": parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None,
-            "note": clean(body, "note", 600), "who": who, "created": time.time()}
+            "note": clean(body, "note", 600), "who": who, "created": time.time(),
+            "step": self.step_of(body, game, car["id"])}
         if not body.get("again") and values["finished"]:
             twin = self.store.one(
                 "SELECT id FROM runs WHERE game = ? AND car = ? AND stage = ? AND finished = ? AND time_ms IS ? "
@@ -542,6 +543,30 @@ class Panel:
                 raise Problem("this run is already recorded as row %d" % twin["id"],
                               "send again=true (command: --again) to record it a second time", 409)
         return self.row("runs", self.store.insert("runs", values))
+
+    def step_for(self, game, car):
+        """The plan's first active step that fits a run's game and car, or None."""
+        found = self.store.one("SELECT id FROM plan WHERE status = 'active' AND (game IS NULL OR game = ?) AND "
+                               "(car IS NULL OR car = ?) ORDER BY pos, id", (game, car))
+        return found["id"] if found else None
+
+    def step_of(self, body, game, car):
+        """A run's plan step from a request: a step's id, none, or left out for the active step that fits."""
+        given = body.get("step")
+        if given in (None, ""):
+            return self.step_for(game, car)
+        if str(given).strip().lower() == "none":
+            return None
+        return self.row("plan", given)["id"]
+
+    def set_step(self, ident, body):
+        """Names the plan step a run was driven for, or none."""
+        run = self.row("runs", ident)
+        if body.get("step") in (None, ""):
+            raise Problem("step is missing", "send step as a plan step's id, or none")
+        step = self.step_of(body, run["game"], run["car"])
+        self.store.write("UPDATE runs SET step = ? WHERE id = ?", (step, run["id"]))
+        return self.row("runs", run["id"])
 
     def add_seat(self, body, who):
         game = self.game(body)
@@ -965,6 +990,8 @@ class Panel:
             self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (gone, time.time()))
         if table == "lessons":
             self.store.write("DELETE FROM completions WHERE item = ?", ("own-%d" % row["id"],))
+        if table == "plan":
+            self.store.write("UPDATE runs SET step = NULL WHERE step = ?", (row["id"],))
         if table == "runs":
             self.store.write("DELETE FROM traces WHERE run = ?", (row["id"],))
             self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % row["id"],))
@@ -1034,8 +1061,9 @@ class Panel:
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
                 "penalty_ms": ended.get("penalty_ms") or None,
                 "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"),
-                "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry", "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
-                "created": now})
+                "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry",
+                "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
+                "created": now, "step": None if capture else self.step_for(game, car)})
         marks = None if ended.get("incidents") is None else json.dumps(ended["incidents"])
         if ended["trace"] and not store.one("SELECT run FROM traces WHERE run = ?", (run,)):
             store.insert("traces", {"run": run, "data": recorder.pack(ended["trace"]), "metres": ended["metres"],
@@ -1420,12 +1448,13 @@ class Panel:
                 "/api/stages": "game, name; optional location, km, surface, note",
                 "/api/runs": "game, car, stage, time (text, or 'dnf'); optional at, position, field, ref, offs, spins, "
                              "rolls, abs, tcs, gears (%s), conditions, difficulty, focus, rally, leg, penalty, note, "
-                             "again" % "/".join(GEARS),
+                             "again, step (a plan step's id, or none; left out, the plan's first active step that fits)" % "/".join(GEARS),
                 "/api/seat": "game, minutes; optional at (start), undated (true for a total with no days), source "
                              "(%s), note" % "/".join(SEAT_SOURCES),
                 "/api/changes": "kind (%s), area, now; optional was, game, car, why, at" % "/".join(CHANGE_KINDS),
                 "/api/runs/ID/counts": "offs, spins and rolls as a person counted them, one or more; optional note, added "
                                        "to the run's own",
+                "/api/runs/ID/step": "step: the plan step the run was driven for, by its id, or none",
                 "/api/changes/ID/verdict": "verdict (%s, or none to clear); optional note" % "/".join(VERDICTS),
                 "/api/runs/ID/rally": "rally (an id, or none to take the run out); optional leg (next one when left "
                                       "out), penalty",
@@ -1660,6 +1689,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.set_verdict(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "counts":
             return self.answer(200, panel.set_counts(parts[3], body))
+        if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "step":
+            return self.answer(200, panel.set_step(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "rally":
             return self.answer(200, panel.set_run_rally(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "rallies"] and parts[4] == "place":

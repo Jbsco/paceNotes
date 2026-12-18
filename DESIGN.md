@@ -422,3 +422,9 @@ A trace row counts as going backwards when the car moves at 2 km/h or more in re
 In ten Assetto Corsa Rally captures, reverse gear came up only with the car standing still, in menus and at the start, so the panel's runs so far count none. Traces from before D40 have no heading, so only reverse gear counts for them.
 
 The trace's summary says how often and how far the car went backwards, where it did. The look back has a Backwards column, and `pace-notes lookback` prints it. The sample data backs each car out of its offs in reverse gear, so the demo shows the count.
+
+## D50. Runs name their plan step (2026-12-18)
+
+Each run keeps the plan step it was driven for in `runs.step`. A new run from telemetry, or one logged by hand with no step given, names the plan's first active step whose game and car fit it, or a step that names neither. A run read back from a capture names none, since it was driven before. A person chooses another step or none in Log a run, with a run's Step button or with `pace-notes run step`. Deleting a step leaves its runs with none.
+
+A step without a car or stage counted every run of its game before, so a drill for any car had no calendar of its own. Once any run names such a step, its calendar counts only the runs that name it. Steps with a car or a stage count their runs as before, and runs that name them too. We chose this so a general drill gains a calendar as soon as runs are driven for it, with no change to the calendars of steps that name a car.

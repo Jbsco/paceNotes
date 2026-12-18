@@ -47,6 +47,8 @@ On the page, "Log a run" records one stage run: game, car, stage, time, and offs
 
 Each plan step that names a game or a car shows a small calendar of its runs by day. Its Runs button sets which runs count: a stage, every run or only finished or clean ones, runs under a time, and runs since the step was added. A step from the library counts from when it was added, and some count only clean or finished runs. `pace-notes plan runs` sets the same.
 
+Each run names the plan step it was driven for. A new run, from telemetry or logged by hand, names the plan's first active step that fits its game and car. Log a run has a Plan step field to choose another or none, and a run's Step button or `pace-notes run step` changes it later. A step without a car counts the runs that name it, once any do, so it gets a calendar of its own.
+
 The plan's Library button opens the included lessons, drills and setup lessons, from first drives to realistic training. They are grouped in categories that fold, with filters for level and kind and a search. Each item says what to do and when to move on, and Add to plan makes it a step. `pace-notes library` lists them, and `pace-notes plan lesson ID` adds one. They are kept in `library.json`, and [Included library](docs/library.md) lists every item and regimen with what it asks.
 
 New item adds one of your own, in any category. Move puts any item in another category, and Put back returns it. Hide keeps an item out of the list until the Hidden box shows it again. `pace-notes library add`, `edit`, `move`, `hide` and `unhide` do the same.

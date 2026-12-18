@@ -171,6 +171,15 @@ function countsButton(run) {
       { key: "note", label: "Note", type: "area", help: "Added to the run's own note." },
     ], (v) => call("/api/runs/" + run.id + "/counts", trimmed(v)), "Save counts") });
 }
+const stepLabel = (step) => step.title + (step.status === "active" ? "" : step.status === "done" ? ", done" : ", to do");
+function stepButton(run) {
+  const named = run.step ? ui.doc.plan.find((step) => step.id === run.step) : null;
+  return h("button", { class: "quiet write", type: "button", text: "Step", title: named ? "Plan step: " + named.title : "No plan step",
+    onclick: () => openForm("Plan step of this run", [
+      { key: "step", label: "Plan step", type: "select", value: run.step || "none", options: [["none", "No step"]]
+        .concat(ui.doc.plan.filter((step) => !step.game || step.game === run.game).map((step) => [step.id, stepLabel(step)])) },
+    ], (v) => call("/api/runs/" + run.id + "/step", { step: v.step }), "Save step") });
+}
 function delButton(table, id, after) {
   const button = h("button", { class: "del", type: "button", text: "Delete", title: "Remove this row" });
   let timer = null;
@@ -1298,28 +1307,33 @@ function renderRuns() {
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
-      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, countsButton(run), delButton("runs", run.id))),
+      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, countsButton(run), stepButton(run), delButton("runs", run.id))),
       note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 8, text: note })) : null];
     }),
     all.length > rows.length ? h("tr", {}, h("td", { colspan: 9 }, h("button", { type: "button",
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
 }
 
-// Runs that fill a plan step's calendar, by its game, car and setting, or null for a step that names none.
+// Runs that fill a plan step's calendar. A step without a car or stage counts the runs that name it once any do, else
+// the runs of its game. Other steps count the runs of their car and stage, and the runs that name them. Null for a
+// step that names nothing and that no run names.
 function stepRuns(item) {
-  const which = item.which ? JSON.parse(item.which) : {};
-  if (!item.game && !item.car && !which.stage) return null;
-  return ui.doc.runs.filter((run) => (!item.game || run.game === item.game) && (!item.car || run.car === item.car)
-    && (!which.stage || run.stage === which.stage) && (which.runs !== "finished" || run.finished)
+  const which = item.which ? JSON.parse(item.which) : {}, own = !item.car && !which.stage;
+  const named = ui.doc.runs.some((run) => run.step === item.id), filtered = !(own && named) && (item.game || item.car || which.stage);
+  if (!filtered && !named) return null;
+  return ui.doc.runs.filter((run) => (run.step === item.id || (filtered && (!item.game || run.game === item.game)
+    && (!item.car || run.car === item.car) && (!which.stage || run.stage === which.stage))) && (which.runs !== "finished" || run.finished)
     && (which.runs !== "clean" || (run.finished && incidents(run) === 0))
     && (!which.under_ms || (run.finished && run.time_ms < which.under_ms)) && (which.since !== "added" || run.at >= item.created));
 }
 function stepRunsText(item, cars, stages) {
-  const which = item.which ? JSON.parse(item.which) : {};
+  const which = item.which ? JSON.parse(item.which) : {}, own = !item.car && !which.stage;
+  const named = ui.doc.runs.some((run) => run.step === item.id), filtered = !(own && named) && (item.game || item.car || which.stage);
   return "Counts " + ({ finished: "finished runs", clean: "clean runs" }[which.runs] || "runs")
-    + (item.car ? " in the " + cars.get(item.car).name : item.game ? " of " + gameName(item.game) : "")
-    + (which.stage ? " on " + stages.get(which.stage).name : "") + (which.under_ms ? " under " + fmtMs(which.under_ms) : "")
-    + (which.since === "added" ? " since this step was added" : "");
+    + (filtered ? "" : " that name this step")
+    + (!filtered ? "" : item.car ? " in the " + cars.get(item.car).name : item.game ? " of " + gameName(item.game) : "")
+    + (which.stage ? " on " + stages.get(which.stage).name : "") + (filtered && named ? ", and runs that name this step" : "")
+    + (which.under_ms ? ", under " + fmtMs(which.under_ms) : "") + (which.since === "added" ? ", since this step was added" : "");
 }
 function runsButton(item) {
   const which = item.which ? JSON.parse(item.which) : {};
@@ -1547,6 +1561,10 @@ function formRun(rally) {
       options: [["", "Not recorded"], ["auto", "Automatic"], ["sequential", "Sequential"], ["h-pattern", "H pattern"], ["paddles", "Paddles"]] },
     { key: "conditions", label: "Conditions", more: true, help: "Such as dry, wet or night. Empty means not recorded." },
     { key: "difficulty", label: "Difficulty", more: true, value: last.difficulty || "", help: "Opponent and realism settings. Starts as your last run's." },
+    { key: "step", label: "Plan step", type: "select", more: true, value: "",
+      options: (v) => [["", "The active step that fits"]].concat(ui.doc.plan.filter((step) => !step.game || step.game === v.game)
+        .map((step) => [step.id, stepLabel(step)]), [["none", "No step"]]),
+      help: "Left as it is, the run names the plan's first active step for its game and car." },
     { key: "leg", label: "Leg", type: "number", more: !rally, value: nextLeg, show: () => !!rally, help: "This stage's place in the rally's order." },
     { key: "penalty", label: "Penalty", more: !rally, show: () => !!rally, help: "Time added on this stage, such as 0:10. Empty means none." },
   ], async (v) => {
@@ -1562,7 +1580,7 @@ function formRun(rally) {
     const run = await call("/api/runs", trimmed({ game: v.game, car, stage, time: v.time, at: v.at, offs: v.offs, spins: v.spins,
       rolls: v.rolls, focus: v.focus, note: v.note, position: v.position, field: v.field, ref: v.ref, abs: v.abs, tcs: v.tcs,
       gears: v.gears, conditions: v.conditions, difficulty: v.difficulty, rally: rally ? rally.id : "", leg: rally ? v.leg : "",
-      penalty: rally ? v.penalty : "" }));
+      penalty: rally ? v.penalty : "", step: v.step }));
     ui.stage = run.stage;
     ui.car = run.car;
   }, "Save run");
