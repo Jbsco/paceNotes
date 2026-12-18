@@ -203,3 +203,11 @@ A checkout is compared with `main` of its origin after a fetch. A click moves it
 A package install cannot replace its own files, since that needs root. Its package writes a `SOURCE` file that names it, and the service asks the AUR for that package's version. The page shows the update command. Once the files on disk have another version than the running service, it runs again in place.
 
 The state document has the service's start time. An open page loads again when that time changes, so page and service stay one version.
+
+## D28. Every run of a stage at once (2026-12-17)
+
+The trace frame has a switch between one run and all runs. All runs means every traced run of that stage in that car, since times in another car say little about a line.
+
+The stage is cut into 100 m stretches. Each stretch has its best time over those runs and its typical time, which is their median. A median leaves one crash out, so a tall bar marks a stretch that costs time run after run. Runs that did not finish count for each stretch they reached.
+
+The best times of every stretch add up to a time that no run has set yet. The frame shows it beside the best run's time, with the three stretches that have most to gain.
