@@ -480,3 +480,15 @@ The Storage dialog's Keeping part adds two limits, both off until a person sets 
 A stage and car's fastest run keeps its whole trace, since All runs and the costs of incidents measure against it. Runs with incident marks keep theirs too, so their costs stay as measured. Either box can be cleared. Before a trace is thinned, the figures of its whole rows go in `traces.figures`, so its summary and the look back stay as they were. Its kept costs are cleared, to be worked out again from what is left.
 
 Saving shows how many captures go and how many traces are thinned now, with their sizes, and asks first. Thinning cannot be undone. The settings go in `storage.json` with the size limit and the kept captures, a backup includes them, and the service applies them a minute after it starts and every six hours.
+
+## D57. Game files in any Steam library (2026-12-18)
+
+The AC Rally save, Steam's process logs and its play time file were read at fixed paths under `~/.local/share/Steam`. A game in a second library folder, often on another drive, or Steam installed from Flatpak or Snap, left them unread with no sign of why.
+
+The service now looks for each file in order: a path set on the page, then the config's path where it finds a file. After those come every Steam folder under the home folder (native, Flatpak and Snap) and every library that its `libraryfolders.vdf` names. The save comes from the library that has the game, the newest where several do.
+
+A path set on the page is used whether or not it reads, so a wrong one shows as wrong in place of being passed over. An empty `steam_logs` or `steam_localconfig` in config turns that file off, and the search with it.
+
+Settings lists each file under Game files with a check mark or a cross, where its path came from, and what was read: stage records with the latest date, log files with sittings, or games with play time. A save must begin with Unreal's `GVAS` header to count. A path can be checked before it is used, and Find it again goes back to the search. Paths set there go in `sources.json` beside the database, since the page writes nothing into the config file. `GET` and `POST /api/sources` and `pace-notes sources` do the same.
+
+Only the running service searches the home folder. Panels made in tests search nothing unless a test gives them a folder, so no test reads a person's own files.
