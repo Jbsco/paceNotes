@@ -158,6 +158,27 @@ class Importer(unittest.TestCase):
         self.assertEqual(self.panel.listing("runs", {}), [], "a deleted import stays deleted")
         self.assertEqual([r for r in self.panel.listing("seat", {}) if r["source"] == "steam-log"], [])
 
+    def test_fault_in_one_pass_is_tried_again(self):
+        named, calls = self.importer.named, []
+
+        def once(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise RuntimeError("store busy")
+            return named(*args)
+
+        self.importer.named = once
+        with self.assertRaises(RuntimeError):
+            self.importer.saves(time.time())
+        self.assertEqual(self.importer.saves(time.time()), 1, "a save that was not stored is read again")
+
+    def test_steam_remainder_deleted_by_hand_stays_out(self):
+        self.importer.tick(time.time())
+        rest = [row for row in self.panel.listing("seat", {}) if row["source"] == "steam-rest"]
+        self.panel.delete({"table": "seat", "id": rest[0]["id"]})
+        self.importer.tick(time.time())
+        self.assertEqual([row for row in self.panel.listing("seat", {}) if row["source"] == "steam-rest"], [])
+
     def test_rows_deleted_by_hand_stay_deleted(self):
         day2 = time.mktime(time.strptime("2026-01-02 10:00:00", "%Y-%m-%d %H:%M:%S"))
         mine = self.panel.add_seat({"game": "acr", "minutes": 5, "at": day2 + 300}, "test")
@@ -173,6 +194,11 @@ class Importer(unittest.TestCase):
         starts = [row["start"] for row in self.panel.listing("seat", {}) if row["source"] == "steam-log"]
         self.assertEqual(starts, [day2 - 86400], "the logged session under a deleted sitting is not brought in")
         self.assertEqual(self.panel.listing("runs", {}), [], "the save record of a deleted run is not brought in")
+        for car in self.panel.listing("cars", {}):
+            self.panel.delete({"table": "cars", "id": car["id"]})
+        self.importer.save_stamp.clear()
+        self.importer.tick(time.time())
+        self.assertEqual(self.panel.listing("runs", {}), [], "nor after its car row is deleted too")
 
     def test_stage_named_by_hand_stays_separate(self):
         self.panel.add_stage({"game": "acr", "name": "Hafren North"}, "test")

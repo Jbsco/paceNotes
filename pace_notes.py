@@ -111,6 +111,8 @@ def load_config(path=None):
             given = json.load(fh)
         if not isinstance(given, dict):
             raise ValueError("%s: top level is not an object" % path)
+        if isinstance(given.get("telemetry"), dict):
+            given["telemetry"] = dict(config["telemetry"], **given["telemetry"])
         config.update(given)
     port = config.get("port")
     if not isinstance(port, int) or not 1024 <= port <= 65535:
@@ -373,7 +375,10 @@ class Panel:
         return value
 
     def resolve(self, table, game, ref, required=True):
-        """A car or stage row from its id, its full name, or text that only one name of that game contains."""
+        """A car or stage row from its id, its full name, or text that only one name of that game contains.
+
+        Digits that are no row's id match a name only as a whole number in it, so an old id finds nothing.
+        """
         what = table[:-1]
         if ref is None or ref == "":
             if required:
@@ -384,7 +389,9 @@ class Panel:
         found = [row for row in rows if row["id"] == int(text)] if text.isdigit() else []
         if not found:
             found = [row for row in rows if row["name"].lower() == text.lower()]
-        if not found:
+        if not found and text.isdigit():
+            found = [row for row in rows if re.search(r"(?<!\d)%s(?!\d)" % text, row["name"])]
+        elif not found:
             found = [row for row in rows if text.lower() in row["name"].lower()]
         if len(found) == 1:
             return found[0]
@@ -467,7 +474,7 @@ class Panel:
             "rally": rally["id"] if rally else None, "leg": count(body, "leg", 1, 999),
             "penalty_ms": parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None,
             "note": clean(body, "note", 600), "who": who, "created": time.time()}
-        if not body.get("again"):
+        if not body.get("again") and values["finished"]:
             twin = self.store.one(
                 "SELECT id FROM runs WHERE game = ? AND car = ? AND stage = ? AND finished = ? AND time_ms IS ? "
                 "AND abs(at - ?) < 43200", (game, car["id"], stage["id"], values["finished"], time_ms, at))
@@ -539,10 +546,9 @@ class Panel:
         run = self.row("runs", ident)
         given = body.get("rally")
         if given in (None, "") or str(given).strip().lower() == "none":
-            self.store.write("UPDATE runs SET rally = NULL, leg = NULL, penalty_ms = NULL WHERE id = ?", (run["id"],))
+            self.store.write("UPDATE runs SET rally = NULL, leg = NULL WHERE id = ?", (run["id"],))
             self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", ("leg:%d" % run["id"], time.time()))
             return self.row("runs", run["id"])
-        self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % run["id"],))
         rally = self.row("rallies", given)
         if rally["game"] != run["game"]:
             raise Problem("rally %d belongs to game %s" % (rally["id"], rally["game"]),
@@ -551,9 +557,12 @@ class Panel:
         if leg is None:
             last = self.store.one("SELECT max(leg) AS leg FROM runs WHERE rally = ? AND id != ?", (rally["id"], run["id"]))
             leg = (last["leg"] or 0) + 1
-        penalty = parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None
+        penalty = run["penalty_ms"]
+        if "penalty" in body:
+            penalty = parse_time_ms(body["penalty"], "penalty") if body["penalty"] not in (None, "") else None
         self.store.write("UPDATE runs SET rally = ?, leg = ?, penalty_ms = ? WHERE id = ?",
                          (rally["id"], leg, penalty, run["id"]))
+        self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % run["id"],))
         return self.row("runs", run["id"])
 
     def set_verdict(self, ident, body):
@@ -624,8 +633,10 @@ class Panel:
         gone = row.get("ext")
         if table == "seat" and not gone and row["start"] is not None:
             gone = "span:%s:%d:%d" % (row["game"], row["start"], max(row["last_seen"] or 0, row["start"] + row["seconds"]))
+        if table == "seat" and row["source"] == "steam-rest":
+            gone = "rest:%s" % row["game"]
         if table == "runs" and not gone and row["finished"]:
-            gone = "run:%s:%d:%d:%d:%d" % (row["game"], row["car"], row["stage"], row["time_ms"], row["at"])
+            gone = "run:%s:%d:%d" % (row["game"], row["time_ms"], row["at"])
         if gone:
             self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (gone, time.time()))
         if table == "runs":
