@@ -38,6 +38,7 @@ class Lists(unittest.TestCase):
         self.assertIn("install=%s.install" % name, build)
         self.assertTrue(os.path.isfile(os.path.join(ROOT, "packaging", "aur", name + ".install")))
         self.assertIn("pace-notes-v${pkgver}.tar.gz", build)
+        self.assertIn("""printf 'aur %s\\n' "${pkgname}" > "${pkgdir}/usr/lib/pace-notes/SOURCE\"""", build)
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")

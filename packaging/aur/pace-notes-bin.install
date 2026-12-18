@@ -12,8 +12,8 @@ TEXT
 
 post_upgrade() {
     cat <<'TEXT'
-==> paceNotes: the running service keeps its old version until it restarts.
-    Restart it while no game runs:
+==> paceNotes: a running service restarts by itself within a minute, or once
+    no game runs. To restart it now:
         systemctl --user restart pace-notes.service
 TEXT
 }
