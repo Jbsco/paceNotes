@@ -320,6 +320,64 @@ def typical_slip(traces, start, stop):
     return round(means[middle] if len(means) % 2 else (means[middle - 1] + means[middle]) / 2, 1)
 
 
+SLOW_SHARE, BACK_SHARE, REACH_M, REACH_S = 0.85, 0.9, 500.0, 60.0
+
+
+def incident_costs(trace, marks, reference=None):
+    """Seconds lost to each incident of a run, with the stretch each one took.
+
+    A stretch runs from where the car fell below 85 % of the usual speed before an incident to where it was back at
+    90 % of it, up to 500 m or 60 s after. Seconds lost are the time the run took there less the usual time. Usual
+    speed and time come from a reference trace of the same stage, followed along its path. Without one, they come
+    from the run's median speed 200 m to 30 m before the incident. Incidents whose stretches meet count as one.
+
+    Each mark is [clock, kind, metres]. Trace rows need metres, clock and km/h, and x and z to follow a reference.
+    """
+    if not trace or not marks:
+        return []
+    clocks, speeds = [row[1] for row in trace], [row[2] for row in trace]
+    placed = reference and all(len(row) >= 10 and row[8] is not None for row in trace + reference)
+    pos = along(trace, reference) if placed else [row[0] for row in trace]
+    if reference:
+        marks_ref = [row[0] for row in reference]
+    windows = []
+    for clock, kind, *_ in sorted(marks):
+        k = max(0, bisect.bisect_right(clocks, clock) - 1)
+        if reference:
+            def usual(i):
+                return reference[min(len(reference) - 1, bisect.bisect_left(marks_ref, pos[i]))][2]
+        else:
+            before = sorted(s for s, p in zip(speeds, pos) if pos[k] - 200.0 <= p <= pos[k] - 30.0 and s > 5.0)
+            if not before:
+                continue
+            kmh = before[len(before) // 2]
+
+            def usual(i):
+                return kmh
+        o = k
+        while o > 0 and speeds[o] < SLOW_SHARE * usual(o) and clocks[k] - clocks[o] < REACH_S:
+            o -= 1
+        r = k
+        while r < len(trace) - 1 and speeds[r] < BACK_SHARE * usual(r) and pos[r] - pos[k] < REACH_M \
+                and clocks[r] - clocks[k] < REACH_S:
+            r += 1
+        if windows and o <= windows[-1]["r"]:
+            windows[-1]["r"] = max(windows[-1]["r"], r)
+            windows[-1]["kinds"].append(kind)
+        else:
+            windows.append({"o": o, "k": k, "r": r, "kinds": [kind], "clock": clock, "kmh": None if reference else kmh})
+    out = []
+    for w in windows:
+        o, r = w["o"], w["r"]
+        if reference:
+            took = clock_at(reference, marks_ref, pos[r]) - clock_at(reference, marks_ref, pos[o])
+        else:
+            took = (pos[r] - pos[o]) / (w["kmh"] / 3.6)
+        out.append({"kinds": w["kinds"], "clock": w["clock"], "metres": trace[w["k"]][0], "from": trace[o][0],
+                    "to": trace[r][0], "seconds": round(max(0.0, clocks[r] - clocks[o] - took), 1)})
+    return out
+
+
 def pack(trace):
     """A trace as compressed bytes for one database field."""
     return zlib.compress(json.dumps(trace, separators=(",", ":")).encode("ascii"), 6)

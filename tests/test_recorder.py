@@ -135,6 +135,45 @@ class Incidents(unittest.TestCase):
         self.assertIsNone(ended[0]["incidents"])
 
 
+def straight(stop=None, longer=0.0):
+    """A 1.5 km trace at 72 km/h along x, as rows of 5 m. A stop at 500 m adds 10 s, with slow rows from 495 to 525 m.
+
+    longer adds to the distance driven after the stop, as a trip off the road would, while x stays on the road.
+    """
+    slow = {495: 30.0, 500: 0.5, 505: 20.0, 510: 35.0, 515: 45.0, 520: 55.0, 525: 62.0}
+    rows = []
+    for m in range(0, 1505, 5):
+        late = stop is not None and m >= 500
+        rows.append([m + (longer if late else 0.0), m / 20.0 + (10.0 if late else 0.0),
+                     slow.get(m, 72.0) if stop is not None else 72.0, 0.5, 0.0, 0.0, "3", 4000, float(m), 0.0])
+    return rows
+
+
+class Costs(unittest.TestCase):
+    def test_stop_costs_its_seconds_against_a_reference(self):
+        lost = recorder.incident_costs(straight(True), [[35.0, "off", 500.0]], straight())
+        self.assertEqual(len(lost), 1)
+        self.assertEqual((lost[0]["kinds"], lost[0]["clock"], lost[0]["metres"]), (["off"], 35.0, 500.0))
+        self.assertEqual((lost[0]["from"], lost[0]["to"]), (490.0, 530.0), "from the last row at pace to the first back at it")
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1)
+
+    def test_stop_costs_its_seconds_against_the_speed_before(self):
+        lost = recorder.incident_costs(straight(True), [[35.0, "roll", 500.0]])
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1)
+        self.assertEqual(recorder.incident_costs(straight(True), [[0.5, "spin", 10.0]]), [], "no speed before it to judge by")
+
+    def test_reference_followed_along_its_path(self):
+        lost = recorder.incident_costs(straight(True, longer=40.0), [[35.0, "off", 500.0]], straight())
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1, msg="distance driven off the road is not stage")
+
+    def test_incidents_close_together_count_once(self):
+        lost = recorder.incident_costs(straight(True), [[35.0, "off", 500.0], [34.9, "roll", 500.0]], straight())
+        self.assertEqual(len(lost), 1)
+        self.assertEqual(lost[0]["kinds"], ["roll", "off"])
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1)
+        self.assertEqual(recorder.incident_costs(straight(), [], straight()), [])
+
+
 class Slips(unittest.TestCase):
     def test_trace_rows_keep_heading_against_travel(self):
         f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
