@@ -356,6 +356,22 @@ class Records(unittest.TestCase):
                                                                                       start=self.start + 8000), trace=moved, metres=5114.0)))
         self.assertNotEqual(unfinished["stage"], south, "a run not finished ends where it was left")
 
+    def test_counts_of_telemetry_leave_a_person_s_counts(self):
+        run = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), offs=1, spins=0, rolls=1)))
+        self.assertEqual((run["offs"], run["spins"], run["rolls"]), (1, 0, 1))
+        unseen = self.panel.row("runs", self.panel.record("acr", dict(self.ended(time_ms=300000, start=self.start + 4000),
+                                                                       offs=None, spins=None, rolls=None)))
+        self.assertEqual((unseen["offs"], unseen["spins"], unseen["rolls"]), (None, None, None), "no attitude, no counts")
+        typed = self.panel.add_run({"game": "acr", "car": run["car"], "stage": run["stage"],
+                                    "time": "5:20.000", "at": str(self.start + 9000), "rolls": 2}, "t")
+        joined = self.panel.record("acr", dict(self.ended(time_ms=320000, start=self.start + 9030), offs=1, spins=0, rolls=1))
+        self.assertEqual(joined, typed["id"])
+        self.assertEqual(self.panel.row("runs", joined)["rolls"], 2, "a person's counts stay")
+        bare = self.panel.add_run({"game": "acr", "car": run["car"], "stage": run["stage"],
+                                   "time": "5:30.000", "at": str(self.start + 20000)}, "t")
+        self.panel.record("acr", dict(self.ended(time_ms=330000, start=self.start + 20030), offs=0, spins=1, rolls=0))
+        self.assertEqual(self.panel.row("runs", bare["id"])["spins"], 1, "a run with no counts takes telemetry's")
+
     def test_trace_joins_run_from_save(self):
         self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))
         self.panel.importer.tick(time.time())

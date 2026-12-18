@@ -738,6 +738,9 @@ class Panel:
                              "abs(at - ?) < 5 ORDER BY abs(at - ?)", (game, ended["start"], ended["start"]))
         if twin:
             run = twin["id"]
+            if ended.get("offs") is not None:
+                store.write("UPDATE runs SET offs = ?, spins = ?, rolls = ? WHERE id = ? AND offs IS NULL AND spins IS NULL "
+                            "AND rolls IS NULL", (ended["offs"], ended["spins"], ended["rolls"], run))
         else:
             chosen = None
             if self.importer and not capture:
@@ -776,6 +779,7 @@ class Panel:
                 "at": ended["start"], "game": game, "car": car, "stage": stage,
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
                 "penalty_ms": ended.get("penalty_ms") or None,
+                "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"),
                 "source": "telemetry", "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
                 "created": now})
         if ended["trace"] and not store.one("SELECT run FROM traces WHERE run = ?", (run,)):
