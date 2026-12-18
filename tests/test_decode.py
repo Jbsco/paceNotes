@@ -5,6 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import decode  # noqa: E402
+import names_dr2  # noqa: E402
 
 
 def dr2_packet(**values):
@@ -16,6 +17,26 @@ def dr2_packet(**values):
 
 def page(letter, body):
     return b"PNSM" + letter + b"\x01" + struct.pack("<HI", len(body), 7) + body
+
+
+class Dr2Names(unittest.TestCase):
+    def test_stage_by_length_and_start(self):
+        self.assertEqual(names_dr2.stage(11507.44, -4415.1), ("Hawkes Bay, New Zealand", "Te Awanga Forward"))
+        self.assertEqual(names_dr2.stage(11435.51, 160.0), ("Powys, United Kingdom", "Bronfelen"))
+        self.assertEqual(names_dr2.stage(11435.51, -550.0), ("Powys, United Kingdom", "River Severn Valley"))
+        self.assertIsNone(names_dr2.stage(11435.51), "two stages have this length")
+        self.assertIsNone(names_dr2.stage(123.0, 0.0))
+
+    def test_car_by_engine_and_gears(self):
+        self.assertEqual(names_dr2.car(7000, 800, 4), "Mini Cooper S")
+        self.assertEqual(names_dr2.car(8500, 1600, 5), "Lancia Delta S4 RX or Lancia Delta S4 or Peugeot 208 R2")
+        self.assertIsNone(names_dr2.car(7000, 800, 5))
+
+    def test_tables_are_whole(self):
+        self.assertGreater(len(names_dr2.STAGES), 150)
+        self.assertGreater(len(names_dr2.CARS), 70)
+        for length, start, where, name in names_dr2.STAGES:
+            self.assertTrue(length > 500 and where and name and isinstance(start, float), name)
 
 
 class Dr2(unittest.TestCase):
