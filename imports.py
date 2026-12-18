@@ -25,6 +25,9 @@ PLACES = {"Weles": "Wales", "MonteCarlo": "Monte Carlo"}
 TICKS_1970 = 621355968000000000
 
 
+SESSION_GAP_S = 24 * 3600
+
+
 def steam_sessions(paths, apps):
     """Closed sessions of the given Steam app ids as (app, start, end), oldest first."""
     events = []
@@ -39,9 +42,12 @@ def steam_sessions(paths, apps):
         except OSError:
             continue
     events.sort(key=lambda e: e[0])
-    sessions, live, started = [], {}, {}
+    sessions, live, started, latest = [], {}, {}, {}
     for at, app, adding, pid in events:
         pids = live.setdefault(app, set())
+        if pids and at - latest[app] > SESSION_GAP_S:
+            pids.clear()
+        latest[app] = at
         if adding:
             if not pids:
                 started[app] = at
@@ -160,6 +166,7 @@ def acr_selection(data):
     return found
 
 
+WEEKEND_AGE_S = 30 * 86400
 WEEKEND_RESULTS = b"RaceEventRallyWeekendResultsComponent\x00"
 WEEKEND_SETTINGS = b"RaceEventRaceSettingsRallyWeekendComponent\x00"
 PLAYER = "LOCAL_PLAYER"
@@ -281,9 +288,9 @@ class Importer:
             count = steam.get(game["id"])
             if not count:
                 continue
-            dated = store.one("SELECT coalesce(sum(seconds), 0) AS s FROM seat WHERE game = ? AND start IS NOT NULL "
-                              "AND source != 'steam-rest'", (game["id"],))["s"]
-            rest = max(0.0, count["minutes"] * 60 - dated)
+            known = store.one("SELECT coalesce(sum(seconds), 0) AS s FROM seat WHERE game = ? AND "
+                              "source != 'steam-rest'", (game["id"],))["s"]
+            rest = max(0.0, count["minutes"] * 60 - known)
             row = store.one("SELECT * FROM seat WHERE game = ? AND source = 'steam-rest'", (game["id"],))
             if row is None and rest >= 60:
                 store.insert("seat", {"game": game["id"], "start": None, "last_seen": None, "seconds": rest,
@@ -378,10 +385,12 @@ class Importer:
             return stage["time_ms"] + stage["penalty_ms"]
 
         me = next((driver for driver in found["drivers"] if driver["name"] == PLAYER), None)
-        rally, done = None, 0
+        rally, done, last = None, 0, now - WEEKEND_AGE_S
         for leg, stage in enumerate(me["stages"] if me else [], 1):
-            run = store.one("SELECT * FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 AND at > ? "
-                            "ORDER BY at DESC", (game, stage["time_ms"], now - 86400))
+            run = rally and store.one("SELECT * FROM runs WHERE rally = ? AND leg = ? AND abs(time_ms - ?) <= 2",
+                                      (rally, leg, stage["time_ms"]))
+            run = run or store.one("SELECT * FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 "
+                                   "AND at > ? ORDER BY at DESC", (game, stage["time_ms"], last))
             if not run or (leg > 1 and rally is None):
                 break
             if leg == 1:

@@ -112,6 +112,18 @@ class Grouping(unittest.TestCase):
         self.assertEqual(len(self.panel.listing("rallies", {})), 1, "a later stage joins the same rally")
         self.assertEqual(self.panel.rally(rally["id"])["total_ms"], 826816)
 
+    def test_weekend_over_several_days(self):
+        early = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 3 * 86400))
+        first = self.panel.add_run({"game": "acr", "car": "mini", "stage": "north", "time": "8:42.566", "at": early}, "test")["id"]
+        self.write([(who, stages[:1]) for who, stages in FIELD])
+        rally = self.panel.row("runs", first)["rally"]
+        self.assertIsNotNone(rally, "a first leg driven days ago still starts its rally")
+        second = self.run_of("south", "4:30.250")
+        self.write(FIELD)
+        run = self.panel.row("runs", second)
+        self.assertEqual((run["rally"], run["leg"]), (rally, 2))
+        self.assertEqual(self.panel.row("rallies", rally)["legs"], 2)
+
     def test_leaves_other_choices_alone(self):
         mine = self.panel.add_rally({"game": "acr", "name": "My own"}, "test")["id"]
         first = self.run_of("north", "8:42.566")

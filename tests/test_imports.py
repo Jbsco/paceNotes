@@ -90,6 +90,19 @@ class SteamLog(unittest.TestCase):
         start = time.mktime(time.strptime("2026-01-01 10:00:00", "%Y-%m-%d %H:%M:%S"))
         self.assertEqual(found, [("3917090", start, start + 1800)], "a session still open is left out")
 
+    def test_start_with_no_end_is_dropped(self):
+        lines = ["[2026-01-01 10:00:00] AppID 3917090 adding PID 4321 as a tracked process",
+                 "[2026-01-03 18:00:00] AppID 3917090 adding PID 50 as a tracked process",
+                 "[2026-01-03 18:40:00] AppID 3917090 no longer tracking PID 50",
+                 "[2026-01-03 19:00:00] AppID 3917090 no longer tracking PID 4321"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "gameprocess_log.txt")
+            with open(path, "w") as fh:
+                fh.write("\n".join(lines) + "\n")
+            found = imports.steam_sessions([path], {"3917090"})
+        start = time.mktime(time.strptime("2026-01-03 18:00:00", "%Y-%m-%d %H:%M:%S"))
+        self.assertEqual(found, [("3917090", start, start + 2400)], "a start left open for days neither blocks nor stretches a session")
+
 
 class Importer(unittest.TestCase):
     def setUp(self):
@@ -124,6 +137,10 @@ class Importer(unittest.TestCase):
         self.assertEqual(len(logged), 1, "a session that a row already covers is not imported")
         rest = [row for row in seat if row["source"] == "steam-rest"]
         self.assertEqual(round(rest[0]["seconds"]), 100 * 60 - 30 * 60 - 5 * 60)
+        self.panel.add_seat({"game": "acr", "minutes": 20, "undated": True}, "test")
+        self.importer.remainders(now)
+        rest = [row for row in self.panel.listing("seat", {}) if row["source"] == "steam-rest"]
+        self.assertEqual(round(rest[0]["seconds"]), 100 * 60 - 30 * 60 - 5 * 60 - 20 * 60, "an undated total entered by hand counts too")
         runs = self.panel.listing("runs", {})
         self.assertEqual((len(runs), runs[0]["time_ms"], runs[0]["source"]), (1, 786646, "save"))
         cars = self.panel.listing("cars", {})
