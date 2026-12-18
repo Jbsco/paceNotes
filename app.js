@@ -732,8 +732,10 @@ function renderRuns() {
     h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })), h("th", { class: "n", text: "Time" }),
       h("th", { class: "n", text: "To reference" }), h("th", { class: "n", text: "Place" }),
       h("th", { class: "n", title: "Offs, spins, rolls", text: "Off / spin / roll" }),
-      ["Assists and gears", "Focus and note"].map((t) => h("th", { text: t })), h("th", {})),
-    rows.map((run) => h("tr", {},
+      h("th", { text: "Assists and gears" }), h("th", {})),
+    rows.map((run) => {
+      const note = [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ");
+      return [h("tr", { class: note ? "more" : null },
       cell("t", fmtWhen(run.at)), cell("", cars.get(run.car).name),
       cell("", (ui.game === "all" ? run.game + ": " : "") + stages.get(run.stage).name),
       cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"),
@@ -741,9 +743,10 @@ function renderRuns() {
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
-      cell("long", [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ")),
-      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, delButton("runs", run.id)))),
-    all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
+      h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, delButton("runs", run.id))),
+      note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 8, text: note })) : null];
+    }),
+    all.length > rows.length ? h("tr", {}, h("td", { colspan: 9 }, h("button", { type: "button",
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
 }
 
@@ -788,7 +791,7 @@ function renderChanges() {
   }
   const marks = { better: ["\u25b2", "up"], worse: ["\u25bc", "down"], same: ["=", ""] };
   put(table, 
-    h("tr", {}, ["When", "Kind", "Car or game", "Area", "Was", "Now", "Why", "Verdict"].map((t) => h("th", { text: t })), h("th", {})),
+    h("tr", {}, ["When", "Kind", "Car or game", "Area", "Was", "Now", "Verdict"].map((t) => h("th", { text: t })), h("th", {})),
     rows.map((row) => {
       const switches = h("span", { class: "seg small", role: "group", "aria-label": "Verdict" });
       seg(switches, ui.doc.words.verdicts.map((v) => [v, v[0].toUpperCase() + v.slice(1)]), row.verdict, async (verdict) => {
@@ -798,11 +801,12 @@ function renderChanges() {
         } catch (error) { fault(error.message); }
       }, true);
       const mark = marks[row.verdict] || ["", ""];
-      return h("tr", {}, h("td", { class: "t", text: fmtWhen(row.at) }), h("td", { text: row.kind }),
+      return [h("tr", { class: row.why ? "more" : null }, h("td", { class: "t", text: fmtWhen(row.at) }), h("td", { text: row.kind }),
         h("td", { text: row.car ? cars.get(row.car).name : gameName(row.game) }), h("td", { text: row.area }),
         h("td", { text: row.was || "" }), h("td", { text: row.now }), h("td", { class: "long", text: row.why || "" }),
         h("td", { class: "t" }, h("span", { class: "mark " + mark[1], text: mark[0] }), switches),
-        h("td", { class: "act" }, delButton("changes", row.id)));
+        h("td", { class: "act" }, delButton("changes", row.id))),
+      row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7, text: row.why })) : null];
     }));
 }
 function renderRallies() {
