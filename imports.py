@@ -399,6 +399,10 @@ class Importer:
                                       (rally, leg, stage["time_ms"]))
             run = run or store.one("SELECT * FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 "
                                    "AND at > ? ORDER BY at DESC", (game, stage["time_ms"], last))
+            if run and store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", ("leg:%d" % run["id"],)):
+                if leg == 1:
+                    break
+                continue
             if not run or (leg > 1 and rally is None):
                 break
             if leg == 1:
@@ -419,8 +423,8 @@ class Importer:
             totals = sorted(sum(whole(stage) for stage in driver["stages"][:done]) for driver in found["drivers"]
                             if len(driver["stages"]) >= done)
             place = totals.index(sum(whole(stage) for stage in me["stages"][:done])) + 1
-            row = store.one("SELECT position, field, legs FROM rallies WHERE id = ?", (rally,))
-            if (row["position"], row["field"], row["legs"]) != (place, len(totals), done):
+            row = store.one("SELECT position, field, legs, entered FROM rallies WHERE id = ?", (rally,))
+            if not row["entered"] and (row["position"], row["field"], row["legs"]) != (place, len(totals), done):
                 store.write("UPDATE rallies SET position = ?, field = ?, legs = ? WHERE id = ?",
                             (place, len(totals), done, rally))
         return done
