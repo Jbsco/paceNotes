@@ -939,6 +939,10 @@ function renderLookback() {
       run.against && run.against.sections.length ? strip(run) : null];
     }))));
 }
+function mapText(p, text, size) {
+  const left = p[0] + 8 + text.length * 7 > size;
+  return s("text", { class: "ink", x: left ? p[0] - 8 : p[0] + 8, y: p[1] < 16 ? p[1] + 16 : p[1] - 6, "text-anchor": left ? "end" : "start", text });
+}
 const traces = new Map();
 async function traceOf(run) {
   const key = [run.id, run.at, run.time_ms, run.created, ((ui.doc.traced || {})[run.id] || {}).lost_s].join(":");
@@ -1109,9 +1113,9 @@ async function renderTrace(set) {
       });
     }
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
-    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), s("text", { class: "ink", x: a[0] + 8, y: a[1] - 6, text: "start" }),
+    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), mapText(a, "start", mapSize),
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
-      s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: shown.finished ? "finish" : "left" }), here);
+      mapText(z, shown.finished ? "finish" : "left", mapSize), here);
   }
   const facts = fmtFar(info.metres, 2) + ", top " + fmtFast(info.top_kmh) + ", " + info.pauses + (info.pauses === 1 ? " pause, " : " pauses, ")
     + info.stops + (info.stops === 1 ? " stop" : " stops") + ". Median throttle " + Math.round(100 * main.median_throttle) + " %, above 90 % for "
@@ -1246,9 +1250,9 @@ async function renderAllRuns(box, run, modes, turn) {
         "stroke-width": 1.5 }));
     });
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
-    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), s("text", { class: "ink", x: a[0] + 8, y: a[1] - 6, text: "start" }),
+    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), mapText(a, "start", mapSize),
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
-      s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: "finish" }), here);
+      mapText(z, "finish", mapSize), here);
   }
   const named = (i) => far(parts[i].from, 1) + " to " + fmtFar(parts[i].to, 1);
   const sliding = parts.map((part, i) => [part.slip, i]).filter(([angle]) => angle != null && angle >= 10).sort((p, q) => q[0] - p[0]).slice(0, 3);
