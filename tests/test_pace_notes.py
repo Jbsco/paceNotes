@@ -406,7 +406,7 @@ class Rows(unittest.TestCase):
         self.assertEqual((again["title"], json.loads(again["steps"])), ("My week", json.loads(mine["steps"])))
         typed = self.panel.import_regimen({"document": {"paceNotes": "regimen", "version": 1, "title": "Typed",
                                                         "steps": [{"title": "Brake late", "lesson": "not-in-the-library"}]}}, "test")
-        self.assertEqual(json.loads(typed["steps"]), [{"lesson": None, "title": "Brake late", "drill": None, "criterion": None}])
+        self.assertEqual(json.loads(typed["steps"]), [{"lesson": None, "title": "Brake late", "drill": None, "criterion": None, "which": None}])
         self.assertEqual(len(self.panel.apply_regimen({"regimen": typed["id"]}, "test")), 1)
         self.assertEqual([row["title"] for row in self.panel.listing("regimens", {})], ["Typed", "My week", "My week"])
         for body in ({"document": "not json"}, {"document": {"paceNotes": "plan", "version": 1}},
@@ -416,6 +416,24 @@ class Rows(unittest.TestCase):
         self.assertEqual(self.problem(self.panel.apply_regimen, {"regimen": "no-such"}, "test").status, 404)
         self.panel.delete({"table": "regimens", "id": typed["id"]})
         self.assertEqual(len(self.panel.listing("regimens", {})), 2)
+
+    def test_which_runs_fill_a_step(self):
+        hafren = self.panel.resolve("stages", "acr", "hafren")
+        step = self.panel.add_plan({"title": "Clean on Hafren", "game": "acr", "car": "131",
+                                    "which": {"stage": "hafren", "runs": "clean", "under": "8:30", "since": "added"}}, "test")
+        self.assertEqual(json.loads(step["which"]), {"stage": hafren["id"], "runs": "clean", "under_ms": 510000, "since": "added"})
+        self.assertIsNone(self.panel.add_plan({"title": "Plain", "which": {"runs": "all", "since": "any"}}, "test")["which"])
+        changed = self.panel.set_plan(step["id"], {"which": {"runs": "finished"}})
+        self.assertEqual((json.loads(changed["which"]), changed["car"]), ({"runs": "finished"}, step["car"]))
+        moved = self.panel.set_plan(step["id"], {"game": "", "car": ""})
+        self.assertEqual((moved["game"], moved["car"], moved["which"]), (None, None, None), "another game drops its runs setting")
+        for body in ({"which": {"runs": "some"}}, {"which": {"under": "soon"}}, {"which": {"since": "monday"}}, {"which": [1]},
+                     {"game": "", "which": {"stage": "hafren"}}):
+            self.problem(self.panel.set_plan, step["id"], body)
+        flick = self.panel.add_plan({"lesson": "first-stage-seventy"}, "test")
+        self.assertEqual(json.loads(flick["which"]), {"runs": "clean", "since": "added"}, "a library step counts from when it was added")
+        mine = self.panel.add_regimen({"title": "Mine", "steps": [{"title": "A", "which": {"stage": 1, "runs": "clean"}}]}, "test")
+        self.assertEqual(json.loads(mine["steps"])[0]["which"], {"runs": "clean"}, "a stage of this panel stays out of a regimen")
 
     def test_empty_plan_saves_no_regimen(self):
         self.problem(self.panel.add_regimen, {"title": "Nothing", "plan": True}, "test")

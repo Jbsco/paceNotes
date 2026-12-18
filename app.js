@@ -1162,6 +1162,36 @@ function renderRuns() {
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
 }
 
+// Runs that fill a plan step's calendar, by its game, car and setting, or null for a step that names none.
+function stepRuns(item) {
+  const which = item.which ? JSON.parse(item.which) : {};
+  if (!item.game && !item.car && !which.stage) return null;
+  return ui.doc.runs.filter((run) => (!item.game || run.game === item.game) && (!item.car || run.car === item.car)
+    && (!which.stage || run.stage === which.stage) && (which.runs !== "finished" || run.finished)
+    && (which.runs !== "clean" || (run.finished && incidents(run) === 0))
+    && (!which.under_ms || (run.finished && run.time_ms < which.under_ms)) && (which.since !== "added" || run.at >= item.created));
+}
+function stepRunsText(item, cars, stages) {
+  const which = item.which ? JSON.parse(item.which) : {};
+  return "Counts " + ({ finished: "finished runs", clean: "clean runs" }[which.runs] || "runs")
+    + (item.car ? " in the " + cars.get(item.car).name : item.game ? " of " + gameName(item.game) : "")
+    + (which.stage ? " on " + stages.get(which.stage).name : "") + (which.under_ms ? " under " + fmtMs(which.under_ms) : "")
+    + (which.since === "added" ? " since this step was added" : "");
+}
+function runsButton(item) {
+  const which = item.which ? JSON.parse(item.which) : {};
+  return h("button", { type: "button", class: "write", title: "Which runs fill this step's calendar", text: "Runs", onclick: () => openForm("Which runs count", [
+    { key: "game", label: "Game", type: "select", options: gameOptions(true), value: item.game || "" },
+    { key: "car", label: "Car", type: "select", options: carOptions([["", "Any car"]]), value: item.car || "", show: (v) => v.game !== "" },
+    { key: "stage", label: "Stage", type: "select", value: which.stage || "", show: (v) => v.game !== "",
+      options: (v) => [["", "Any stage"]].concat(ui.doc.stages.filter((one) => one.game === v.game).map((one) => [one.id, one.name])) },
+    { key: "runs", label: "Runs", type: "select", value: which.runs || "all",
+      options: [["all", "Every run"], ["finished", "Finished runs"], ["clean", "Clean runs: finished, no offs, spins or rolls"]] },
+    { key: "under", label: "Faster than", help: "A stage time such as 4:10.000. Empty means any time.", value: which.under_ms ? fmtMs(which.under_ms) : "" },
+    { key: "since", label: "Since", type: "select", value: which.since || "any", options: [["any", "Any time"], ["added", "This step was added"]] },
+  ], (v) => call("/api/plan/" + item.id, { game: v.game, car: v.game ? v.car : "",
+    which: { stage: v.game ? v.stage : "", runs: v.runs, under: v.under, since: v.since } }), "Save") });
+}
 function renderPlan() {
   const items = ui.doc.plan.filter(inGame), cars = byId("cars"), list = $("#plan");
   if (!items.length) {
@@ -1170,7 +1200,7 @@ function renderPlan() {
   }
   const order = ui.doc.plan.map((item) => item.id);
   put(list, ...items.map((item) => {
-    const runs = item.car ? ui.doc.runs.filter((run) => run.car === item.car) : [];
+    const picked = stepRuns(item), runs = picked || [];
     const counted = runs.filter((run) => run.finished && incidents(run) != null);
     const switches = h("span", { class: "seg small", role: "group", "aria-label": "Status" });
     seg(switches, [["todo", "To do"], ["active", "Active"], ["done", "Done"]], item.status, async (status) => {
@@ -1186,13 +1216,15 @@ function renderPlan() {
           item.lesson ? h("span", { class: "car", text: "  from the library" }) : null),
         item.drill ? h("p", { text: item.drill }) : null,
         item.criterion ? h("p", { text: "Move on when: " + item.criterion }) : null,
-        item.car ? h("p", { text: (runs.length ? runs.length + (runs.length === 1 ? " run" : " runs") : "No runs yet") + (counted.length
+        picked ? h("p", { text: (runs.length ? runs.length + (runs.length === 1 ? " run" : " runs") : "No runs yet") + (counted.length
           ? ", " + counted.filter((run) => incidents(run) === 0).length + " of " + counted.length + " counted runs clean" : "")
-          + (runs.length ? ", last on " + fmtWhen(runs[0].at).replace(/ \d\d:\d\d$/, "") : "") }) : null),
-      item.car ? h("div", { class: "pulse" }, pulse(runs, cars.get(item.car).name)) : h("div", { class: "pulse" }),
+          + (runs.length ? ", last on " + fmtWhen(runs[0].at).replace(/ \d\d:\d\d$/, "") : "") }) : null,
+        picked ? h("p", { class: "which", text: stepRunsText(item, cars, byId("stages")) }) : null),
+      picked ? h("div", { class: "pulse" }, pulse(runs, item.car ? cars.get(item.car).name : gameName(item.game || ""))) : h("div", { class: "pulse" }),
       h("div", { class: "tools" },
         at > 0 ? h("button", { type: "button", title: "Move up", text: "\u2191", onclick: move(-1) }) : null,
         at < order.length - 1 ? h("button", { type: "button", title: "Move down", text: "\u2193", onclick: move(1) }) : null,
+        runsButton(item),
         delButton("plan", item.id)));
   }));
 }
@@ -1492,12 +1524,13 @@ async function openLibrary() {
 }
 function regimenDocument(regimen) {
   return { paceNotes: "regimen", version: 1, title: regimen.title, text: regimen.text || null,
-    steps: regimen.steps.map((step) => ({ lesson: step.lesson || null, title: step.title, drill: step.drill || null, criterion: step.criterion || null })) };
+    steps: regimen.steps.map((step) => ({ lesson: step.lesson || null, title: step.title, drill: step.drill || null, criterion: step.criterion || null,
+      which: step.which || null })) };
 }
 function regimenList(lib, dialog) {
   const items = Object.fromEntries(lib.items.map((one) => [one.id, one]));
   const shipped = lib.regimens.slice().sort((a, b) => a.level - b.level).map((one) => ({ ...one, steps: one.steps.map((id) => ({
-    lesson: id, title: items[id].title, drill: items[id].text, criterion: items[id].criterion })) }));
+    lesson: id, title: items[id].title, drill: items[id].text, criterion: items[id].criterion, which: items[id].which || null })) }));
   const own = (ui.doc.regimens || []).map((row) => ({ ...row, steps: JSON.parse(row.steps), own: true }));
   const write = !ui.doc.read_only;
   const exportFile = (regimen) => {

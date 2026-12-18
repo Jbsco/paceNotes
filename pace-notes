@@ -32,6 +32,8 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   changes [--kind setup|rig] [--limit N]
   plan add TITLE [--game G] [--car CAR] [--drill TEXT] [--until TEXT] [--status todo|active|done]
   plan set ID todo|active|done | plan move ID POSITION | plan
+  plan runs ID [--stage STAGE] [--runs all|finished|clean] [--under TIME] [--since any|added]
+                                          which runs fill a step's calendar, in its game and car
   plan lesson ID [--game G] [--car CAR] [--status todo|active|done]
                                           add a step from the library; ID is a library item's id
   library [--kind drill|lesson|setup] [--level N] [--find TEXT]
@@ -311,6 +313,12 @@ def cmd_run_counts(args):
                                                          for key in ("offs", "spins", "rolls")])))
 
 
+def cmd_plan_runs(args):
+    which = {key: getattr(args, key) for key in ("stage", "runs", "under", "since") if getattr(args, key) is not None}
+    show(args, call("/api/plan/%d" % args.id, {"which": which, "who": args.by}), lambda row: print(
+        "plan step %d counts %s" % (row["id"], row["which"] or "every run")))
+
+
 def cmd_plan_lesson(args):
     body = given(args, "game", "car", "status")
     body["lesson"] = args.id
@@ -532,6 +540,7 @@ def build():
     leaf(plan, "set", cmd_plan_set, (whole, "status"))
     leaf(plan, "move", cmd_plan_move, (whole, ("position", {"type": int})))
     leaf(plan, "lesson", cmd_plan_lesson, ("id",), ("game", "car", "status"))
+    leaf(plan, "runs", cmd_plan_runs, (whole,), ("stage", "runs", "under", "since"))
     leaf(top, "library", cmd_library, options=("kind", "level", "find"))
     leaf(top, "regimens", cmd_regimens)
     regimen = branch("regimen")

@@ -136,6 +136,14 @@ try {
     await page.evaluate("document.querySelector('#library').close()");
   }
   if (kind === "service") {
+    const stepAt = await read("[...document.querySelectorAll('#plan li')].findIndex((li) => li.querySelector('.pulse svg'))");
+    await page.evaluate(`[...document.querySelectorAll('#plan li')][${stepAt}].querySelector('.tools button.write').click()`);
+    await page.until("document.querySelector('#form').open");
+    await page.evaluate("const runs = [...document.querySelectorAll('#form select')].find((el) => [...el.options].some((o) => o.value === 'clean')); runs.value = 'clean'; runs.dispatchEvent(new Event('change')); document.querySelector('#form button.primary').click()");
+    await page.until(`/Counts clean runs in the /.test([...document.querySelectorAll('#plan li')][${stepAt}].textContent)`);
+    check("a plan step's calendar counts the runs chosen for it", true, null);
+  }
+  if (kind === "service") {
     const writes = await read(`{ forms: ${count("[data-form]")}, counts: ${count("#runs button.write")} }`);
     check("write controls are shown", writes.forms >= 6 && writes.counts >= 10, writes);
     const added = await read("(async () => { await call('/api/notes', { kind: 'note', text: 'Added by the end to end check.' }); await load(true); return document.querySelectorAll('#notes li').length })()");

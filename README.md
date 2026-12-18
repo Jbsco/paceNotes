@@ -43,7 +43,9 @@ The page shows an "Update to" button when a newer version waits. From a checkout
 
 ## Use
 
-On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same. Each plan step that names a car shows a small calendar of that car's runs by day.
+On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same.
+
+Each plan step that names a game or a car shows a small calendar of its runs by day. Its Runs button sets which runs count: a stage, every run or only finished or clean ones, runs under a time, and runs since the step was added. A step from the library counts from when it was added, and some count only clean or finished runs. `pace-notes plan runs` sets the same.
 
 The plan's Library button opens the lessons, drills and setup lessons that come with the panel, from first drives to realistic training. They stand in categories that fold, with filters for level and kind and a search. Each item says what to do and when to move on, and Add to plan makes it a step. `pace-notes library` lists them, and `pace-notes plan lesson ID` adds one. They are kept in `library.json`.
 
