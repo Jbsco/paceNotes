@@ -147,6 +147,8 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 The Storage button beside Settings shows where each file is, how large the database and the captures are, and how much of the capture limit is in use. Its limit field sets the megabytes of captures kept, in `storage.json` beside the database, in place of `keep_mb` of config. A limit that would remove captures asks first. Each capture downloads from there, on the panel's own machine. `pace-notes storage` and `pace-notes storage limit MB` do the same.
 
+Export backup in the same dialog writes one `.tar.gz` file of the database, the Settings intervals, the capture limit and the config, with the captures where asked. Import backup takes such a file in place of the panel's rows and settings, and adds its captures that are missing. It keeps the data from before as a backup in `backups/` beside the database first, and leaves the config file as it is. `pace-notes backup [FILE] [--captures]` and `pace-notes restore FILE --yes` do the same.
+
 ## Gates
 
     bash verify.do
