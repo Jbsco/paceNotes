@@ -23,6 +23,7 @@ def datagram(row, metres):
     """One reading as the 66 floats DiRT Rally 2.0 sends."""
     f = [0.0] * 66
     f[1], f[2], f[7], f[29], f[31] = row[6], row[7] * metres, row[1] / 3.6, row[3], row[4]
+    f[4], f[6] = row[8], row[9]
     f[33], f[37], f[60], f[61] = float(row[5]), row[2] * 2 * math.pi / 60, 2.0, metres
     f[63], f[64], f[65] = 6500 * 2 * math.pi / 60, 900 * 2 * math.pi / 60, 4.0
     return struct.pack("<66f", *f)
