@@ -125,3 +125,7 @@ A game that hangs in mid-stage also stops its clock with engine speed above zero
 This entry extends D10.
 
 Deleting a sitting or a finished run also keeps out what an import would put in its place. For a sitting, that is a Steam log session over its hours. For a run, it is a save record of that run. This applies to rows entered by hand and to sittings logged by the watch. A leg taken out of a rally by hand stays out until it is put back by hand.
+
+## D18. Units are a setting of the page (2026-12-17)
+
+Rows, the API and the command stay metric: metres, kilometres and km/h. The page converts distances and speeds when it draws them, and a control in its header switches between metric and imperial. Metric is its default, and a browser keeps its own choice.
