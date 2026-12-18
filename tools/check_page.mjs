@@ -48,11 +48,23 @@ try {
   const trace = await read(`{ map: document.querySelectorAll("#trace .trace-body div svg line").length,
     facts: document.querySelector("#trace p.empty").textContent, picks: ${count("#trace .trace-head select")} }`);
   check("a run's trace opens with its map", trace.map > 300 && /brake applications/.test(trace.facts), trace);
+  const slid = await read(`{ band: [...document.querySelectorAll("#trace .trace-body svg text")].some((el) => /Heading against travel/.test(el.textContent)),
+    facts: /Heading over 10\u00b0 from travel for \\d+ %/.test(document.querySelector("#trace p.empty").textContent),
+    column: [...document.querySelectorAll("#lookback th")].some((el) => el.textContent === "Sliding") }`);
+  check("trace and look back show heading against travel", slid.band && slid.facts && slid.column, slid);
+  const speedPaint = await read(`document.querySelector("#trace .trace-body div svg line").getAttribute("stroke")`);
+  await press("#trace .trace-body .seg button", "Sliding");
+  await page.until(`/heading against travel/.test(document.querySelector("#trace .trace-body div svg").getAttribute("aria-label"))`);
+  const painted = await read(`[...document.querySelectorAll("#trace .trace-body div svg line")].map((el) => el.getAttribute("stroke"))`);
+  check("its map is coloured by sliding on request", new Set(painted).size >= 2 && painted.join() !== speedPaint, new Set(painted).size);
+  await press("#trace .trace-body .seg button", "Speed");
   await press("#trace .trace-head .seg button", "All runs");
   await page.until("/runs with a trace/.test((document.querySelector('#trace p.empty') || {}).textContent || '')");
   const all = await read(`{ bars: document.querySelectorAll("#trace .trace-body svg rect").length,
-    facts: document.querySelector("#trace p.empty").textContent }`);
+    facts: document.querySelector("#trace p.empty").textContent,
+    rings: [...document.querySelectorAll("#trace .trace-body div svg circle")].filter((el) => el.getAttribute("fill") === "none").length }`);
   check("all runs of a stage show time to gain", all.bars > 20 && /add up to/.test(all.facts), all);
+  check("all runs mark where the car slides", all.rings > 0 && /Most sliding:/.test(all.facts), { rings: all.rings });
   await press("#trace .trace-head .seg button", "One run");
   await page.until(count("#trace .trace-head select") + " > 0");
 

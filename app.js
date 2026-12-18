@@ -6,6 +6,7 @@ const ui = {
   doc: null, fetched: 0, allRuns: false, stage: null, car: null,
   game: localStorage.getItem("pn-game") || "all",
   units: localStorage.getItem("pn-units") === "imperial" ? "imperial" : "metric",
+  paint: localStorage.getItem("pn-paint") === "slip" ? "slip" : "speed",
   heat: localStorage.getItem("pn-heat") || "seat",
   course: localStorage.getItem("pn-course") === "large" ? "large" : "small",
   calm: matchMedia("(prefers-reduced-motion: reduce)"),
@@ -739,6 +740,15 @@ function ringed(shown) {
     s("circle", { cx: 10, cy: 10, r: 8, fill: "none", stroke: shown ? "var(--series-1)" : "var(--text-muted)",
       "stroke-width": 2, "stroke-dasharray": shown ? null : "3 3" }));
 }
+function paintChoice() {
+  const box = h("span", { class: "seg", role: "group", "aria-label": "Colour of the path" });
+  seg(box, [["speed", "Speed"], ["slip", "Sliding"]], ui.paint, (key) => {
+    ui.paint = key;
+    localStorage.setItem("pn-paint", key);
+    renderProgress();
+  }, true);
+  return box;
+}
 function traceButton(run, against) {
   return h("button", { class: "quiet", type: "button", text: "Trace", onclick: () => {
     ui.stage = run.stage; ui.car = run.car; ui.trace = run.id; ui.compare = against || undefined;
@@ -781,21 +791,23 @@ function renderLookback() {
     const worst = parts.reduce((a, b) => (b.seconds > a.seconds ? b : a)), finest = parts.reduce((a, b) => (b.seconds < a.seconds ? b : a));
     const named = (p) => far(p.from, 1) + " to " + fmtFar(p.to, 1) + ", "
       + (p.seconds > 0 ? "+" : "\u2212") + Math.abs(p.seconds).toFixed(1) + " s";
-    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 10 },
+    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 11 },
       h("div", { class: "sections" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
         + (worst.seconds > 0 ? ". Most lost: " + named(worst) : "") + (finest.seconds < 0 ? ". Most gained: " + named(finest) : "") + "." }))));
   };
   put(box, head, h("div", { class: "wrap" }, h("table", {},
     h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })),
-      ["Time", "Against best before", "Top speed", "Median throttle", "Above 90 %", "Brake applications", "Pauses", "Stops"]
-        .map((t) => h("th", { class: "n", text: t })), h("th", {})),
+      ["Time", "Against best before", "Top speed", "Median throttle", "Above 90 %", "Brake applications"]
+        .map((t) => h("th", { class: "n", text: t })),
+      h("th", { class: "n", text: "Sliding", title: "Share of the distance with the car over 10 degrees from its direction of travel" }),
+      ["Pauses", "Stops"].map((t) => h("th", { class: "n", text: t })), h("th", {})),
     doc.runs.map((run) => {
       const t = run.trace;
       return [h("tr", {}, cell("t", fmtWhen(run.at)), cell("", run.car_name), cell("", run.stage_name),
         cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"), gap(run),
         cell("n", t ? fmtFast(t.top_kmh) : ""), cell("n", t ? share(t.median_throttle) : ""),
         cell("n", t ? share(t.full_throttle) : ""), cell("n", t ? t.brake_applications : ""),
-        cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), h("td", { class: "act" }, t ? traceButton(run, run.against && run.against.run) : null)),
+        cell("n", t && t.sliding != null ? share(t.sliding) : ""), cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), h("td", { class: "act" }, t ? traceButton(run, run.against && run.against.run) : null)),
       run.against && run.against.sections.length ? strip(run) : null];
     }))));
 }
@@ -825,7 +837,7 @@ async function renderTrace(set) {
   }
   const chosen = runs.find((run) => run.id === ui.trace), sameCar = runs.filter((run) => run.car === chosen.car).length;
   const all = ui.traceMode === "all" && sameCar > 1;
-  const sig = [ui.trace, ui.compare, ui.units, all, box.clientWidth, runs.map((run) => run.id + ":" + run.time_ms).join()].join("|");
+  const sig = [ui.trace, ui.compare, ui.units, ui.paint, all, box.clientWidth, runs.map((run) => run.id + ":" + run.time_ms).join()].join("|");
   if (box.dataset.sig === sig) return;
   const modes = h("span", { class: "seg", role: "group", "aria-label": "Runs the trace shows", hidden: sameCar < 2 });
   seg(modes, [["run", "One run"], ["all", "All runs"]], all ? "all" : "run", (key) => { ui.traceMode = key; renderProgress(); }, true);
@@ -855,7 +867,9 @@ async function renderTrace(set) {
   const mapSize = stacked ? Math.min(320, room) : Math.max(150, Math.min(300, Math.round(room * 0.28)));
   const width = stacked || !hasMap ? Math.max(260, room) : room - mapSize - 18, m = { l: 44, r: 10 };
   const x = (metres) => m.l + (width - m.l - m.r) * metres / end;
+  const angle = (r) => (r.length > 10 ? r[10] : null), hasSlip = rows.some((r) => angle(r) != null);
   const bands = [["Speed, " + unit().fast, 104], ["Throttle above, brake below", 66], ["Steering", 56], ["Gear", 46]]
+    .concat(hasSlip ? [["Heading against travel, degrees", 56]] : [])
     .concat(other ? [["Behind (+) or ahead (\u2212) of the other run, s", 60]] : []);
   let top = 6;
   const tops = bands.map(([, height]) => { const at = top; top += height + 22; return at; });
@@ -899,7 +913,7 @@ async function renderTrace(set) {
   if (other) {
     gaps = rows.map((r) => { const t = clockAt(other.rows, r[0]); return t == null ? null : r[1] - t; });
     const real = gaps.filter((g) => g != null), reach = Math.max(1, ...real.map(Math.abs));
-    const b4 = band(4), midG = (b4.y0 + b4.y1) / 2, yGap = (g) => midG - (b4.y1 - b4.y0) / 2 * g / reach;
+    const b4 = band(bands.length - 1), midG = (b4.y0 + b4.y1) / 2, yGap = (g) => midG - (b4.y1 - b4.y0) / 2 * g / reach;
     svg.append(s("line", { x1: m.l, x2: width - m.r, y1: midG, y2: midG, stroke: "var(--edge)" }),
       s("text", { x: m.l - 6, y: b4.y0 + 8, "text-anchor": "end", text: "+" + reach.toFixed(reach < 10 ? 1 : 0) }),
       s("text", { x: m.l - 6, y: b4.y1, "text-anchor": "end", text: "\u2212" + reach.toFixed(reach < 10 ? 1 : 0) }),
@@ -911,7 +925,29 @@ async function renderTrace(set) {
   }
   const cross = s("line", { y1: 16, y2: height - 16, stroke: "var(--text-primary)", "stroke-width": 1, visibility: "hidden" });
   svg.append(cross);
-  const map = s("svg", { width: mapSize, height: mapSize, role: "img", "aria-label": "Path of the run, coloured by speed" });
+  if (hasSlip) {
+    const b = band(4), seen = rows.map(angle).filter((v) => v != null).sort((p, q) => p - q);
+    const reach = Math.max(20, Math.ceil(seen[Math.floor(seen.length * 0.98)] / 10) * 10), ySlip = (v) => b.y1 - (b.y1 - b.y0) * Math.min(v, reach) / reach;
+    tick(4, 10, ySlip(10), "10\u00b0");
+    svg.append(s("text", { x: m.l - 6, y: b.y0 + 8, "text-anchor": "end", text: reach + "\u00b0" }));
+    const trail = (list) => {
+      let d = "", on = false;
+      list.forEach((r) => {
+        const v = angle(r);
+        if (v == null) { on = false; return; }
+        d += (on ? "L" : "M") + x(r[0]).toFixed(1) + "," + ySlip(v).toFixed(1);
+        on = true;
+      });
+      return d;
+    };
+    if (other && other.rows.some((r) => angle(r) != null)) {
+      svg.append(s("path", { d: trail(other.rows), fill: "none", stroke: "var(--text-muted)", "stroke-width": 1.5, "stroke-dasharray": "5 3" }));
+    }
+    svg.append(s("path", { d: trail(rows), fill: "none", stroke: "var(--series-1)", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+  }
+  const paint = hasSlip ? ui.paint : "speed", slid = (v) => 1 + (v >= 5) + (v >= 10) + (v >= 20);
+  const map = s("svg", { width: mapSize, height: mapSize, role: "img",
+    "aria-label": "Path of the run, coloured by " + (paint === "slip" ? "heading against travel" : "speed") });
   const here = s("circle", { r: 5, fill: "var(--text-primary)", stroke: "var(--surface-2)", "stroke-width": 2, visibility: "hidden" });
   let place = null;
   if (hasMap) {
@@ -920,7 +956,8 @@ async function renderTrace(set) {
     place = (r) => [14 + (r[8] - minX) * scale + (mapSize - 28 - (maxX - minX) * scale) / 2,
       14 + (r[9] - minZ) * scale + (mapSize - 28 - (maxZ - minZ) * scale) / 2];
     for (let i = 1; i < rows.length; i++) {
-      const a = place(rows[i - 1]), b = place(rows[i]), level = 1 + Math.min(3, Math.floor(4 * rows[i][2] / (info.top_kmh + 0.01)));
+      const a = place(rows[i - 1]), b = place(rows[i]), level = paint === "slip" ? slid(angle(rows[i]) || 0)
+        : 1 + Math.min(3, Math.floor(4 * rows[i][2] / (info.top_kmh + 0.01)));
       map.append(s("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: "var(--heat-" + level + ")", "stroke-width": 3, "stroke-linecap": "round" }));
     }
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
@@ -931,7 +968,9 @@ async function renderTrace(set) {
   const facts = fmtFar(info.metres, 2) + ", top " + fmtFast(info.top_kmh) + ", " + info.pauses + (info.pauses === 1 ? " pause, " : " pauses, ")
     + info.stops + (info.stops === 1 ? " stop" : " stops") + ". Median throttle " + Math.round(100 * main.median_throttle) + " %, above 90 % for "
     + Math.round(100 * main.full_throttle) + " % of the distance, coasting for " + Math.round(100 * main.coasting) + " %, "
-    + main.brake_applications + " brake applications.";
+    + main.brake_applications + " brake applications."
+    + (main.sliding != null ? " Heading over 10\u00b0 from travel for " + Math.round(100 * main.sliding) + " % of the distance, median "
+      + main.median_slip.toFixed(1) + "\u00b0." : "");
   const readout = h("div", { class: "readout", text: "\u00a0" });
   const at = (event) => {
     const metres = Math.max(0, Math.min(end, (event.clientX - svg.getBoundingClientRect().left - m.l) / (width - m.l - m.r) * end));
@@ -942,13 +981,16 @@ async function renderTrace(set) {
     if (place) { const p = place(r); here.setAttribute("cx", p[0]); here.setAttribute("cy", p[1]); here.setAttribute("visibility", "visible"); }
     readout.textContent = fmtFar(r[0], 2) + ", " + fmtMs(Math.round(r[1] * 1000)) + ", " + fmtFast(r[2]) + ", gear " + r[6] + ", "
       + r[7] + " rpm, throttle " + Math.round(100 * r[3]) + " %, brake " + Math.round(100 * r[4]) + " %, steering " + Math.round(100 * r[5]) + " %"
+      + (angle(r) != null ? ", heading " + Math.round(angle(r)) + "\u00b0 from travel" : "")
       + (gaps && gaps[i] != null ? ", " + (gaps[i] >= 0 ? "+" : "\u2212") + Math.abs(gaps[i]).toFixed(2) + " s against the other run" : "");
   };
   svg.addEventListener("mousemove", at);
   svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
   put(box, h("h3", { class: "trace-head" }, "Run trace", modes, pickA, pickB), h("p", { class: "empty", text: facts }), readout,
-    h("div", { class: "trace-body" + (stacked ? " stacked" : "") }, svg, hasMap ? h("div", {}, map, h("div", { class: "heat-legend" }, h("span", { text: "slower" }),
-      [1, 2, 3, 4].map((level) => h("i", { style: "background:var(--heat-" + level + ")" })), h("span", { text: "faster" }))) : null),
+    h("div", { class: "trace-body" + (stacked ? " stacked" : "") }, svg, hasMap ? h("div", {}, map, h("div", { class: "heat-legend" },
+      h("span", { text: paint === "slip" ? "under 5\u00b0" : "slower" }),
+      [1, 2, 3, 4].map((level) => h("i", { style: "background:var(--heat-" + level + ")" })), h("span", { text: paint === "slip" ? "20\u00b0 or more" : "faster" })),
+      hasSlip ? paintChoice() : null) : null),
     h("div", { class: "heat-legend" }, h("span", {}, h("i", { style: "background:var(--series-1)" }), "this run"),
       other ? h("span", {}, h("i", { style: "background:var(--text-muted)" }), "the other run") : null,
       h("span", {}, h("i", { style: "background:var(--good)" }), "throttle"), h("span", {}, h("i", { style: "background:var(--bad)" }), "brake")));
@@ -987,7 +1029,8 @@ async function renderAllRuns(box, run, modes, turn) {
   const mapSize = stacked ? Math.min(320, room) : Math.max(150, Math.min(300, Math.round(room * 0.28)));
   const width = stacked || !hasMap ? Math.max(260, room) : room - mapSize - 18, m = { l: 44, r: 10 };
   const x = (metres) => m.l + (width - m.l - m.r) * metres / end;
-  const b0 = { y0: 22, y1: 132 }, b1 = { y0: 170, y1: 260 }, height = 286;
+  const slipped = parts.some((part) => part.slip != null);
+  const b0 = { y0: 22, y1: 132 }, b1 = { y0: 170, y1: 260 }, b2 = { y0: 298, y1: 358 }, height = slipped ? 384 : 286;
   const svg = s("svg", { width, height, role: "img", "aria-label": "Seconds to gain in each stretch, over every run with a trace" });
   const rule = (y, text) => svg.append(s("line", { x1: m.l, x2: width - m.r, y1: y, y2: y, stroke: "var(--hair)" }),
     s("text", { x: m.l - 6, y: y + 4, "text-anchor": "end", text }));
@@ -1006,11 +1049,25 @@ async function renderAllRuns(box, run, modes, turn) {
   for (let v = unit().step; v <= shownTop; v += unit().step) rule(ySpeed(v / unit().per), v);
   svg.append(s("path", { d: "M" + rows.filter((r) => r[0] <= end).map((r) => x(r[0]).toFixed(1) + "," + ySpeed(r[2]).toFixed(1)).join("L"),
     fill: "none", stroke: "var(--text-primary)", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+  const reach = slipped ? Math.max(20, Math.ceil(Math.max(...parts.map((part) => part.slip || 0)) / 10) * 10) : 0;
+  if (slipped) {
+    const ySlip = (v) => b2.y1 - (b2.y1 - b2.y0) * Math.min(v, reach) / reach;
+    svg.append(s("text", { class: "ink", x: m.l, y: b2.y0 - 10, text: "Median heading against travel, degrees" }));
+    rule(ySlip(10), "10\u00b0");
+    svg.append(s("text", { x: m.l - 6, y: b2.y0 + 8, "text-anchor": "end", text: reach + "\u00b0" }));
+    parts.forEach((part) => {
+      if (part.slip == null) return;
+      const top = ySlip(part.slip);
+      svg.append(s("rect", { x: x(part.from) + 0.5, width: Math.max(1, x(part.to) - x(part.from) - 1), y: top, height: b2.y1 - top,
+        fill: part.slip >= 10 ? "var(--text-primary)" : "var(--text-muted)" }));
+    });
+    svg.append(s("line", { x1: m.l, x2: width - m.r, y1: b2.y1, y2: b2.y1, stroke: "var(--edge)" }));
+  }
   for (let mark = 0; mark * 1000 / unit().per <= end; mark++) {
     svg.append(s("text", { x: x(mark * 1000 / unit().per), y: height - 6, "text-anchor": mark ? "middle" : "start",
       text: mark + (mark ? "" : " " + unit().far) }));
   }
-  const cross = s("rect", { y: b0.y0 - 4, height: b1.y1 - b0.y0 + 4, fill: "var(--text-primary)", opacity: 0.12, visibility: "hidden" });
+  const cross = s("rect", { y: b0.y0 - 4, height: (slipped ? b2.y1 : b1.y1) - b0.y0 + 4, fill: "var(--text-primary)", opacity: 0.12, visibility: "hidden" });
   svg.append(cross);
   const map = s("svg", { width: mapSize, height: mapSize, role: "img", "aria-label": "Path of the stage, coloured by seconds to gain" });
   const here = s("circle", { r: 5, fill: "var(--text-primary)", stroke: "var(--surface-2)", "stroke-width": 2, visibility: "hidden" });
@@ -1025,17 +1082,26 @@ async function renderAllRuns(box, run, modes, turn) {
       map.append(s("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: step ? "var(--heat-" + step + ")" : "var(--edge)",
         "stroke-width": 2 + step, "stroke-linecap": "round" }));
     }
+    parts.forEach((part) => {
+      if (part.slip == null || part.slip < 10) return;
+      const middle = (part.from + part.to) / 2, near = rows.reduce((p, q) => (Math.abs(q[0] - middle) < Math.abs(p[0] - middle) ? q : p));
+      const p = place(near);
+      map.append(s("circle", { cx: p[0], cy: p[1], r: Math.min(9, 3 + (part.slip - 10) / 3), fill: "none", stroke: "var(--text-primary)",
+        "stroke-width": 1.5 }));
+    });
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
     map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), s("text", { class: "ink", x: a[0] + 8, y: a[1] - 6, text: "start" }),
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
       s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: "finish" }), here);
   }
   const named = (i) => far(parts[i].from, 1) + " to " + fmtFar(parts[i].to, 1);
+  const sliding = parts.map((part, i) => [part.slip, i]).filter(([angle]) => angle != null && angle >= 10).sort((p, q) => q[0] - p[0]).slice(0, 3);
   const worst = loss.map((seconds, i) => [seconds, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).filter(([seconds]) => seconds >= 0.05);
   const facts = heat.runs + " runs with a trace on this stage in this car, " + heat.finished + " finished. Best " + fmtMs(heat.best_ms) + "."
     + (heat.gain_ms != null ? " Best times through every stretch add up to " + fmtMs(heat.best_ms - heat.gain_ms) + ", "
       + (heat.gain_ms / 1000).toFixed(1) + " s under that." : "")
-    + (worst.length ? " Most to gain: " + worst.map(([seconds, i]) => named(i) + " (" + seconds.toFixed(1) + " s)").join(", ") + "." : "");
+    + (worst.length ? " Most to gain: " + worst.map(([seconds, i]) => named(i) + " (" + seconds.toFixed(1) + " s)").join(", ") + "." : "")
+    + (sliding.length ? " Most sliding: " + sliding.map(([angle, i]) => named(i) + " (" + Math.round(angle) + "\u00b0)").join(", ") + "." : "");
   const readout = h("div", { class: "readout", text: "\u00a0" });
   svg.addEventListener("mousemove", (event) => {
     const metres = (event.clientX - svg.getBoundingClientRect().left - m.l) / (width - m.l - m.r) * end;
@@ -1048,11 +1114,12 @@ async function renderAllRuns(box, run, modes, turn) {
     }
     readout.textContent = part.best == null ? named(i) + ": fewer than two runs cover this stretch"
       : named(i) + ": best " + part.best.toFixed(2) + " s, typical " + part.typical.toFixed(2) + " s over "
-      + part.runs + " runs, " + loss[i].toFixed(2) + " s to gain";
+      + part.runs + " runs, " + loss[i].toFixed(2) + " s to gain" + (part.slip != null ? ", median heading " + Math.round(part.slip) + "\u00b0 from travel" : "");
   });
   svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
   const scale = h("div", { class: "heat-legend" }, h("span", { text: "less to gain" }),
-    [1, 2, 3, 4].map((step) => h("i", { style: "background:var(--heat-" + step + ")" })), h("span", { text: "more to gain" }));
+    [1, 2, 3, 4].map((step) => h("i", { style: "background:var(--heat-" + step + ")" })), h("span", { text: "more to gain" }),
+    slipped && hasMap ? h("span", { class: "ring", text: "ring: median heading 10\u00b0 or more from travel" }) : null);
   put(box, head, h("p", { class: "empty", text: facts }), readout,
     h("div", { class: "trace-body" + (stacked ? " stacked" : "") }, svg, hasMap ? h("div", {}, map, scale) : scale));
   return true;
