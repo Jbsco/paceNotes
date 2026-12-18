@@ -103,7 +103,7 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 `style.do` checks that sources parse, that Python sources pass pyflakes where it is installed, that markdown passes `tools/prose_check.py`, and that `DESIGN.md` numbers its entries from D1 without a gap. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests.
 
-`packaging/release.sh` builds a release tarball, and `packaging/aur.sh` updates a clone of the AUR package to a release. Workflow `Release` publishes a release for each merge to `main` that changes what a release installs, once repository variable `RELEASES` is `on`. Workflow `AUR` updates the package named by variable `AUR_PACKAGE` each night when such a release is newer.
+`packaging/release.sh` builds a release tarball, and `packaging/aur.sh` updates a clone of the AUR package to a release. Workflow `Release` publishes a release for each merge to `main` that changes what a release installs, once repository variable `RELEASES` is `on`. Versions start at v0.1.0 and each release raises the last number. Variable `RELEASE_LINE`, such as `0.2`, starts another version line. Workflow `AUR` updates the package named by variable `AUR_PACKAGE` each night when such a release is newer.
 
 Both gates run as workflows `Style` and `Tests` on each pull request and on `main`, on GitHub-hosted runners with Python 3.11 to 3.14. Three repository variables change that. `RUNS_ON` names another runner, such as `["self-hosted", "linux"]`. `PYTHON_VERSIONS` lists other Python versions for `Tests`, and `["system"]` uses the runner's own. `FORK_PULL_REQUESTS` set to `skip` skips a pull request from a fork, which suits a self-hosted runner.
 

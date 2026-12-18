@@ -4,8 +4,9 @@ name: Release
 # repository variable RELEASES is set to on. Until then the job is skipped. A run started by hand releases main
 # as it is. The job tags its commit as the next version before it builds, so git describe gives that tag, and the
 # tarball, its VERSION file and the release agree. It pushes the tag only after the build passed. Versions start
-# at v0.1.0, and each release raises the last number. A tag pushed by hand on a new line, such as v0.2.0, starts
-# that line. The job runs on a GitHub-hosted runner in an Arch container, which has zig for the bridge program.
+# at v0.1.0, and each release raises the last number (packaging/next-version.sh). Repository variable
+# RELEASE_LINE, such as 0.2 or 1.0, names the version line of the next releases, and its first is v0.2.0 or
+# v1.0.0. The job runs on a GitHub-hosted runner in an Arch container, which has zig for the bridge program.
 on:
   push:
     branches: [main]
@@ -41,6 +42,8 @@ jobs:
 
       - name: Choose the version
         id: version
+        env:
+          LINE: ${{ vars.RELEASE_LINE }}
         run: |
           git fetch --tags -q
           if git describe --tags --exact-match --match 'v*' HEAD > /dev/null 2>&1; then
@@ -51,11 +54,7 @@ jobs:
               echo "nothing a release installs changed since $last: no release"
               exit 0
             fi
-            if [ -z "$last" ]; then
-              next=v0.1.0
-            else
-              next="${last%.*}.$(( ${last##*.} + 1 ))"
-            fi
+            next=$(bash packaging/next-version.sh "$LINE")
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -a "$next" -m "release $next"
