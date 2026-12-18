@@ -8,7 +8,7 @@ We chose GPL-3.0-or-later so that a derived panel stays open.
 
 ## D2. Scope and non-goals (2026-12-17)
 
-Pace Notes is a log of sim driving practice and a page that draws it. Each row records what was driven, changed or noted, entered on the page or through the API.
+paceNotes is a log of sim driving practice and a page that draws it. Each row records what was driven, changed or noted, entered on the page or through the API.
 
 Non-goals:
 
@@ -57,11 +57,11 @@ Orange marks data and the main action only. Calendar squares use one orange ramp
 
 This entry replaces the telemetry non-goal of D2.
 
-Telemetry reaches Pace Notes as UDP datagrams on the loopback address. DiRT Rally 2.0 sends them itself. Assetto Corsa titles publish shared memory pages instead, so a small bridge program runs beside such a game and sends each page unchanged behind a 12-byte header.
+Telemetry reaches paceNotes as UDP datagrams on the loopback address. DiRT Rally 2.0 sends them itself. Assetto Corsa titles publish shared memory pages instead, so a small bridge program runs beside such a game and sends each page unchanged behind a 12-byte header.
 
-Pace Notes counts datagrams and keeps each one unchanged in gzip files under its state folder, up to a size limit. Decoders are written against kept captures, where each field can be checked against what was driven.
+paceNotes counts datagrams and keeps each one unchanged in gzip files under its state folder, up to a size limit. Decoders are written against kept captures, where each field can be checked against what was driven.
 
-Under Wine or Proton, the bridge must join its game's own Wine server. Pace Notes reads the game's process for its Wine program and environment, and starts the bridge with those, inside the game's container when it has one. It tries each way in turn and remembers the one that worked.
+Under Wine or Proton, the bridge must join its game's own Wine server. paceNotes reads the game's process for its Wine program and environment, and starts the bridge with those, inside the game's container when it has one. It tries each way in turn and remembers the one that worked.
 
 ## D10. Imports from files that games and Steam keep (2026-12-17)
 
