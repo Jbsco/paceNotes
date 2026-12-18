@@ -3,6 +3,7 @@
 import datetime
 import glob
 import gzip
+import io
 import ipaddress
 import json
 import math
@@ -11,6 +12,8 @@ import os
 import re
 import shutil
 import sqlite3
+import tarfile
+import tempfile
 import sys
 import threading
 import time
@@ -107,7 +110,10 @@ CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind 
 
 
 CAPTURE_NAME = re.compile(r"^[a-z0-9_]+-\d{8}-\d{6}\.pncap\.gz$")
+KEPT_NAME = re.compile(r"^pace-notes-before-restore-\d{8}-\d{6}\.tar\.gz$")
 KEEP_MB = (10, 1000000)
+BACKUP_FILES = ("manifest.json", "pace-notes.db", "timing.json", "storage.json", "config.json")
+BACKUP_MAX = 20 * 1000 ** 3
 
 
 class Problem(Exception):
@@ -320,6 +326,12 @@ class Store:
             os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        self.migrate()
+        if path != ":memory:":
+            os.chmod(path, 0o600)
+
+    def migrate(self):
+        """Adds the tables and columns that this version has and the file does not."""
         self.db.executescript(SCHEMA)
         for table, column, kind in (("cars", "code", "TEXT"), ("stages", "code", "TEXT"), ("runs", "splits", "TEXT"),
                                     ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
@@ -329,8 +341,26 @@ class Store:
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
-        if path != ":memory:":
-            os.chmod(path, 0o600)
+
+    def snapshot(self, path):
+        """Writes a whole copy of the database to a file."""
+        with self.lock:
+            target = sqlite3.connect(path)
+            try:
+                self.db.backup(target)
+            finally:
+                target.close()
+
+    def take(self, path):
+        """Replaces every row with those of another database file, then adds what this version needs."""
+        source = sqlite3.connect(path)
+        with self.lock:
+            try:
+                source.backup(self.db)
+            finally:
+                source.close()
+            self.migrate()
+            self.rev += 1
 
     def rows(self, sql, args=()):
         with self.lock:
@@ -1278,6 +1308,10 @@ class Panel:
         total, keep = sum(row["bytes"] for row in files), self.keep_mb()
         rows = {table: self.store.one("SELECT count(*) AS n FROM %s" % table)["n"] for table in TABLES + ("traces", "completions")}
         state = self.state_folder()
+        kept = os.path.join(state, "backups") if state else None
+        backups = sorted(({"name": name, "bytes": os.path.getsize(os.path.join(kept, name)), "at": os.path.getmtime(os.path.join(kept, name))}
+                          for name in (os.listdir(kept) if kept and os.path.isdir(kept) else ()) if KEPT_NAME.match(name)),
+                         key=lambda row: row["at"], reverse=True)
         others = [("Settings", self.paths.get("timing")), ("Config", self.paths.get("config")),
                   ("Capture limit", os.path.join(state, "storage.json") if state else None)]
         return {"folder": state,
@@ -1285,7 +1319,8 @@ class Panel:
                              "bytes": sum(size(path) or 0 for path in (database, database + "-wal")) if database else None},
                 "captures": {"path": folder, "bytes": total, "files": files, "keep_mb": keep, "share": total / (keep * 1e6),
                              "range_mb": list(KEEP_MB)},
-                "files": [{"name": name, "path": path, "bytes": size(path)} for name, path in others if path]}
+                "files": [{"name": name, "path": path, "bytes": size(path)} for name, path in others if path],
+                "backups": {"path": kept, "files": backups}}
 
     def set_keep(self, body):
         """Sets the megabytes of capture files kept, and removes the oldest files above it now."""
@@ -1305,6 +1340,112 @@ class Panel:
         elif os.path.isdir(self.capture_folder()):
             telemetry.trim(self.capture_folder(), keep)
         return self.storage()
+
+    def backup_file(self, folder, name, captures=False):
+        """Writes a backup archive and returns its path: a copy of the database, the Settings intervals, the capture
+        limit and the config, with the captures where asked except one still being written."""
+        state = self.state_folder()
+        if not state:
+            raise Problem("this panel has no state folder", "run the service with its state folder", 409)
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        path = os.path.join(folder, name)
+        writing = {listener.capture.path for listener in (self.telemetry.listeners.values() if self.telemetry else ())
+                   if listener.capture and listener.capture.file is not None}
+        with tempfile.TemporaryDirectory(dir=state) as work:
+            copy = os.path.join(work, "pace-notes.db")
+            self.store.snapshot(copy)
+            manifest = json.dumps({"paceNotes": "backup", "version": 1, "made": time.time(), "panel": self.version,
+                                   "captures": bool(captures)}).encode("utf-8")
+            with tarfile.open(path + ".part", "w:gz", compresslevel=6) as tar:
+                info = tarfile.TarInfo("manifest.json")
+                info.size, info.mtime = len(manifest), int(time.time())
+                tar.addfile(info, io.BytesIO(manifest))
+                tar.add(copy, "pace-notes.db")
+                for member, source in (("timing.json", self.paths.get("timing")), ("storage.json", os.path.join(state, "storage.json")),
+                                       ("config.json", self.paths.get("config"))):
+                    if source and os.path.isfile(source):
+                        tar.add(source, member)
+                if captures and self.capture_folder() and os.path.isdir(self.capture_folder()):
+                    for entry in sorted(os.listdir(self.capture_folder())):
+                        source = os.path.join(self.capture_folder(), entry)
+                        if CAPTURE_NAME.match(entry) and source not in writing:
+                            tar.add(source, "captures/" + entry)
+        os.replace(path + ".part", path)
+        os.chmod(path, 0o600)
+        return path
+
+    def restore(self, archive):
+        """Takes a backup archive in place of the panel's data: its database, Settings intervals and capture limit,
+        and the captures this panel lacks. The data before is first kept as a backup in backups/. The config stays."""
+        def refuse(why):
+            raise Problem("this is not a paceNotes backup: %s" % why, "send a .tar.gz file that Export backup wrote")
+        state = self.state_folder()
+        try:
+            tar = tarfile.open(archive, "r:gz")
+        except (tarfile.TarError, OSError, EOFError):
+            refuse("it is not a gzip tar file")
+        with tar, tempfile.TemporaryDirectory(dir=state) as work:
+            members = {}
+            try:
+                for member in tar.getmembers():
+                    if member.isdir():
+                        continue
+                    if not member.isfile() or not (member.name in BACKUP_FILES or (member.name.startswith("captures/")
+                                                                                  and CAPTURE_NAME.match(member.name[9:]))):
+                        refuse("it has %r, which a backup never has" % member.name)
+                    members[member.name] = member
+                read = lambda name: json.loads(tar.extractfile(members[name]).read().decode("utf-8")) if name in members else None
+                manifest = read("manifest.json")
+                if not isinstance(manifest, dict) or manifest.get("paceNotes") != "backup" or manifest.get("version") != 1:
+                    refuse("it has no paceNotes manifest of version 1")
+                if "pace-notes.db" not in members:
+                    refuse("it has no database")
+                timing, kept = read("timing.json"), read("storage.json")
+                copy = os.path.join(work, "pace-notes.db")
+                with open(copy, "wb") as fh:
+                    shutil.copyfileobj(tar.extractfile(members["pace-notes.db"]), fh)
+            except (tarfile.TarError, OSError, EOFError, ValueError):
+                refuse("it is damaged")
+            try:
+                check = sqlite3.connect(copy)
+                try:
+                    whole = check.execute("PRAGMA integrity_check").fetchone()[0]
+                    tables = {row[0] for row in check.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+                finally:
+                    check.close()
+            except sqlite3.DatabaseError:
+                whole, tables = "not a database", set()
+            if whole != "ok" or "runs" not in tables:
+                refuse("its database is damaged")
+            before = self.backup_file(os.path.join(state, "backups"),
+                                      "pace-notes-before-restore-%s.tar.gz" % time.strftime("%Y%m%d-%H%M%S"))
+            self.store.take(copy)
+            self.traced.clear()
+            self.costed.clear()
+            self.aligned.clear()
+            if isinstance(timing, dict):
+                self.set_timing({key: value for key, value in timing.items() if key in self.timing})
+            if isinstance(kept, dict) and isinstance(kept.get("keep_mb"), int) and KEEP_MB[0] <= kept["keep_mb"] <= KEEP_MB[1]:
+                self.set_keep({"keep_mb": kept["keep_mb"]})
+            added, folder = 0, self.capture_folder()
+            for name, member in members.items():
+                target = os.path.join(folder, name[9:]) if folder and name.startswith("captures/") else None
+                if target and not os.path.exists(target):
+                    os.makedirs(folder, mode=0o700, exist_ok=True)
+                    with open(target + ".part", "wb") as fh:
+                        shutil.copyfileobj(tar.extractfile(member), fh)
+                    os.replace(target + ".part", target)
+                    added += 1
+        rows = {table: self.store.one("SELECT count(*) AS n FROM %s" % table)["n"] for table in ("runs", "seat", "plan", "notes")}
+        return {"made": manifest.get("made"), "rows": rows, "captures": added, "kept_before": os.path.basename(before)}
+
+    def kept_file(self, name):
+        """Path of one backup that a restore kept, by its name."""
+        folder = os.path.join(self.state_folder() or "", "backups")
+        path = os.path.join(folder, name) if KEPT_NAME.match(name or "") else None
+        if not path or not os.path.isfile(path):
+            raise Problem("backup %r is not kept" % name, "GET /api/storage lists the backups kept", 404)
+        return path
 
     def capture_file(self, name):
         """Path of one capture file by its name."""
@@ -1521,6 +1662,9 @@ class Panel:
                 "/api/storage": "where the panel keeps its data: database with its size and rows, capture files with their "
                                 "size and the share of the capture limit in use, and its other files",
                 "/api/storage/captures/NAME": "one capture file, as a download",
+                "/api/storage/backup": "?captures=1 optional: a backup archive (.tar.gz) of the database, Settings intervals, "
+                                       "capture limit and config, with the captures where asked, as a download",
+                "/api/storage/backups/NAME": "one backup that a restore kept of the data before it, as a download",
                 "/api/lookback": "the latest sitting with its runs, each against the best run before it on that stage "
                                  "in that car; ?game= for a game's latest, ?sitting=ID for another",
                 "/timing": "intervals a person may change",
@@ -1550,6 +1694,9 @@ class Panel:
                 "/api/library/items/own-N": "any of those fields: changes an item of your own",
                 "/api/library/place": "item, and top and sub (empty for its own category) or hidden (true or false): moves or "
                                       "hides any library item",
+                "/api/storage/restore": "a backup archive as the body (Content-Type application/gzip, up to 20 GB), in place of "
+                                        "JSON: takes its database, Settings intervals and capture limit, and its captures this panel "
+                                        "lacks. The data before is kept first in backups/",
                 "/api/storage/limit": "keep_mb: megabytes of capture files kept, %d to %d; the oldest files above it are removed"
                                       % KEEP_MB,
                 "/api/library/done": "item, done (true or false): marks a library item done by hand, or not done. A plan step "
@@ -1589,6 +1736,31 @@ class Handler(BaseHTTPRequestHandler):
             address = lan["address"] if ":" not in lan["address"] else "[%s]" % lan["address"]
             return {"%s:%d" % (name.lower(), port) for name in [address] + list(lan.get("names") or [])}
         return {"127.0.0.1:%d" % port, "localhost:%d" % port}
+
+    def restore(self, panel):
+        """Takes a backup archive sent as the request body, up to 20 GB."""
+        if self.looks_only():
+            raise Problem("this device may look at the panel and change nothing",
+                          "change it on the panel's own machine, or set lan writes to true in its config", 403)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if not 0 < length <= BACKUP_MAX:
+            raise Problem("the body is not a backup of at most 20 GB", "send the .tar.gz file as the request body")
+        fd, upload = tempfile.mkstemp(dir=panel.state_folder(), suffix=".upload")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                left = length
+                while left:
+                    piece = self.rfile.read(min(left, 1 << 16))
+                    if not piece:
+                        raise Problem("the backup ended early", "send the whole file")
+                    fh.write(piece)
+                    left -= len(piece)
+            return self.answer(200, panel.restore(upload))
+        finally:
+            os.remove(upload)
 
     def send_file(self, path, kind):
         """Sends one file as a download, in pieces."""
@@ -1733,6 +1905,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise Problem("this device may look at the panel and download nothing",
                               "download it on the panel's own machine, or set lan writes to true in its config", 403)
             return self.send_file(panel.capture_file(parts[4]), "application/gzip")
+        if path in ("/api/storage/backup",) or (len(parts) == 5 and parts[1:4] == ["api", "storage", "backups"]):
+            if self.looks_only():
+                raise Problem("this device may look at the panel and download nothing",
+                              "download it on the panel's own machine, or set lan writes to true in its config", 403)
+            if len(parts) == 5:
+                return self.send_file(panel.kept_file(parts[4]), "application/gzip")
+            work = tempfile.mkdtemp(dir=panel.state_folder())
+            try:
+                made = panel.backup_file(work, "paceNotes-backup-%s.tar.gz" % time.strftime("%Y%m%d-%H%M%S"),
+                                         query.get("captures") in ("1", "true"))
+                return self.send_file(made, "application/gzip")
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
         if len(parts) == 5 and parts[1:3] == ["api", "stages"] and parts[4] == "splits":
             return self.answer(200, panel.splits(parts[3], query.get("car")))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
@@ -1741,6 +1926,8 @@ class Handler(BaseHTTPRequestHandler):
         panel, origin = self.server.panel, self.headers.get("Origin")
         if self.headers.get("X-Pace-Notes") != "1" or (origin and origin not in {"http://" + n for n in self.names()}):
             raise Problem("request refused", "send the header X-Pace-Notes: 1 from this panel's page or command", 403)
+        if urlparse(self.path).path.rstrip("/") == "/api/storage/restore":
+            return self.restore(panel)
         try:
             length = int(self.headers.get("Content-Length") or 0)
             if not 0 < length <= 65536:

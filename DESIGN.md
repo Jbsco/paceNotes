@@ -436,3 +436,13 @@ A Storage button beside Settings opens a dialog that lists each place the panel 
 The capture limit set there goes in `storage.json` beside the database and replaces `keep_mb` of config while that file is there. We kept it out of the config file, since that file is a person's own and the page writes nothing into it. A new limit removes the oldest captures above it at once, never a file still being written. Where a lower limit would remove captures, the page names how many and how large they are and asks first.
 
 Captures download one at a time from the dialog, as files. A device on the network that may only look sees the sizes and paths with no download links, and the service refuses it a download, as it refuses that device every change.
+
+## D52. Backups (2026-12-18)
+
+A backup is one `.tar.gz` file with a `manifest.json` of `"paceNotes": "backup"` and `"version": 1`, a copy of the database made with SQLite's online backup, `timing.json`, `storage.json` and the config where they exist, and the captures under `captures/` where asked. Captures are optional because they are most of the panel's size, about 125 MB against a 0.4 MB database on one panel. A capture still being written is left out.
+
+Import checks the file before it changes anything. Every member must be one of those names, the manifest must be there, and the database must pass SQLite's integrity check and have a runs table.
+
+Only then does the panel write a backup of its data from before into `backups/`, copy the new database over the open one with SQLite's backup, and add the tables and columns this version has. Settings intervals and the capture limit come from the file. Captures are added where this panel lacks them, and none are removed. The config file stays as it is, since it names this machine's paths and games.
+
+The page asks before an import, with the file's name and size and where the data from before goes. `POST /api/storage/restore` takes the file as its body, up to 20 GB, and the service writes it to the state folder in pieces as it comes. Backups kept before a restore download from the dialog. A device that may only look gets neither export nor import.

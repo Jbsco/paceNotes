@@ -1,8 +1,10 @@
 import gzip
+import io
 import json
 import os
 import socket
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -642,6 +644,45 @@ class Storage(unittest.TestCase):
         for name in ("../pace-notes.db", "notes.txt", "acr-20261201-200000.pncap.gz"):
             self.assertEqual(self.problem(self.panel.capture_file, name).status, 404)
 
+    def test_backup_and_restore(self):
+        panel = self.panel
+        panel.add_car({"game": "acr", "name": "Mini Cooper S 1275"}, "t")
+        panel.add_stage({"game": "acr", "name": "Hafren North"}, "t")
+        run = panel.add_run({"game": "acr", "car": "mini", "stage": "hafren", "time": "8:00.000"}, "t")
+        panel.set_timing({"update_h": 12})
+        panel.set_keep({"keep_mb": 500})
+        made = panel.backup_file(os.path.join(self.folder.name, "out"), "b.tar.gz", captures=True)
+        with tarfile.open(made) as tar:
+            names = tar.getnames()
+        self.assertEqual(names[:4], ["manifest.json", "pace-notes.db", "timing.json", "storage.json"])
+        self.assertEqual(len([name for name in names if name.startswith("captures/")]), 3)
+        panel.delete({"table": "runs", "id": run["id"]})
+        panel.set_timing({"update_h": 24})
+        os.remove(os.path.join(self.captures, "dr2-20261202-200000.pncap.gz"))
+        done = panel.restore(made)
+        self.assertEqual((done["rows"]["runs"], done["captures"], panel.timing["update_h"]), (1, 1, 12), "rows, captures and Settings come back")
+        self.assertEqual(panel.row("runs", run["id"])["time_ms"], 480000)
+        kept = panel.storage()["backups"]["files"]
+        self.assertEqual([row["name"] for row in kept], [done["kept_before"]], "the data before is kept first")
+        self.assertEqual(panel.kept_file(done["kept_before"]), os.path.join(self.folder.name, "backups", done["kept_before"]))
+        self.assertEqual(self.problem(panel.kept_file, "../pace-notes.db").status, 404)
+
+    def test_restore_refuses_what_is_no_backup(self):
+        bad = os.path.join(self.folder.name, "bad")
+        with open(bad, "wb") as fh:
+            fh.write(b"plain text")
+        self.assertEqual(self.problem(self.panel.restore, bad).status, 400)
+        for members in ({"manifest.json": b'{"paceNotes": "backup", "version": 1}', "../evil": b"x"},
+                        {"manifest.json": b'{"paceNotes": "plan", "version": 1}', "pace-notes.db": b""},
+                        {"manifest.json": b'{"paceNotes": "backup", "version": 1}', "pace-notes.db": b"not sqlite at all"}):
+            with tarfile.open(bad, "w:gz") as tar:
+                for name, data in members.items():
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            self.assertEqual(self.problem(self.panel.restore, bad).status, 400, list(members))
+        self.assertFalse(os.path.isdir(os.path.join(self.folder.name, "backups")), "nothing kept for a refused file")
+
     def problem(self, call, *args):
         with self.assertRaises(pace_notes.Problem) as caught:
             call(*args)
@@ -777,6 +818,13 @@ class Http(unittest.TestCase):
         self.assertEqual(self.ask("/api/storage/captures/t.db")[0], 404)
         status, doc = self.ask("/api/storage/limit", {"keep_mb": 100})
         self.assertEqual((status, doc["captures"]["keep_mb"]), (200, 100))
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/storage/backup" % self.port, timeout=5) as response:
+            archive = response.read()
+            self.assertTrue(response.headers["Content-Disposition"].startswith('attachment; filename="paceNotes-backup-'))
+        restore = urllib.request.Request("http://127.0.0.1:%d/api/storage/restore" % self.port, data=archive,
+                                         headers={"X-Pace-Notes": "1", "Content-Type": "application/gzip"})
+        with urllib.request.urlopen(restore, timeout=10) as response:
+            self.assertEqual(json.loads(response.read())["captures"], 0)
 
     def test_page_files(self):
         for path in ("/", "/app.js", "/app.css", "/look.js", "/api", "/timing"):
