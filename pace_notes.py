@@ -539,10 +539,9 @@ class Panel:
         run = self.row("runs", ident)
         given = body.get("rally")
         if given in (None, "") or str(given).strip().lower() == "none":
-            self.store.write("UPDATE runs SET rally = NULL, leg = NULL, penalty_ms = NULL WHERE id = ?", (run["id"],))
+            self.store.write("UPDATE runs SET rally = NULL, leg = NULL WHERE id = ?", (run["id"],))
             self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", ("leg:%d" % run["id"], time.time()))
             return self.row("runs", run["id"])
-        self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % run["id"],))
         rally = self.row("rallies", given)
         if rally["game"] != run["game"]:
             raise Problem("rally %d belongs to game %s" % (rally["id"], rally["game"]),
@@ -551,9 +550,12 @@ class Panel:
         if leg is None:
             last = self.store.one("SELECT max(leg) AS leg FROM runs WHERE rally = ? AND id != ?", (rally["id"], run["id"]))
             leg = (last["leg"] or 0) + 1
-        penalty = parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None
+        penalty = run["penalty_ms"]
+        if "penalty" in body:
+            penalty = parse_time_ms(body["penalty"], "penalty") if body["penalty"] not in (None, "") else None
         self.store.write("UPDATE runs SET rally = ?, leg = ?, penalty_ms = ? WHERE id = ?",
                          (rally["id"], leg, penalty, run["id"]))
+        self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % run["id"],))
         return self.row("runs", run["id"])
 
     def set_verdict(self, ident, body):

@@ -122,6 +122,25 @@ class Rows(unittest.TestCase):
         self.assertIn("smaller", self.problem(self.panel.set_rally_place, rally, {"position": 5, "field": 3}).error)
         self.assertEqual(self.problem(self.panel.set_rally_place, 999, {"position": 1}).status, 404)
 
+    def test_two_runs_left_early(self):
+        base = {"game": "acr", "car": "impreza", "stage": "hafren", "time": "dnf"}
+        first, second = self.panel.add_run(dict(base), "test"), self.panel.add_run(dict(base), "test")
+        self.assertNotEqual(first["id"], second["id"])
+
+    def test_leg_keeps_penalty_and_out_mark(self):
+        rally = self.panel.add_rally({"game": "acr", "name": "Wales weekend"}, "test")["id"]
+        run = self.panel.add_run({"game": "acr", "car": "impreza", "stage": "hafren", "time": "4:00.000", "rally": rally,
+                                  "leg": 1, "penalty": "0:10"}, "test")["id"]
+        self.assertEqual(self.panel.set_run_rally(run, {"rally": rally, "leg": 2})["penalty_ms"], 10000)
+        self.panel.set_run_rally(run, {"rally": "none"})
+        marks = lambda: [row["ext"] for row in self.panel.store.rows("SELECT ext FROM dropped")]
+        self.assertEqual(marks(), ["leg:%d" % run])
+        self.assertEqual(self.problem(self.panel.set_run_rally, run, {"rally": 999}).status, 404)
+        self.assertEqual(marks(), ["leg:%d" % run], "a refused request leaves the run out")
+        back = self.panel.set_run_rally(run, {"rally": rally})
+        self.assertEqual((back["leg"], back["penalty_ms"], marks()), (1, 10000, []))
+        self.assertIsNone(self.panel.set_run_rally(run, {"rally": rally, "penalty": ""})["penalty_ms"])
+
     def test_logged_run_joins_rally(self):
         rally = self.panel.add_rally({"game": "acr", "name": "Wales weekend"}, "test")
         base = {"game": "acr", "car": "impreza", "stage": "hafren"}
