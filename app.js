@@ -189,9 +189,10 @@ function drums(count) {
   }
   return h("span", { class: "drums" }, cells);
 }
-function setDrums(el, seconds) {
+function setDrums(el, seconds, hourDigits) {
   const minutes = Math.floor(seconds / 60);
-  const text = pad(Math.min(Math.floor(minutes / 60), 999), 3) + pad(minutes % 60);
+  if (el.querySelectorAll(".col").length !== hourDigits + 2) put(el, drums(hourDigits + 2));
+  const text = pad(Math.floor(minutes / 60), hourDigits) + pad(minutes % 60);
   el.querySelectorAll(".col").forEach((col, i) => { col.style.transform = "translateY(-" + text[i] * 36 + "px)"; });
   el.setAttribute("aria-label", fmtSpan(seconds) + " hours and minutes");
 }
@@ -210,8 +211,9 @@ function renderSeat() {
   const total = rows.reduce((sum, row) => sum + seatSeconds(row), 0);
   const week = rows.filter((row) => row.start != null && row.start >= now - 7 * 86400)
     .reduce((sum, row) => sum + seatSeconds(row), 0);
-  setDrums($("#trip-total"), total);
-  setDrums($("#trip-week"), week);
+  const hourDigits = Math.max(3, String(Math.floor(total / 3600)).length);
+  setDrums($("#trip-total"), total, hourDigits);
+  setDrums($("#trip-week"), week, hourDigits);
   const open = rows.filter((row) => row.is_open);
   put($("#lamp-seat"), h("span", { class: "pilot" + (open.length ? " on" : "") }),
     open.length ? [h("b", { text: open.map((row) => gameName(row.game)).join(", ") }), " ",
