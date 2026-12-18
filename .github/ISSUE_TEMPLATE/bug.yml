@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in paceNotes does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game
+      options:
+        - Assetto Corsa Rally
+        - DiRT Rally 2.0
+        - Another game
+        - Not about one game
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install
+      options:
+        - AUR package
+        - Checkout with install-service.sh
+        - Other
+  - type: input
+    id: version
+    attributes:
+      label: paceNotes version
+      description: Shown at the bottom of the page, or by pace-notes status.
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and Proton version
+      placeholder: Arch Linux, Proton 9.0-4
+  - type: textarea
+    id: telemetry
+    attributes:
+      label: Telemetry line and Game files
+      description: What the page's Telemetry line reads, and what Settings shows under Game files.
+  - type: textarea
+    id: log
+    attributes:
+      label: bridge.log
+      description: For Assetto Corsa Rally, the last lines of ~/.local/state/pace-notes/bridge.log. Remove anything you would rather not share.
+      render: text
