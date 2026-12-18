@@ -609,8 +609,10 @@ async function renderTrace(set) {
   } catch (error) { fault(error.message); return; }
   const rows = main.rows, shown = runs.find((run) => run.id === ui.trace), info = traced[ui.trace];
   const end = Math.max(rows[rows.length - 1][0], other ? other.rows[other.rows.length - 1][0] : 0);
-  const wide = box.clientWidth > 900, mapSize = wide ? 280 : Math.min(320, box.clientWidth - 28);
-  const width = Math.max(300, box.clientWidth - 28 - (wide ? mapSize + 18 : 0)), m = { l: 44, r: 10 };
+  const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
+  const room = box.clientWidth - 28, stacked = room < 440;
+  const mapSize = stacked ? Math.min(320, room) : Math.max(150, Math.min(300, Math.round(room * 0.28)));
+  const width = stacked || !hasMap ? Math.max(260, room) : room - mapSize - 18, m = { l: 44, r: 10 };
   const x = (metres) => m.l + (width - m.l - m.r) * metres / end;
   const bands = [["Speed, " + unit().fast, 104], ["Throttle above, brake below", 66], ["Steering", 56], ["Gear", 46]]
     .concat(other ? [["Behind (+) or ahead (\u2212) of the other run, s", 60]] : []);
@@ -668,7 +670,6 @@ async function renderTrace(set) {
   }
   const cross = s("line", { y1: 16, y2: height - 16, stroke: "var(--text-primary)", "stroke-width": 1, visibility: "hidden" });
   svg.append(cross);
-  const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
   const map = s("svg", { width: mapSize, height: mapSize, role: "img", "aria-label": "Path of the run, coloured by speed" });
   const here = s("circle", { r: 5, fill: "var(--text-primary)", stroke: "var(--surface-2)", "stroke-width": 2, visibility: "hidden" });
   let place = null;
@@ -705,7 +706,7 @@ async function renderTrace(set) {
   svg.addEventListener("mousemove", at);
   svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
   put(box, h("h3", { class: "trace-head" }, "Run trace", pickA, pickB), h("p", { class: "empty", text: facts }), readout,
-    h("div", { class: "trace-body" }, svg, hasMap ? h("div", {}, map, h("div", { class: "heat-legend" }, h("span", { text: "slower" }),
+    h("div", { class: "trace-body" + (stacked ? " stacked" : "") }, svg, hasMap ? h("div", {}, map, h("div", { class: "heat-legend" }, h("span", { text: "slower" }),
       [1, 2, 3, 4].map((level) => h("i", { style: "background:var(--heat-" + level + ")" })), h("span", { text: "faster" }))) : null),
     h("div", { class: "heat-legend" }, h("span", {}, h("i", { style: "background:var(--series-1)" }), "this run"),
       other ? h("span", {}, h("i", { style: "background:var(--text-muted)" }), "the other run") : null,

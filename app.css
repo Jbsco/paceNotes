@@ -116,7 +116,8 @@ tr.against td{border-bottom:1px solid var(--hair);padding-top:0;color:var(--text
 #trace{margin-top:10px}
 .trace-head{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
 .trace-head select{font-weight:400}
-.trace-body{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:flex-start}
+.trace-body{display:flex;gap:8px 18px;align-items:flex-start}
+.trace-body.stacked{flex-wrap:wrap}
 .trace-body svg{display:block;flex:none}
 .readout{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.45em;font-size:13px;color:var(--text-primary)}
 .wrap,#heat{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
