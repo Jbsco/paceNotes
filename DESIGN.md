@@ -364,3 +364,17 @@ Items of a person's own are kept in table `lessons`, with the fields of a shippe
 Table `placements` keeps, for any item, another category and subcategory, and whether it is hidden. `GET /api/library` gives each item in the category it shows in, marked `moved` or `hidden`. Moving an item back with empty names removes its new category. A hidden item keeps its place, and the page leaves it out until its Hidden box is ticked.
 
 Plan steps and regimens take `own-N` ids as they take shipped ones. A regimen exported with an item of a person's own keeps its text, and a panel that does not know that id keeps the step without it.
+
+## D45. Time lost to incidents (2026-12-18)
+
+The follower now marks each incident it counts with its stage clock, its kind and the distance driven, and the trace keeps those marks in `traces.incidents`. Marks are found in a trace by clock, not by distance, because a trip off the road adds distance that is not part of the stage. A capture read back fills the marks of a run that has none, and never changes marks already kept.
+
+An incident's stretch starts where the car fell below 85 % of the usual speed before it, and ends where the car is back at 90 % of it, at most 500 m or 60 s after.
+
+Its cost is the time the run took through that stretch less the usual time. Usual speed and time come from the fastest other finished run of that stage in that car with a trace, followed along its path, as All runs does. Without such a run they come from the run's median speed 200 m to 30 m before the incident. Incidents whose stretches meet count once.
+
+We chose a reference run over a run's own speed where one exists, because a run's speed before an incident says nothing of the corner after it. On two runs of one stage, one clean and one with a roll and an off, the gap between them stepped by 4.8 s at the roll and 17.8 s at the off. The stretches found the same figures, and moving both shares by 0.05 changed them by under 0.6 s. The run's own speed gave 6.8 s and 13.9 s.
+
+The trace's summary gives each cost, the trace shades each stretch and labels it, and the map rings each place. The stage chart draws a dashed line from a run's time down to its time without incidents. `pace-notes run incidents` prints the same.
+
+The sample data gives some of its runs an off or a spin that nearly stops the car, costing no more than that run's gap to its best, so its demo shows the costs.
