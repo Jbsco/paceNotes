@@ -30,4 +30,6 @@ While a rally weekend is under way, Assetto Corsa Rally's save keeps every drive
 
 Beside each stage time the save keeps a time penalty in seconds. Each leg gets that penalty and its place among all drivers on that stage. The rally gets its place by summed times after its latest leg. Places and totals count penalties.
 
+The save drops a weekend when it ends and never keeps standings for its last stage. That stage joins the rally as its last leg once the save stops keeping the weekend, with no place.
+
 `POST /api/runs/ID/rally` puts any logged run in a rally, or takes it out, so a run keeps its trace and splits when it moves. A run put in another rally by hand stays there, and a place entered by hand stays.

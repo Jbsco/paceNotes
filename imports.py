@@ -195,12 +195,29 @@ def acr_weekend(data):
             drivers.append({"name": name, "stages": stages})
     except (ValueError, struct.error):
         return None
-    name, settings = None, data.find(WEEKEND_SETTINGS)
+    name, order, settings = None, [], data.find(WEEKEND_SETTINGS)
     if settings >= 0:
+        start = settings + len(WEEKEND_SETTINGS)
         found = re.search(rb"[\x05-\x40]\x00\x00\x00((?!RaceEvent)[A-Za-z0-9]*Weekend[A-Za-z0-9]*)\x00",
-                          data[settings + len(WEEKEND_SETTINGS):settings + 4096])
+                          data[start:start + 4096])
         name = found.group(1).decode("ascii") if found else None
-    return {"name": name, "drivers": drivers}
+        off, texts = start + (found.end() if found else 0), []
+        while off < min(size - 5, start + 4096):
+            try:
+                word, end = text(off)
+            except (ValueError, struct.error):
+                off += 1
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9_:]+", word):
+                off += 1
+                continue
+            if re.match(r"E?RaceEvent|Default", word):
+                break
+            texts.append((off, end, word))
+            off = end
+        order = [word for i, (_, end, word) in enumerate(texts) if STAGE_ID.fullmatch(word)
+                 and not (i + 1 < len(texts) and texts[i + 1][0] == end)]
+    return {"name": name, "stages": order, "drivers": drivers}
 
 
 class Importer:
@@ -210,6 +227,7 @@ class Importer:
         self.panel, self.config = panel, config
         self.save_stamp = {}
         self.status = {}
+        self.weekends = {}
 
     def steam_logs(self):
         pattern = os.path.expanduser(self.config.get("steam_logs") or "")
@@ -316,7 +334,21 @@ class Importer:
                 added += 1
             if weekend:
                 self.weekend(game["id"], weekend, now)
+            else:
+                self.last_leg(game["id"])
         return added
+
+    def last_leg(self, game):
+        """Adds a weekend's last stage to its rally once the save no longer keeps that weekend."""
+        known = self.weekends.pop(game, None)
+        if not known or known["done"] != len(known["stages"]) - 1:
+            return
+        store = self.panel.store
+        stage = store.one("SELECT id FROM stages WHERE game = ? AND code = ?", (game, known["stages"][-1]))
+        run = stage and store.one("SELECT id FROM runs WHERE game = ? AND stage = ? AND finished = 1 AND rally IS NULL "
+                                  "AND at > ? ORDER BY at", (game, stage["id"], known["at"]))
+        if run:
+            store.write("UPDATE runs SET rally = ?, leg = ? WHERE id = ?", (known["rally"], known["done"] + 1, run["id"]))
 
     def weekend(self, game, found, now):
         """Puts the player's stages of a rally weekend in one rally, each with its leg, penalty, place and field."""
@@ -344,8 +376,9 @@ class Importer:
             if run["rally"] in (None, rally) and run["position"] is None:
                 store.write("UPDATE runs SET position = ?, field = ? WHERE id = ?",
                             (times.index(whole(stage)) + 1, len(times), run["id"]))
-            done = leg
+            done, last = leg, run["at"]
         if rally and done:
+            self.weekends[game] = {"rally": rally, "stages": found.get("stages") or [], "done": done, "at": last}
             totals = sorted(sum(whole(stage) for stage in driver["stages"][:done]) for driver in found["drivers"]
                             if len(driver["stages"]) >= done)
             place = totals.index(sum(whole(stage) for stage in me["stages"][:done])) + 1
