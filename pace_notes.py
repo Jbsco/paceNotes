@@ -619,8 +619,13 @@ class Panel:
                 raise Problem("%d rows of %s name this row" % (used, other), "delete those rows first", 409)
         if table == "seat" and row["is_open"]:
             raise Problem("this sitting is still open", "close the game first")
-        if row.get("ext"):
-            self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (row["ext"], time.time()))
+        gone = row.get("ext")
+        if table == "seat" and not gone and row["start"] is not None:
+            gone = "span:%s:%d:%d" % (row["game"], row["start"], max(row["last_seen"] or 0, row["start"] + row["seconds"]))
+        if table == "runs" and not gone and row["finished"]:
+            gone = "run:%s:%d:%d:%d:%d" % (row["game"], row["car"], row["stage"], row["time_ms"], row["at"])
+        if gone:
+            self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (gone, time.time()))
         if table == "runs":
             self.store.write("DELETE FROM traces WHERE run = ?", (row["id"],))
             self.traced.pop(row["id"], None)

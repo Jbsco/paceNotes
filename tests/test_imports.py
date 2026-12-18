@@ -158,6 +158,22 @@ class Importer(unittest.TestCase):
         self.assertEqual(self.panel.listing("runs", {}), [], "a deleted import stays deleted")
         self.assertEqual([r for r in self.panel.listing("seat", {}) if r["source"] == "steam-log"], [])
 
+    def test_rows_deleted_by_hand_stay_deleted(self):
+        day2 = time.mktime(time.strptime("2026-01-02 10:00:00", "%Y-%m-%d %H:%M:%S"))
+        mine = self.panel.add_seat({"game": "acr", "minutes": 5, "at": day2 + 300}, "test")
+        stage = self.importer.named("stages", "acr", "WelesS3HafrenNorthFullForward", "Hafren North (full, forward)", {})
+        typed = self.panel.add_run({"game": "acr", "car": "fiat", "stage": stage, "time": "13:06.646",
+                                    "at": 1797400000.0 + 600}, "test")
+        self.importer.tick(time.time())
+        self.assertEqual([run["id"] for run in self.panel.listing("runs", {})], [typed["id"]], "a typed run stands for its save record")
+        self.panel.delete({"table": "seat", "id": mine["id"]})
+        self.panel.delete({"table": "runs", "id": typed["id"]})
+        self.importer.save_stamp.clear()
+        self.importer.tick(time.time())
+        starts = [row["start"] for row in self.panel.listing("seat", {}) if row["source"] == "steam-log"]
+        self.assertEqual(starts, [day2 - 86400], "the logged session under a deleted sitting is not brought in")
+        self.assertEqual(self.panel.listing("runs", {}), [], "the save record of a deleted run is not brought in")
+
     def test_stage_named_by_hand_stays_separate(self):
         self.panel.add_stage({"game": "acr", "name": "Hafren North"}, "test")
         self.panel.add_run({"game": "acr", "car": "fiat", "stage": "hafren", "time": "13:06.646",
