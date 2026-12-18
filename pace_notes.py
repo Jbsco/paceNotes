@@ -633,6 +633,8 @@ class Panel:
         gone = row.get("ext")
         if table == "seat" and not gone and row["start"] is not None:
             gone = "span:%s:%d:%d" % (row["game"], row["start"], max(row["last_seen"] or 0, row["start"] + row["seconds"]))
+        if table == "seat" and row["source"] == "steam-rest":
+            gone = "rest:%s" % row["game"]
         if table == "runs" and not gone and row["finished"]:
             gone = "run:%s:%d:%d:%d:%d" % (row["game"], row["car"], row["stage"], row["time_ms"], row["at"])
         if gone:

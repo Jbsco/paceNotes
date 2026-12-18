@@ -289,7 +289,7 @@ class Importer:
         steam = self.panel.steam()
         for game in self.config["games"]:
             count = steam.get(game["id"])
-            if not count:
+            if not count or store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", ("rest:%s" % game["id"],)):
                 continue
             known = store.one("SELECT coalesce(sum(seconds), 0) AS s FROM seat WHERE game = ? AND "
                               "source != 'steam-rest'", (game["id"],))["s"]
