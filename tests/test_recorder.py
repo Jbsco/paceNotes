@@ -95,6 +95,41 @@ class Followers(unittest.TestCase):
         self.assertEqual(recorder.unpack(recorder.pack(trace)), trace)
 
 
+class Incidents(unittest.TestCase):
+    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0):
+        for i in range(int(seconds * 20)):
+            now, clock, x = now + 0.05, clock + 0.05, x + speed / 3.6 * 0.05 + (jump if i == 0 else 0.0)
+            ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip))
+        return now, clock, x, ended
+
+    def test_rolls_spins_and_recoveries_are_counted(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1.5, speed=20.0, tilt=109.0, slip=50.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=20.0, tilt=50.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 4)
+        self.assertEqual((f.run["rolls"], f.run["spins"]), (1, 0), "one roll that comes back past 70 degrees, no spin")
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=50.0, slip=120.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 4)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=50.0, slip=150.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 4, speed=20.0, slip=140.0)
+        self.assertEqual(f.run["spins"], 2, "a spin above 30 km/h, and none below it")
+        now, clock, x, _ = self.feed(f, now, clock, x, 4, speed=0.5)
+        before = f.run["metres"]
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.5, jump=40.0)
+        self.assertEqual(f.run["offs"], 1, "a jump while stopped is a recovery")
+        self.assertLess(f.run["metres"] - before, 5.0, "and not distance driven")
+        now, clock, x, _ = self.feed(f, now, clock, x, 4)
+        _, _, _, ended = drive(f, now, clock, 3, x=x, running=False)
+        self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (1, 2, 1))
+
+    def test_no_attitude_counts_nothing(self):
+        f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
+        now, clock, x, ended = drive(f, now, clock, 10)
+        now, clock, x, ended = drive(f, now, clock, 3, x=x, running=False)
+        self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (None, None, None))
+
+
 class Selections(unittest.TestCase):
     def test_last_choice(self):
         blob = (b"xx" + fstring("WelesS3HafrenNorthFullForward") + struct.pack("<i", 7) + fstring("ServiceParkDefault")
