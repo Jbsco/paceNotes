@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 import sys
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import demo  # noqa: E402
 import pace_notes  # noqa: E402
 import recorder  # noqa: E402
 import sample  # noqa: E402
@@ -59,6 +61,39 @@ class Samples(unittest.TestCase):
         for a, b in zip(speed, speed[1:]):
             self.assertLessEqual(b * b - a * a, 2 * 3.0 * 5.0 + 1e-6)
             self.assertLessEqual(a * a - b * b, 2 * 6.5 * 5.0 + 1e-6)
+
+
+class Demos(unittest.TestCase):
+    def test_site_has_what_its_page_asks_for(self):
+        with tempfile.TemporaryDirectory() as out:
+            names = demo.build(out, "v9.9.9", "https://example.org/paceNotes", NOW)
+            with open(os.path.join(out, "index.html"), encoding="utf-8") as fh:
+                page = fh.read()
+            self.assertLess(page.index('<script src="demo.js">'), page.index('<script src="app.js">'))
+            for name, _ in pace_notes.STATIC.values():
+                self.assertTrue(os.path.isfile(os.path.join(out, name)), name)
+            self.assertTrue(os.path.isfile(os.path.join(out, "demo.js")))
+            with open(os.path.join(out, "data", "state.json"), encoding="utf-8") as fh:
+                text = fh.read()
+            state = json.loads(text)
+            self.assertEqual((state["read_only"], state["version"], state["repository"], state["update"]),
+                             (True, "v9.9.9", "https://example.org/paceNotes", None))
+            self.assertNotIn(os.path.expanduser("~"), text)
+            self.assertGreater(len(state["traced"]), 20)
+            for ident in state["traced"]:
+                self.assertIn("trace-%s" % ident, names)
+            pairs = {}
+            for run in state["runs"]:
+                if str(run["id"]) in {str(ident) for ident in state["traced"]}:
+                    pairs[(run["stage"], run["car"])] = pairs.get((run["stage"], run["car"]), 0) + 1
+            for (stage, car), count in pairs.items():
+                self.assertEqual("heat-%d-%d" % (stage, car) in names, count > 1)
+            with open(os.path.join(out, "data", "live.json"), encoding="utf-8") as fh:
+                frames = json.load(fh)
+            self.assertGreater(len(frames), 300)
+            self.assertTrue(all(0 <= frame["progress"] <= 1 and frame["rpm"] > 0 for frame in frames))
+            with open(os.path.join(out, "data", "timing.json"), encoding="utf-8") as fh:
+                self.assertTrue(any(row["key"] == "reload_s" for row in json.load(fh)))
 
 
 if __name__ == "__main__":
