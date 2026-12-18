@@ -31,6 +31,8 @@ HELP = """pace-notes: command line client of the Pace Notes panel. It asks the r
   note add TEXT [--kind lesson|goal|note] [--game G] [--car CAR] [--stage STAGE] [--at TIME]
   notes [--kind K] [--limit N]
   rally add GAME NAME [--car CAR] [--at TIME] [--note TEXT] | rally show ID | rallies
+  rally place ID POSITION [--field N] [--note TEXT]
+                                          record a rally's place when no save keeps it
   delete cars|stages|rallies|runs|seat|changes|plan|notes ID
                                           remove one row entered by mistake
   init                                    write a private config from config.example.json
@@ -351,7 +353,16 @@ def cmd_rally_show(args):
         print("total %s over %d stages, %d not finished" % (
             pace_notes.format_ms(doc["total_ms"]) if doc["stages_finished"] else "-",
             doc["stages_finished"], doc["stages_not_finished"]))
+        if doc.get("position"):
+            print("place %d%s after leg %s" % (doc["position"], " of %d" % doc["field"] if doc.get("field") else "",
+                                               doc.get("legs") or "-"))
     show(args, call("/api/rallies/%d" % args.id), text)
+
+
+def cmd_rally_place(args):
+    body = given(args, "position", "field", "note")
+    show(args, call("/api/rallies/%d/place" % args.id, body), lambda row: print("rally %d: place %d%s" % (
+        row["id"], row["position"], " of %d" % row["field"] if row["field"] else "")))
 
 
 def cmd_rallies(args):
@@ -430,6 +441,7 @@ def build():
     rally = branch("rally")
     leaf(rally, "add", cmd_rally_add, ("game", "name"), ("car", "at", "note"))
     leaf(rally, "show", cmd_rally_show, (whole,))
+    leaf(rally, "place", cmd_rally_place, (whole, ("position", {"type": int})), ("field", "note"))
     leaf(top, "delete", cmd_delete, ("table", whole))
     return parser
 
