@@ -12,6 +12,7 @@ for f in $PY; do
 done
 if command -v node >/dev/null 2>&1; then
     node --check app.js || FAIL=1
+    node --check look.js || FAIL=1
 else
     echo "  node not found - app.js not checked"
 fi
