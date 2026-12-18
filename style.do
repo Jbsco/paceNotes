@@ -4,7 +4,7 @@
 exec >&2
 FAIL=0
 
-PY="pace_notes.py telemetry.py imports.py decode.py recorder.py pace-notes tools/prose_check.py tests/*.py"
+PY="pace_notes.py telemetry.py imports.py decode.py recorder.py update.py pace-notes tools/prose_check.py tests/*.py"
 
 echo "== 1/4  Sources parse"
 for f in $PY; do
