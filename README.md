@@ -4,6 +4,8 @@ paceNotes is a local panel for tracking sim driving and for planning practice an
 
 It works with any game that gives a stage or lap time. Games are named in its config.
 
+A [demo with sample data](https://jbsco.github.io/paceNotes/) shows the page as it is on `main`, to look around in.
+
 ![The page in a wide window: live strip, seat time, the latest sitting and the practice plan](docs/overview.png)
 
 Pictures in this document show sample data.
@@ -115,7 +117,7 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 `packaging/release.sh` builds a release tarball, and `packaging/aur.sh` updates a clone of the AUR package to a release. Workflow `Release` publishes a release for each merge to `main` that changes what a release installs, once repository variable `RELEASES` is `on`. Versions start at v0.1.0 and each release raises the last number. Variable `RELEASE_LINE`, such as `0.2`, starts another version line. Workflow `AUR` updates the package named by variable `AUR_PACKAGE` each night when such a release is newer.
 
-`tools/sample.py` builds that sample database: an invented driving history with invented stages and traces. `tools/demo.py` builds a static copy of the page on it, which answers from files and refuses every write. Workflow `Release` publishes that site to GitHub Pages after each release, once repository variable `PAGES_DEPLOY` is `true`.
+`tools/sample.py` builds that sample database: an invented driving history with invented stages and traces. `tools/demo.py` builds a static copy of the page on it, which answers from files and refuses every write. Workflow `End to end` publishes that site to GitHub Pages from `main`, once repository variable `PAGES_DEPLOY` is `true`.
 
 These gates run as workflows `Style`, `Tests` and `End to end` on each pull request and on `main`, on GitHub-hosted runners with Python 3.11 to 3.14. Three repository variables change that. `RUNS_ON` names another runner, such as `["self-hosted", "linux"]`. `PYTHON_VERSIONS` lists other Python versions for `Tests`, and `["system"]` uses the runner's own. A pull request from a fork runs where `RUNS_ON` is not set. Where it is set, such a pull request runs only when `FORK_PULL_REQUESTS` is `run`, since a self-hosted runner would run its code. `FORK_PULL_REQUESTS` set to `skip` skips it anywhere.
 

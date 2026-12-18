@@ -1,13 +1,18 @@
 name: End to end
 
 # Runs the page in headless Firefox: on a service with the sample data of tools/sample.py, and on the static
-# demo site that tools/demo.py builds from it. That site is kept as an artifact of each run.
+# demo site that tools/demo.py builds from it. That site is kept as an artifact of each run. On main, job pages
+# publishes that checked site to GitHub Pages when repository variable PAGES_DEPLOY is true and Pages builds from
+# GitHub Actions.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   e2e:
@@ -17,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node
         if: runner.environment == 'github-hosted'
@@ -28,7 +35,8 @@ jobs:
         env:
           E2E_REQUIRED: 1
           E2E_SITE: site/demo
-        run: bash e2e.do
+          E2E_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: E2E_VERSION="$(git describe --tags --always)" bash e2e.do
 
       - name: Keep the demo site
         uses: actions/upload-artifact@v4
@@ -36,3 +44,31 @@ jobs:
           name: demo-site
           path: site/demo
           if-no-files-found: error
+
+  pages:
+    needs: e2e
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PAGES_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Fetch the checked site
+        uses: actions/download-artifact@v4
+        with:
+          name: demo-site
+          path: site
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
