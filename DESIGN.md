@@ -129,3 +129,13 @@ Deleting a sitting or a finished run also keeps out what an import would put in 
 ## D18. Units are a setting of the page (2026-12-17)
 
 Rows, the API and the command stay metric: metres, kilometres and km/h. The page converts distances and speeds when it draws them, and a control in its header switches between metric and imperial. Metric is its default, and a browser keeps its own choice.
+
+## D19. One Settings dialog (2026-12-17)
+
+This entry replaces the Timing dialog of D7 and the header control of D18.
+
+One Settings dialog at page bottom has every choice a person may change: scheme, colours, colour vision, units and timing. Scheme, colours, colour vision and units are kept by each browser. Timing is kept by the service, since it changes what the service does.
+
+Colours come in three sets, each for a light and a dark scheme: amber, green and blue. Each set has its own accent, ramp of four steps, illumination colour for the live strip and three stripe colours. `look.js` has them in one table and sets them as variables before the page draws.
+
+Colour vision has three modes. Standard uses green and red for gains and losses, throttle and brake. Red-green uses blue and orange, and blue-yellow uses teal and red. In both of those modes a run's line is drawn in ink, so only two hues carry meaning. A test checks every palette: text contrast of 4.5 to 1, ramp order, and separation of each pair under the colour vision its mode is for.
