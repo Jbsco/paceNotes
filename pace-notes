@@ -19,6 +19,7 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
                                           record one stage run; TIME is the stage time, or dnf
   run counts ID [--offs N] [--spins N] [--rolls N] [--note TEXT]
                                           set a logged run's offs, spins and rolls as counted; the note is added
+  run incidents ID                        seconds each incident that telemetry marked cost the run
   run rally ID RALLY|none [--leg N] [--penalty TIME]
                                           put a logged run in a rally as a leg, or take it out
   runs [--game G] [--limit N]
@@ -318,6 +319,25 @@ def cmd_run_counts(args):
                                                          for key in ("offs", "spins", "rolls")])))
 
 
+def cmd_run_incidents(args):
+    doc = call("/api/runs/%d/trace" % args.id)
+
+    def text(doc):
+        lost = doc["incidents"]
+        if not lost:
+            print("run %d: no incidents marked by telemetry" % doc["run"])
+            return
+        against = lost["against"]
+        print("run %d: about %.1f s lost to incidents, %s" % (
+            doc["run"], lost["seconds"], "against run %d (%s)" % (against["id"], pace_notes.format_ms(against["time_ms"]))
+            if against else "against its own speed before each one"))
+        for item in lost["items"]:
+            print("  %-10s at %.2f km, %s on the clock: %.1f s, %.2f to %.2f km" % (
+                " and ".join(item["kinds"]), item["metres"] / 1000, pace_notes.format_ms(round(item["clock"] * 1000)),
+                item["seconds"], item["from"] / 1000, item["to"] / 1000))
+    show(args, {"run": doc["run"], "incidents": doc["incidents"]}, text)
+
+
 def cmd_plan_runs(args):
     step = next((row for row in call("/api/plan") if row["id"] == args.id), None)
     which = json.loads(step["which"]) if step and step["which"] else {}
@@ -559,6 +579,7 @@ def build():
           "focus", "rally", "leg", "penalty", "note"), ("again",))
     leaf(run, "rally", cmd_run_rally, (whole, "rally"), ("leg", "penalty"))
     leaf(run, "counts", cmd_run_counts, (whole,), ("offs", "spins", "rolls", "note"))
+    leaf(run, "incidents", cmd_run_incidents, (whole,))
     leaf(branch("seat", cmd_seat, ("game", "limit")), "add", cmd_seat_add, ("game", "minutes"),
          ("at", "source", "note"), ("undated",))
     change = branch("change")
