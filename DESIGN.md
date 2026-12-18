@@ -221,3 +221,13 @@ The game adds penalty time to its stage clock in one step, such as 10 s for a ju
 Those datagrams name no car and no stage. A car is known by its top engine speed, idle speed and gear count, and a stage by its length. Each gets a placeholder name at its first run, and a person names it once. That name stays with those figures, so later runs join it.
 
 Position is in every datagram, so a run's trace has its map.
+
+## D30. Names for DiRT Rally 2.0 from a list (2026-12-17)
+
+This entry extends D29.
+
+`names_dr2.py` lists that game's stages by length and start position, and its cars by top engine speed, idle speed and gear count. Both tables are from dr2_logger under the MIT licence, whose notice is in that file. A run takes its stage and car names from that list, so a person names nothing for listed content.
+
+Some cars share one engine and gear count. Such a run is named for all of them, joined by "or", and a person may rename it. Content that is not listed keeps the placeholder of D29.
+
+Those tables give engine speed in radians a second. The live strip and each trace now show it in revolutions a minute.
