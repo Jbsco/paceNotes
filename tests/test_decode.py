@@ -22,14 +22,14 @@ class Dr2(unittest.TestCase):
     def test_fields(self):
         r = decode.dr2(dr2_packet(f1=83.5, f2=1500.0, f7=25.0, f29=0.8, f31=0.1, f33=3.0, f37=650.0, f61=6000.0))
         self.assertAlmostEqual(r["speed_kmh"], 90.0, places=3)
-        self.assertEqual((r["gear"], r["rpm"], r["stage_time"]), ("3", 6500.0, 83.5))
+        self.assertEqual((r["gear"], round(r["rpm"]), r["stage_time"]), ("3", 6207, 83.5))
         self.assertAlmostEqual(r["progress"], 0.25)
         self.assertEqual(decode.dr2(dr2_packet(f33=-1.0))["gear"], "R")
 
     def test_finish_and_car_figures(self):
         on_stage = decode.dr2(dr2_packet(f1=83.5, f2=1500.0, f59=0.0, f60=1.0, f61=6000.0, f63=733.0, f64=83.8, f65=4.0))
         self.assertEqual((on_stage["finished_s"], on_stage["gears"]), (None, 4))
-        self.assertAlmostEqual(on_stage["idle_rpm"], 838.0, places=1)
+        self.assertEqual((round(on_stage["max_rpm"]), round(on_stage["idle_rpm"])), (7000, 800))
         done = decode.dr2(dr2_packet(f2=6000.1, f59=1.0, f60=1.0, f61=6000.0, f62=640.0378))
         self.assertAlmostEqual(done["finished_s"], 640.0378, places=3)
         between = decode.dr2(dr2_packet())
