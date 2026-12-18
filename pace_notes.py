@@ -467,7 +467,7 @@ class Panel:
             "rally": rally["id"] if rally else None, "leg": count(body, "leg", 1, 999),
             "penalty_ms": parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None,
             "note": clean(body, "note", 600), "who": who, "created": time.time()}
-        if not body.get("again"):
+        if not body.get("again") and values["finished"]:
             twin = self.store.one(
                 "SELECT id FROM runs WHERE game = ? AND car = ? AND stage = ? AND finished = ? AND time_ms IS ? "
                 "AND abs(at - ?) < 43200", (game, car["id"], stage["id"], values["finished"], time_ms, at))
