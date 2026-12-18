@@ -11,12 +11,30 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pace_notes  # noqa: E402
 import sample  # noqa: E402
+
+
+def storage(panel, folder, now):
+    """The storage view of the sample, at the paths of a usual install, with invented captures."""
+    panel.paths.update(database=os.path.join(folder, "sample.db"), timing=os.path.join(folder, "timing.json"),
+                       config=os.path.join(folder, "config.json"))
+    doc = json.loads(json.dumps(panel.storage()).replace(folder, "~/.local/state/pace-notes"))
+    doc["files"][1]["path"] = "~/.config/pace-notes/config.json"
+    doc["database"]["path"] = "~/.local/state/pace-notes/pace-notes.db"
+    caps = doc["captures"]
+    caps["files"] = [{"name": "%s-%s.pncap.gz" % (game, time.strftime("%Y%m%d-%H%M%S", time.localtime(now - back))), "game": game,
+                      "bytes": size, "at": now - back}
+                     for game, back, size in (("acr", 900, 13644698), ("acr", 4200, 14181761), ("dr2", 90000, 9710233),
+                                              ("acr", 176000, 15106749), ("acr", 181000, 14403384))]
+    caps["bytes"] = sum(row["bytes"] for row in caps["files"])
+    caps["share"] = caps["bytes"] / (caps["keep_mb"] * 1e6)
+    return doc
 
 
 def build(out, version="", repository="", now=None):
@@ -36,7 +54,7 @@ def build(out, version="", repository="", now=None):
                                         "faults": 0, "capture": None, "bridge": "running inside the game's container"},
                                 "dr2": {"port": 20777, "packets": 0, "bytes": 0, "last": None, "rate": 0.0, "fault": None,
                                         "faults": 0, "capture": None, "bridge": None}})
-        files = {"state": state, "timing": panel.timing_rows(), "library": panel.library_view()}
+        files = {"state": state, "timing": panel.timing_rows(), "library": panel.library_view(), "storage": storage(panel, folder, state["now"])}
         runs = {run["id"]: run for run in state["runs"]}
         pairs = {}
         for ident in state["traced"]:
