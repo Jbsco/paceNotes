@@ -595,8 +595,16 @@ async function renderTrace(set) {
   if (ui.compare !== 0 && !others.some((run) => run.id === ui.compare)) {
     ui.compare = others.length ? others.reduce((a, b) => (a.time_ms <= b.time_ms ? a : b)).id : 0;
   }
-  const sig = [ui.trace, ui.compare, ui.units, box.clientWidth, runs.map((run) => run.id + ":" + run.time_ms).join()].join("|");
+  const chosen = runs.find((run) => run.id === ui.trace), sameCar = runs.filter((run) => run.car === chosen.car).length;
+  const all = ui.traceMode === "all" && sameCar > 1;
+  const sig = [ui.trace, ui.compare, ui.units, all, box.clientWidth, runs.map((run) => run.id + ":" + run.time_ms).join()].join("|");
   if (box.dataset.sig === sig) return;
+  const modes = h("span", { class: "seg", role: "group", "aria-label": "Runs the trace shows", hidden: sameCar < 2 });
+  seg(modes, [["run", "One run"], ["all", "All runs"]], all ? "all" : "run", (key) => { ui.traceMode = key; renderProgress(); }, true);
+  if (all) {
+    if (await renderAllRuns(box, chosen, modes)) box.dataset.sig = sig;
+    return;
+  }
   const label = (run) => fmtWhen(run.at) + ", " + (run.finished ? fmtMs(run.time_ms) : "did not finish");
   const pickA = h("select", { "aria-label": "Run to show" }), pickB = h("select", { "aria-label": "Run to compare with" });
   put(pickA, runs.map((run) => h("option", { value: run.id, selected: run.id === ui.trace, text: label(run) })));
@@ -709,7 +717,7 @@ async function renderTrace(set) {
   };
   svg.addEventListener("mousemove", at);
   svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
-  put(box, h("h3", { class: "trace-head" }, "Run trace", pickA, pickB), h("p", { class: "empty", text: facts }), readout,
+  put(box, h("h3", { class: "trace-head" }, "Run trace", modes, pickA, pickB), h("p", { class: "empty", text: facts }), readout,
     h("div", { class: "trace-body" + (stacked ? " stacked" : "") }, svg, hasMap ? h("div", {}, map, h("div", { class: "heat-legend" }, h("span", { text: "slower" }),
       [1, 2, 3, 4].map((level) => h("i", { style: "background:var(--heat-" + level + ")" })), h("span", { text: "faster" }))) : null),
     h("div", { class: "heat-legend" }, h("span", {}, h("i", { style: "background:var(--series-1)" }), "this run"),
@@ -717,6 +725,103 @@ async function renderTrace(set) {
       h("span", {}, h("i", { style: "background:var(--good)" }), "throttle"), h("span", {}, h("i", { style: "background:var(--bad)" }), "brake")));
   box.dataset.sig = sig;
 }
+const heats = new Map();
+async function heatOf(run) {
+  const key = [run.stage, run.car, ui.doc.rev].join(":");
+  if (!heats.has(key)) {
+    heats.clear();
+    heats.set(key, await call("/api/heat?stage=" + run.stage + "&car=" + run.car));
+  }
+  return heats.get(key);
+}
+async function renderAllRuns(box, run, modes) {
+  let heat, best;
+  try {
+    heat = await heatOf(run);
+    best = heat.best_run ? await traceOf(ui.doc.runs.find((one) => one.id === heat.best_run)) : null;
+  } catch (error) { fault(error.message); return false; }
+  const parts = heat.stretches, head = h("h3", { class: "trace-head" }, "Run trace", modes);
+  if (!parts.length || !best) {
+    put(box, head, empty("Two traces that reach the same stretch are needed, one of a finished run."));
+    return true;
+  }
+  const rows = best.rows, end = parts[parts.length - 1].to, loss = parts.map((part) => Math.max(0, part.typical - part.best));
+  const most = Math.max(0.1, ...loss), level = (i) => (i < loss.length ? 1 + Math.min(3, Math.floor(4 * loss[i] / (most + 1e-9))) : 0);
+  const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
+  const room = box.clientWidth - 28, stacked = room < 440;
+  const mapSize = stacked ? Math.min(320, room) : Math.max(150, Math.min(300, Math.round(room * 0.28)));
+  const width = stacked || !hasMap ? Math.max(260, room) : room - mapSize - 18, m = { l: 44, r: 10 };
+  const x = (metres) => m.l + (width - m.l - m.r) * metres / end;
+  const b0 = { y0: 22, y1: 132 }, b1 = { y0: 170, y1: 260 }, height = 286;
+  const svg = s("svg", { width, height, role: "img", "aria-label": "Seconds to gain in each stretch, over every run with a trace" });
+  const rule = (y, text) => svg.append(s("line", { x1: m.l, x2: width - m.r, y1: y, y2: y, stroke: "var(--hair)" }),
+    s("text", { x: m.l - 6, y: y + 4, "text-anchor": "end", text }));
+  svg.append(s("text", { class: "ink", x: m.l, y: 12, text: "Seconds to gain in each " + heat.size + " m: typical time against best" }),
+    s("text", { class: "ink", x: m.l, y: b1.y0 - 10, text: "Speed of the best run, " + unit().fast }));
+  [0.5, 1].forEach((share) => rule(b0.y1 - (b0.y1 - b0.y0) * share, (most * share).toFixed(1)));
+  parts.forEach((part, i) => {
+    const tall = Math.max(1, (b0.y1 - b0.y0) * loss[i] / most);
+    svg.append(s("rect", { x: x(part.from) + 0.5, width: Math.max(1, x(part.to) - x(part.from) - 1), y: b0.y1 - tall, height: tall,
+      fill: "var(--heat-" + level(i) + ")" }));
+  });
+  svg.append(s("line", { x1: m.l, x2: width - m.r, y1: b0.y1, y2: b0.y1, stroke: "var(--edge)" }),
+    s("line", { x1: m.l, x2: width - m.r, y1: b1.y1, y2: b1.y1, stroke: "var(--edge)" }));
+  const fastest = Math.max(...rows.map((r) => r[2])) * unit().per, shownTop = Math.ceil(fastest / unit().step) * unit().step || unit().step;
+  const ySpeed = (kmh) => b1.y1 - (b1.y1 - b1.y0) * kmh * unit().per / shownTop;
+  for (let v = unit().step; v <= shownTop; v += unit().step) rule(ySpeed(v / unit().per), v);
+  svg.append(s("path", { d: "M" + rows.filter((r) => r[0] <= end).map((r) => x(r[0]).toFixed(1) + "," + ySpeed(r[2]).toFixed(1)).join("L"),
+    fill: "none", stroke: "var(--text-primary)", "stroke-width": 1.5, "stroke-linejoin": "round" }));
+  for (let mark = 0; mark * 1000 / unit().per <= end; mark++) {
+    svg.append(s("text", { x: x(mark * 1000 / unit().per), y: height - 6, "text-anchor": mark ? "middle" : "start",
+      text: mark + (mark ? "" : " " + unit().far) }));
+  }
+  const cross = s("rect", { y: b0.y0 - 4, height: b1.y1 - b0.y0 + 4, fill: "var(--text-primary)", opacity: 0.12, visibility: "hidden" });
+  svg.append(cross);
+  const map = s("svg", { width: mapSize, height: mapSize, role: "img", "aria-label": "Path of the stage, coloured by seconds to gain" });
+  const here = s("circle", { r: 5, fill: "var(--text-primary)", stroke: "var(--surface-2)", "stroke-width": 2, visibility: "hidden" });
+  let place = null;
+  if (hasMap) {
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    const scale = (mapSize - 28) / Math.max(maxX - minX, maxZ - minZ, 1);
+    place = (r) => [14 + (r[8] - minX) * scale + (mapSize - 28 - (maxX - minX) * scale) / 2,
+      14 + (r[9] - minZ) * scale + (mapSize - 28 - (maxZ - minZ) * scale) / 2];
+    for (let i = 1; i < rows.length; i++) {
+      const a = place(rows[i - 1]), b = place(rows[i]), step = level(Math.floor(rows[i][0] / heat.size));
+      map.append(s("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: step ? "var(--heat-" + step + ")" : "var(--edge)",
+        "stroke-width": 2 + step, "stroke-linecap": "round" }));
+    }
+    const a = place(rows[0]), z = place(rows[rows.length - 1]);
+    map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), s("text", { class: "ink", x: a[0] + 8, y: a[1] - 6, text: "start" }),
+      s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
+      s("text", { class: "ink", x: z[0] + 8, y: z[1] - 6, text: "finish" }), here);
+  }
+  const named = (i) => far(parts[i].from, 1) + " to " + fmtFar(parts[i].to, 1);
+  const worst = loss.map((seconds, i) => [seconds, i]).sort((a, b) => b[0] - a[0]).slice(0, 3).filter(([seconds]) => seconds >= 0.05);
+  const facts = heat.runs + " runs with a trace on this stage in this car, " + heat.finished + " finished. Best " + fmtMs(heat.best_ms) + "."
+    + (heat.gain_ms != null ? " Best times through every stretch add up to " + fmtMs(heat.best_ms - heat.gain_ms) + ", "
+      + (heat.gain_ms / 1000).toFixed(1) + " s under that." : "")
+    + (worst.length ? " Most to gain: " + worst.map(([seconds, i]) => named(i) + " (" + seconds.toFixed(1) + " s)").join(", ") + "." : "");
+  const readout = h("div", { class: "readout", text: "\u00a0" });
+  svg.addEventListener("mousemove", (event) => {
+    const metres = (event.clientX - svg.getBoundingClientRect().left - m.l) / (width - m.l - m.r) * end;
+    const i = Math.max(0, Math.min(parts.length - 1, Math.floor(metres / heat.size))), part = parts[i];
+    cross.setAttribute("x", x(part.from)); cross.setAttribute("width", x(part.to) - x(part.from)); cross.setAttribute("visibility", "visible");
+    if (place) {
+      const middle = (part.from + part.to) / 2, near = rows.reduce((a, b) => (Math.abs(b[0] - middle) < Math.abs(a[0] - middle) ? b : a));
+      const p = place(near);
+      here.setAttribute("cx", p[0]); here.setAttribute("cy", p[1]); here.setAttribute("visibility", "visible");
+    }
+    readout.textContent = named(i) + ": best " + part.best.toFixed(2) + " s, typical " + part.typical.toFixed(2) + " s over "
+      + part.runs + " runs, " + loss[i].toFixed(2) + " s to gain";
+  });
+  svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
+  const scale = h("div", { class: "heat-legend" }, h("span", { text: "less to gain" }),
+    [1, 2, 3, 4].map((step) => h("i", { style: "background:var(--heat-" + step + ")" })), h("span", { text: "more to gain" }));
+  put(box, head, h("p", { class: "empty", text: facts }), readout,
+    h("div", { class: "trace-body" + (stacked ? " stacked" : "") }, svg, hasMap ? h("div", {}, map, scale) : scale));
+  return true;
+}
+
 function dot(solid) {
   const svg = s("svg", { width: 14, height: 14 });
   svg.append(s("circle", { cx: 7, cy: 7, r: solid ? 5.5 : 4.5, fill: solid ? "var(--series-1)" : "var(--surface-2)",
