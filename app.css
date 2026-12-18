@@ -180,6 +180,16 @@ dialog details .inner{display:grid;gap:12px}
 .trow{display:grid;grid-template-columns:minmax(0,1fr) 9ch 3ch max-content;gap:8px;align-items:center}
 .trow input{background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:4px 6px;text-align:right;width:100%}
 .tgroup{font-weight:600;margin-top:6px}
+#settings::backdrop{background:rgba(0,0,0,.3)}
+.sample{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--surface-2);border:1px solid var(--edge);border-radius:4px;padding:10px 12px;font-variant-numeric:tabular-nums}
+.sample .stripe{width:96px;margin:0}
+.sample .strip{display:flex;gap:8px;align-items:flex-end;background:#121110;border-radius:4px;padding:7px 10px}
+.sample .strip b{font:600 20px/1 var(--display);color:var(--glow)}
+.sample .strip .lped{width:8px;height:22px}
+.sample .ramp{display:flex;gap:3px}
+.sample .ramp i{width:13px;height:13px;border-radius:2px}
+.sample .chip{background:var(--lamp);color:var(--lamp-ink);border-radius:3px;padding:2px 9px;font-weight:600;font-size:13px}
+.sample svg{display:block}
 .srow{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center}
 .srow .seg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:baseline}
 .thelp{color:var(--text-muted);font-size:13px;margin:-6px 0 0}
