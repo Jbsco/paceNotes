@@ -117,6 +117,7 @@ KEEP_MB = (10, 1000000)
 TRACES_HELD = 48
 AGE_DAYS = (1, 36500)
 TRACE_STEPS = (25, 100)
+CONFIRMED = "(ext LIKE 'save:%' OR who NOT IN ('telemetry', 'import'))"
 AGEING = {"capture_days": None, "pinned": [], "trace_days": None, "trace_step": 25, "keep_best": True, "keep_incidents": True}
 BACKUP_FILES = ("manifest.json", "pace-notes.db", "timing.json", "storage.json", "config.json")
 BACKUP_MAX = 20 * 1000 ** 3
@@ -344,7 +345,7 @@ class Store:
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
                                     ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
-                                    ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER")):
+                                    ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("runs", "place", "TEXT")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -1075,8 +1076,11 @@ class Panel:
         else:
             twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 0 AND source = 'telemetry' AND "
                              "abs(at - ?) < 5 ORDER BY abs(at - ?)", (game, ended["start"], ended["start"]))
+        names = ended.get("names") or (None, None)
         if twin:
             run = twin["id"]
+            if names[1]:
+                store.write("UPDATE runs SET place = ? WHERE id = ? AND place IS NULL", (names[1], run))
             if ended.get("splits_ms"):
                 store.write("UPDATE runs SET splits = ? WHERE id = ? AND splits IS NULL", (json.dumps(ended["splits_ms"]), run))
             if ended.get("offs") is not None:
@@ -1084,15 +1088,12 @@ class Panel:
                             "AND rolls IS NULL", (ended["offs"], ended["spins"], ended["rolls"], run))
         else:
             chosen = None
-            names = ended.get("names") or (None, None)
             if self.importer and not capture:
                 saved = self.importer.saved_run(game, ended["time_ms"], ended["start"]) if ended["finished"] else None
                 chosen = saved or self.importer.selection(game)
-                course = None if saved or not chosen else self.stage_by_course(game, ended)
-                if course:
-                    chosen = (chosen[0], course)
-                if chosen and not saved and names[0]:
-                    chosen = (self.car_named(game, names[0]), chosen[1])
+                if chosen and not saved:
+                    chosen = (self.car_named(game, names[0]) if names[0] else chosen[0],
+                              self.stage_unnamed(game, ended, names[1], chosen[1]))
             sign = ended.get("signature") or {}
             if sign.get("length"):
                 km = sign["length"] / 1000
@@ -1114,8 +1115,8 @@ class Panel:
             else:
                 car = self.car_named(game, names[0]) if names[0] else \
                     self.importer.named("cars", game, "UnknownCar", "Unknown car", {})
-                stage = self.stage_by_course(game, ended) or (self.place_stage(game, names[1]) if names[1] else
-                                                              self.importer.named("stages", game, "UnknownStage", "Unknown stage", {}))
+                stage = self.stage_unnamed(game, ended, names[1]) or (self.place_stage(game, names[1]) if names[1] else
+                                                                      self.importer.named("stages", game, "UnknownStage", "Unknown stage", {}))
             notes = ["" if ended["finished"] else "Left the stage at %s after %.1f km." % (
                 format_ms(ended["time_ms"]), ended["metres"] / 1000),
                 "Penalty of %.1f s. The game shows %s." % (ended["penalty_ms"] / 1000, format_ms(ended["shown_ms"]))
@@ -1127,6 +1128,7 @@ class Panel:
                 "penalty_ms": ended.get("penalty_ms") or None,
                 "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"),
                 "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry",
+                "place": names[1],
                 "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
                 "created": now, "step": None if capture else self.step_for(game, car)})
         marks = None if ended.get("incidents") is None else json.dumps(ended["incidents"])
@@ -1154,10 +1156,39 @@ class Panel:
         location = next((where for where in known if place.startswith(where + " ")), None)
         return self.importer.named("stages", game, "place-" + place, "Unknown stage at " + place, {"location": location})
 
-    def stage_by_course(self, game, ended, near=30.0):
+    def stage_unnamed(self, game, ended, place, last=None):
+        """Stage of a run that no save record names, or None.
+
+        The one stage its place was confirmed on comes first, then the stage of earlier runs on its course. The save's
+        last stage comes after those, unless runs confirmed it at other places only: the run is then placed by its place.
+        """
+        known = self.place_stages(game, place) if place else set()
+        if len(known) == 1:
+            return known.pop()
+        course = self.stage_by_course(game, ended, known)
+        if course:
+            return course
+        if last and place:
+            seen = self.stage_places(game, last)
+            if seen and place not in seen:
+                return self.place_stage(game, place)
+        return last
+
+    def place_stages(self, game, place):
+        """Stages of runs at a place that a save record confirmed or a person entered."""
+        return {row["stage"] for row in self.store.rows("SELECT DISTINCT stage FROM runs WHERE game = ? AND place = ? AND "
+                                                        + CONFIRMED, (game, place))}
+
+    def stage_places(self, game, stage):
+        """Places of runs on a stage that a save record confirmed or a person entered."""
+        return {row["place"] for row in self.store.rows("SELECT DISTINCT place FROM runs WHERE game = ? AND stage = ? AND "
+                                                        "place IS NOT NULL AND " + CONFIRMED, (game, stage))}
+
+    def stage_by_course(self, game, ended, among=None, near=30.0):
         """Stage of earlier finished runs whose traces start and end within near metres of this run's, or None.
 
-        Each such run must name the same stage, and its trace must be within a tenth of this one's length.
+        Each such run must name the same stage, and its trace must be within a tenth of this one's length. Where
+        they name several, the one of them in among is taken.
         """
         trace = ended.get("trace") or []
         if not ended["finished"] or len(trace) < 2 or len(trace[0]) < 10 or len(trace[-1]) < 10 or None in (trace[0][8], trace[-1][8]):
@@ -1171,6 +1202,8 @@ class Panel:
                     and math.dist(rows[0][8:10], first) <= near \
                     and math.dist(rows[-1][8:10], last) <= near:
                 found.add(row["stage"])
+        if among and len(found & among) == 1:
+            return (found & among).pop()
         return found.pop() if len(found) == 1 else None
 
     def trace_of(self, run):
