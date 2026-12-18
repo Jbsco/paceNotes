@@ -65,7 +65,7 @@ Each game with a `telemetry` entry in config gets a listener on a loopback UDP p
 - DiRT Rally 2.0 sends UDP itself. Set `udp enabled="true" extradata="3"` with ip `127.0.0.1` and port `20777` in its `hardware_settings_config.xml`.
 - Assetto Corsa titles publish shared memory pages. `bridge/shm_bridge.c` is a small Windows program that sends each page unchanged to port `20778`. `bridge/build.sh` builds it with zig, and `install-service.sh` calls that build.
 
-On Linux, the service starts the bridge when such a game runs under Wine or Proton, with the game's own Wine program and environment. It stops the bridge when the game ends. `bridge.log` in the state folder records each start. On Windows, run the bridge beside the game.
+On Linux, the service starts the bridge when such a game runs under Wine or Proton, with the game's own Wine program and environment. It stops the bridge when the game ends. `bridge.log` in the state folder records each start. A bridge program outside the home folder is first copied into the state folder, because a game's container shares the home folder and has its own `/usr`. On Windows, run the bridge beside the game.
 
 `GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
 
