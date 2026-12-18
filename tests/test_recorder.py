@@ -95,6 +95,41 @@ class Followers(unittest.TestCase):
         self.assertEqual(recorder.unpack(recorder.pack(trace)), trace)
 
 
+class Incidents(unittest.TestCase):
+    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0):
+        for i in range(int(seconds * 20)):
+            now, clock, x = now + 0.05, clock + 0.05, x + speed / 3.6 * 0.05 + (jump if i == 0 else 0.0)
+            ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip))
+        return now, clock, x, ended
+
+    def test_rolls_spins_and_recoveries_are_counted(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1.5, speed=20.0, tilt=109.0, slip=50.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=20.0, tilt=50.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 4)
+        self.assertEqual((f.run["rolls"], f.run["spins"]), (1, 0), "one roll that comes back past 70 degrees, no spin")
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=50.0, slip=120.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 4)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=50.0, slip=150.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 4, speed=20.0, slip=140.0)
+        self.assertEqual(f.run["spins"], 2, "a spin above 30 km/h, and none below it")
+        now, clock, x, _ = self.feed(f, now, clock, x, 4, speed=0.5)
+        before = f.run["metres"]
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.5, jump=40.0)
+        self.assertEqual(f.run["offs"], 1, "a jump while stopped is a recovery")
+        self.assertLess(f.run["metres"] - before, 5.0, "and not distance driven")
+        now, clock, x, _ = self.feed(f, now, clock, x, 4)
+        _, _, _, ended = drive(f, now, clock, 3, x=x, running=False)
+        self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (1, 2, 1))
+
+    def test_no_attitude_counts_nothing(self):
+        f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
+        now, clock, x, ended = drive(f, now, clock, 10)
+        now, clock, x, ended = drive(f, now, clock, 3, x=x, running=False)
+        self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (None, None, None))
+
+
 class Selections(unittest.TestCase):
     def test_last_choice(self):
         blob = (b"xx" + fstring("WelesS3HafrenNorthFullForward") + struct.pack("<i", 7) + fstring("ServiceParkDefault")
@@ -320,6 +355,22 @@ class Records(unittest.TestCase):
         unfinished = self.panel.row("runs", self.panel.record("acr", dict(self.ended(finished=False, time_ms=200000,
                                                                                       start=self.start + 8000), trace=moved, metres=5114.0)))
         self.assertNotEqual(unfinished["stage"], south, "a run not finished ends where it was left")
+
+    def test_counts_of_telemetry_leave_a_person_s_counts(self):
+        run = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), offs=1, spins=0, rolls=1)))
+        self.assertEqual((run["offs"], run["spins"], run["rolls"]), (1, 0, 1))
+        unseen = self.panel.row("runs", self.panel.record("acr", dict(self.ended(time_ms=300000, start=self.start + 4000),
+                                                                       offs=None, spins=None, rolls=None)))
+        self.assertEqual((unseen["offs"], unseen["spins"], unseen["rolls"]), (None, None, None), "no attitude, no counts")
+        typed = self.panel.add_run({"game": "acr", "car": run["car"], "stage": run["stage"],
+                                    "time": "5:20.000", "at": str(self.start + 9000), "rolls": 2}, "t")
+        joined = self.panel.record("acr", dict(self.ended(time_ms=320000, start=self.start + 9030), offs=1, spins=0, rolls=1))
+        self.assertEqual(joined, typed["id"])
+        self.assertEqual(self.panel.row("runs", joined)["rolls"], 2, "a person's counts stay")
+        bare = self.panel.add_run({"game": "acr", "car": run["car"], "stage": run["stage"],
+                                   "time": "5:30.000", "at": str(self.start + 20000)}, "t")
+        self.panel.record("acr", dict(self.ended(time_ms=330000, start=self.start + 20030), offs=0, spins=1, rolls=0))
+        self.assertEqual(self.panel.row("runs", bare["id"])["spins"], 1, "a run with no counts takes telemetry's")
 
     def test_trace_joins_run_from_save(self):
         self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))

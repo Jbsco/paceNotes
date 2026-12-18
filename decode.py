@@ -14,6 +14,18 @@ def plausible(reading, limits):
 RPM = 60 / (2 * math.pi)
 
 
+def slip_of(heading, travel, vx, vz):
+    """Degrees between where a car points and where it travels, both as headings, or None below 2 m/s."""
+    if math.hypot(vx, vz) < 2.0:
+        return None
+    return abs(math.degrees((heading - travel + math.pi) % (2 * math.pi) - math.pi))
+
+
+def tilt_of(up_y):
+    """Degrees between a car's up direction and straight up, from that direction's vertical part."""
+    return math.degrees(math.acos(max(-1.0, min(1.0, up_y))))
+
+
 def dr2(data):
     """Live values from a DiRT Rally 2.0 UDP packet sent with extradata 3, or None."""
     if len(data) < 256:
@@ -28,8 +40,12 @@ def dr2(data):
         "gear": GEARS_DR2.get(int(round(f[33])), str(int(round(f[33])))), "rpm": f[37] * RPM,
         "max_rpm": f[63] * RPM if f[63] > 0 else None,
         "progress": max(0.0, min(1.0, f[2] / length)) if length > 0 else None, "status": None,
-        "position": (f[4], f[5], f[6]),
+        "position": (f[4], f[5], f[6]), "slip": None, "tilt": None,
     }
+    right, ahead = f[11:14], f[14:17]
+    if abs(math.hypot(*right) - 1.0) < 0.05 and abs(math.hypot(*ahead) - 1.0) < 0.05:
+        reading["slip"] = slip_of(math.atan2(ahead[0], ahead[2]), math.atan2(f[8], f[10]), f[8], f[10])
+        reading["tilt"] = tilt_of(ahead[0] * right[2] - ahead[2] * right[0])
     ok = plausible(reading, {"speed_kmh": (-1, 400), "throttle": (0, 1.01), "brake": (0, 1.01), "steer": (-1.01, 1.01),
                              "rpm": (0, 20000), "stage_time": (0, 36000)})
     return reading if ok else None
@@ -45,7 +61,14 @@ def acr(physics, graphics):
     steer, speed = struct.unpack_from("<ff", p, 24)
     reading = {"throttle": gas, "brake": brake, "gear": {0: "R", 1: "N"}.get(gear, str(gear - 1)), "rpm": rpm,
                "steer": steer, "speed_kmh": speed, "stage_time": None, "status": None, "progress": None,
-               "length": None, "distance": None, "max_rpm": None, "clutch": None, "position": None, "packet": None}
+               "length": None, "distance": None, "max_rpm": None, "clutch": None, "position": None, "packet": None,
+               "slip": None, "tilt": None}
+    if len(p) >= 220:
+        vx, _, vz = struct.unpack_from("<fff", p, 32)
+        heading, pitch, roll = struct.unpack_from("<fff", p, 208)
+        if all(abs(v) <= 7.0 for v in (heading, pitch, roll)):
+            reading["slip"] = slip_of(heading, math.atan2(-vx, vz), vx, vz)
+            reading["tilt"] = tilt_of(math.cos(roll) * math.cos(pitch))
     if graphics and len(graphics) >= 12 + 160:
         g = graphics[12:]
         reading["packet"], status = struct.unpack_from("<ii", g, 0)

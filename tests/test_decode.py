@@ -72,6 +72,20 @@ class Acr(unittest.TestCase):
         self.assertEqual((r["gear"], r["rpm"], r["status"], r["stage_time"]), ("3", 5200, "live", 61.234))
         self.assertAlmostEqual(r["speed_kmh"], 101.5, places=3)
 
+    def test_slip_and_tilt(self):
+        body = bytearray(260)
+        struct.pack_into("<ifffiiff", body, 0, 10, 0.5, 0.0, 30.0, 4, 5200, -0.2, 72.0)
+        struct.pack_into("<fff", body, 32, -10.0, 0.0, 17.32)
+        struct.pack_into("<fff", body, 208, 0.5236, 0.2, -1.9)
+        r = decode.acr(page(b"p", bytes(body)), None)
+        self.assertAlmostEqual(r["slip"], 0.0, delta=0.1, msg="heading 30 degrees, travelling 30 degrees")
+        self.assertAlmostEqual(r["tilt"], 108.5, delta=0.1, msg="rolled past the car's side")
+        struct.pack_into("<fff", body, 208, 0.5236 + 3.1416, 0.0, 0.0)
+        self.assertAlmostEqual(decode.acr(page(b"p", bytes(body)), None)["slip"], 180.0, delta=0.1)
+        struct.pack_into("<fff", body, 32, 0.5, 0.0, 0.5)
+        self.assertIsNone(decode.acr(page(b"p", bytes(body)), None)["slip"], "no slip below 2 m/s")
+        self.assertIsNone(decode.acr(page(b"p", bytes(body[:200])), None)["tilt"], "a short page has no tilt")
+
     def test_clock_text(self):
         physics = struct.pack("<ifffiiff", 10, 0.5, 0.0, 30.0, 4, 5200, -0.2, 101.5) + b"\0" * 64
         graphics = bytearray(400)
@@ -85,6 +99,20 @@ class Acr(unittest.TestCase):
         physics = struct.pack("<ifffiiff", 10, 3.0, 0.0, 30.0, 4, 5200, 0.0, 50.0) + b"\0" * 64
         self.assertIsNone(decode.acr(page(b"p", physics), None))
         self.assertIsNone(decode.acr(None, None))
+
+
+class Dr2Attitude(unittest.TestCase):
+    def test_slip_and_tilt(self):
+        flat = dict(f7=20.0, f8=0.0, f10=20.0, f11=-1.0, f16=1.0)
+        r = decode.dr2(dr2_packet(**flat))
+        self.assertEqual((round(r["slip"], 3), round(r["tilt"], 3)), (0.0, 0.0))
+        r = decode.dr2(dr2_packet(**dict(flat, f8=20.0, f10=0.0)))
+        self.assertAlmostEqual(r["slip"], 90.0, places=3)
+        on_side = dict(flat, f11=0.0, f12=1.0)
+        self.assertAlmostEqual(decode.dr2(dr2_packet(**on_side))["tilt"], 90.0, places=3)
+        upside_down = dict(flat, f11=1.0)
+        self.assertAlmostEqual(decode.dr2(dr2_packet(**upside_down))["tilt"], 180.0, places=3)
+        self.assertIsNone(decode.dr2(dr2_packet(f7=20.0))["tilt"], "no direction vectors, as in a menu")
 
 
 class Live(unittest.TestCase):

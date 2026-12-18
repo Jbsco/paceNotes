@@ -10,6 +10,9 @@ STOP_KMH = 3.0
 STOP_S = 3.0
 SECTION_M = 500.0
 STRETCH_M = 100.0
+ROLL_DEG, UPRIGHT_DEG = 70.0, 30.0
+SPIN_DEG, SPUN_DEG, SPIN_KMH = 90.0, 45.0, 30.0
+RECOVERY_M, RECOVERY_KMH, APART_S = 10.0, 5.0, 3.0
 
 
 class Follower:
@@ -28,15 +31,18 @@ class Follower:
                     "packet": reading.get("packet"),
                     "pauses": 0, "paused_s": 0.0, "stops": 0, "stopped_since": None, "top_kmh": 0.0,
                     "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
-                    "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0}
+                    "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0,
+                    "offs": 0, "spins": 0, "rolls": 0, "watched": False, "tilted": False,
+                    "spinning": False, "last_incident": -APART_S}
 
     def close(self, finished):
         run, self.run = self.run, None
         self.done = finished
         length = run["metres"]
+        counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls")}
         return {"finished": finished, "start": run["start"], "time_ms": int(round(run["clock"] * 1000)),
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
-                "trace": run["trace"]}
+                "trace": run["trace"], **counts}
 
     def expire(self, now, quiet_s):
         """Ends an open run as not finished when no reading came for quiet_s seconds."""
@@ -84,17 +90,46 @@ class Follower:
                 run["pauses"] += 1
         return None
 
+    def watch(self, now, reading, jump):
+        """Counts rolls past 70 degrees, spins past 90 degrees above 30 km/h, and recoveries: a jump of over 10 m
+        while stopped. Each counts once, and 3 s after the last of any of them.
+        """
+        run, tilt, slip, speed = self.run, reading.get("tilt"), reading.get("slip"), reading["speed_kmh"]
+        if tilt is None and slip is None:
+            return False
+        run["watched"] = True
+        apart = now - run["last_incident"] >= APART_S
+        recovery = jump is not None and jump > RECOVERY_M and speed < RECOVERY_KMH
+        if recovery and apart:
+            run["offs"] += 1
+        if tilt is not None and not run["tilted"] and tilt > ROLL_DEG:
+            run["tilted"] = True
+            run["rolls"] += 1 if apart or not recovery else 0
+        elif tilt is not None and run["tilted"] and tilt < UPRIGHT_DEG:
+            run["tilted"] = False
+        if slip is not None and not run["spinning"] and slip > SPIN_DEG and speed > SPIN_KMH and not run["tilted"]:
+            run["spinning"] = True
+            run["spins"] += 1 if apart else 0
+        elif slip is None or slip < SPUN_DEG:
+            run["spinning"] = False
+        if recovery or run["tilted"] or run["spinning"]:
+            run["last_incident"] = now
+        return recovery
+
     def sample(self, now, reading):
         run = self.run
         speed = reading["speed_kmh"]
         run["top_kmh"] = max(run["top_kmh"], speed)
         position = reading.get("position")
+        jump = math.dist(position, run["last_xyz"]) if position and run["last_xyz"] else None
+        recovery = self.watch(now, reading, jump)
         if self.by_distance and reading.get("distance") is not None:
             run["metres"] = max(0.0, reading["distance"])
-        elif position and run["last_xyz"]:
-            step = math.dist(position, run["last_xyz"])
-            if step < 50.0:
-                run["metres"] += step
+        elif recovery:
+            pass
+        elif jump is not None:
+            if jump < 50.0:
+                run["metres"] += jump
         elif reading.get("distance") is not None and run["origin"] is not None:
             run["metres"] = max(run["metres"], reading["distance"] - run["origin"])
         run["last_xyz"] = position

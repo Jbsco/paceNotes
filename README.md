@@ -60,6 +60,7 @@ From a terminal:
     pace-notes run add acr impreza hafren dnf --at 2026-01-31T18:30
     pace-notes change add rig "Wheel rotation" 900 --was 1440 --why "overcorrection"
     pace-notes run rally 12 1 --leg 2
+    pace-notes run counts 12 --rolls 1 --note "hit a tree near the end"
     pace-notes rally place 1 2 --field 31
     pace-notes rally show 1
 
@@ -89,6 +90,8 @@ For Assetto Corsa Rally, the service follows the stage clock and logs each run: 
 DiRT Rally 2.0 reports each finish with its time, and the service logs that run with its trace. Time that the game adds on the way, such as 10 s for a jump start, is kept as a penalty apart from the driven time.
 
 Its telemetry names no car and no stage. `names_dr2.py` lists the game's stages by length and its cars by engine speeds and gear count, and a run gets its names from that list. A car or stage that is not listed gets a placeholder name. `pace-notes car rename` and `pace-notes stage rename` give it its name once, and later runs find it.
+
+Each run that telemetry logs also gets its offs, spins and rolls. A roll is a tilt past 70 degrees from upright. A spin is the car pointing over 90 degrees from its direction of travel above 30 km/h. An off is a recovery, when the game puts a stopped car back on the road. An off that the car drives back from is not counted. A run's Counts button, or `pace-notes run counts`, sets counts by hand, and telemetry never changes counts that a person gave.
 
 Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID/trace`. The page draws it under a stage's chart: speed, pedals, steering and gear by distance, a map of its path, and time gained or lost against another run of that stage. A click on a run in that chart shows its trace, and so does the Trace button on a run's row.
 
