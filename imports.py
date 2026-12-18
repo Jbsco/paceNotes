@@ -214,9 +214,66 @@ def acr_selection(data):
 
 
 WEEKEND_AGE_S = 30 * 86400
+TYRES_SETUP = b"LOCAL_PLAYER_TiresSetup\x00"
 WEEKEND_RESULTS = b"RaceEventRallyWeekendResultsComponent\x00"
 WEEKEND_SETTINGS = b"RaceEventRaceSettingsRallyWeekendComponent\x00"
 PLAYER = "LOCAL_PLAYER"
+
+
+def acr_tyres(data):
+    """Compounds of the player's tyres on the four wheels and of the spares, as a weekend save keeps them, or None."""
+    at = data.find(TYRES_SETUP)
+    if at < 0:
+        return None
+
+    def text(off):
+        word, end = read_text(data, off, CODE, 64)
+        if word is None:
+            raise ValueError("no text at %d" % off)
+        return word, end
+
+    try:
+        off = at + len(TYRES_SETUP)
+        size, count = struct.unpack_from("<ii", data, off)
+        end, off = off + 4 + size, off + 8
+        if not 1 <= count <= 16:
+            return None
+        known = set()
+        for _ in range(count):
+            name, off = text(off)
+            known.add(name)
+            for part in range(2):
+                values = struct.unpack_from("<i", data, off)[0]
+                if not 0 <= values <= 8:
+                    return None
+                off += 4 + 4 * values + (4 if part == 0 else 32)
+        if struct.unpack_from("<i", data, off)[0] != 0:
+            return None
+        off += 4
+
+        def pairs(off, most):
+            found = struct.unpack_from("<i", data, off)[0]
+            if not 0 <= found <= most:
+                raise ValueError("count %d" % found)
+            off, out = off + 4, []
+            for _ in range(found):
+                key = struct.unpack_from("<i", data, off)[0]
+                name, off = text(off + 4)
+                out.append((key, name))
+            return out, off
+
+        wheels, off = pairs(off, 4)
+        spares, off = pairs(off, 8)
+    except (ValueError, struct.error):
+        return None
+    if off != end or sorted(key for key, _ in wheels) != [0, 1, 2, 3] or \
+            not all(name in known for _, name in wheels + spares):
+        return None
+
+    def compound(name):
+        return re.sub(r"_\d+$", "", name)
+
+    return {"wheels": [compound(name) for _, name in sorted(wheels)], "spares": [compound(name) for _, name in spares]}
 
 
 def acr_weekend(data):
@@ -291,7 +348,7 @@ def acr_weekend(data):
             off = end
         order = [word for i, (_, end, word) in enumerate(texts) if STAGE_ID.fullmatch(word)
                  and not (i + 1 < len(texts) and texts[i + 1][0] == end)]
-    return {"name": name, "stages": order, "drivers": drivers}
+    return {"name": name, "stages": order, "drivers": drivers, "tyres": acr_tyres(data)}
 
 
 class Importer:
@@ -384,6 +441,8 @@ class Importer:
             with open(path, "rb") as fh:
                 data = fh.read()
             records, weekend = acr_records(data), acr_weekend(data)
+            if weekend:
+                weekend["written"] = stamp
             self.status[game["id"]] = "%d records in the save" % len(records)
             gone = [row["ext"].split(":") for row in store.rows(
                 "SELECT ext FROM dropped WHERE ext LIKE ?", ("run:%s:%%" % game["id"],))]
@@ -424,7 +483,10 @@ class Importer:
         return added
 
     def last_leg(self, game):
-        """Adds a weekend's last stage to its rally once the save no longer keeps that weekend."""
+        """Adds a weekend's last stage to its rally once the save no longer keeps that weekend.
+
+        The last save that kept the weekend gives that stage's tyres, where it was written after the stage began.
+        """
         known = self.weekends.pop(game, None)
         if not known or known["done"] != len(known["stages"]) - 1:
             return
@@ -434,6 +496,9 @@ class Importer:
                                   "AND at > ? ORDER BY at", (game, stage["id"], known["at"]))
         if run:
             store.write("UPDATE runs SET rally = ?, leg = ? WHERE id = ?", (known["rally"], known["done"] + 1, run["id"]))
+        last = store.one("SELECT id, at FROM runs WHERE rally = ? AND leg = ?", (known["rally"], known["done"] + 1))
+        if last and known.get("tyres") and (known.get("written") or 0) > last["at"]:
+            store.write("UPDATE runs SET tyres = ? WHERE id = ? AND tyres IS NULL", (json.dumps(known["tyres"]), last["id"]))
 
     def weekend(self, game, found, now):
         """Puts the player's stages of a rally weekend in one rally, each with its leg, penalty, place and field."""
@@ -467,9 +532,12 @@ class Importer:
             if run["rally"] in (None, rally) and run["position"] is None:
                 store.write("UPDATE runs SET position = ?, field = ? WHERE id = ?",
                             (times.index(whole(stage)) + 1, len(times), run["id"]))
-            done, last = leg, run["at"]
+            done, last, latest = leg, run["at"], run["id"]
         if rally and done:
-            self.weekends[game] = {"rally": rally, "stages": found.get("stages") or [], "done": done, "at": last}
+            if found.get("tyres"):
+                store.write("UPDATE runs SET tyres = ? WHERE id = ? AND tyres IS NULL", (json.dumps(found["tyres"]), latest))
+            self.weekends[game] = {"rally": rally, "stages": found.get("stages") or [], "done": done, "at": last,
+                                   "tyres": found.get("tyres"), "written": found.get("written")}
             totals = sorted(sum(whole(stage) for stage in driver["stages"][:done]) for driver in found["drivers"]
                             if len(driver["stages"]) >= done)
             place = totals.index(sum(whole(stage) for stage in me["stages"][:done])) + 1

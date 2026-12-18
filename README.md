@@ -145,7 +145,7 @@ It finds these files in every Steam library that Steam's `libraryfolders.vdf` na
 
 - Steam's process log (`steam_logs` in config) records a start and an end for each game session. Each session that no seat row of its game overlaps becomes a dated sitting. One undated row per game keeps play time that Steam counts and no dated row covers, so totals match Steam's.
 - Assetto Corsa Rally's save (`save` of game `acr`) keeps stage records with split times and a date. Its layout was read from version 0.7, Steam build 26756580, and a save that no longer matches gives no rows. Each new record becomes a run, and its car and stage are added when new. Records from a challenge event name that event in their note.
-- That save also keeps every driver's stage times while a rally weekend is under way. The player's stages go in one rally as its legs, each with its place on that stage, and the rally shows its place after its latest leg. A weekend's last stage joins without a place, since the save keeps no standings for it.
+- That save also keeps every driver's stage times while a rally weekend is under way. The player's stages go in one rally as its legs, each with its place on that stage, and the rally shows its place after its latest leg. A weekend's last stage joins without a place, since the save keeps no standings for it. Each leg also shows the tyres the car ran on it, as the save after that stage keeps them.
 
 ## Config and data
 

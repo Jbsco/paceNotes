@@ -1,3 +1,4 @@
+import json
 import os
 import struct
 import sys
@@ -19,11 +20,22 @@ def stage(name, car, clock, penalty=0.0):
             + struct.pack("<fii", penalty, 0, 0))
 
 
+def tyres(wheels, spares=()):
+    """The player's tyre set as a weekend save keeps it: each tyre, then the tyre on each wheel, then the spares."""
+    names = ["%s_%d" % (code, i) for i, code in enumerate(list(wheels) + list(spares))]
+    body = struct.pack("<i", len(names)) + b"".join(
+        fstring(name) + struct.pack("<i3fi", 3, 0.01, 0.01, 0.01, -1) + struct.pack("<i3f", 3, 0.01, 0.01, 0.01) + b"\0" * 32
+        for name in names)
+    body += struct.pack("<ii", 0, 4) + b"".join(struct.pack("<i", k) + fstring(names[k]) for k in range(4))
+    body += struct.pack("<i", len(spares)) + b"".join(struct.pack("<i", k) + fstring(names[4 + k]) for k in range(len(spares)))
+    return fstring("LOCAL_PLAYER_TiresSetup") + struct.pack("<i", len(body)) + body
+
+
 ORDER = ("WelesS3HafrenNorthFullForward", "WelesS4HafrenSouthFullForward")
 
 
-def weekend(drivers, name="WalesWeekendShort", order=ORDER):
-    """A save with a weekend's settings and, when drivers are given, its standings."""
+def weekend(drivers, name="WalesWeekendShort", order=ORDER, fitted=b""):
+    """A save with a weekend's settings and, when drivers are given, its standings and any tyre set."""
     settings = (b"junk" + fstring("RaceEventRaceSettingsRallyWeekendComponent") + b"\x07\0\0\0" + fstring(name)
                 + b"".join(fstring(code) + b"\x01" + b"\0" * 7 + fstring("ServiceParkDefault") + b"\0" * 4 for code in order))
     if not drivers:
@@ -32,7 +44,7 @@ def weekend(drivers, name="WalesWeekendShort", order=ORDER):
                       for given in stages) for who, stages in drivers)
     return (settings + fstring("ERaceEventSerializableContext::RaceEventState")
             + fstring("RaceEventRallyWeekendDataComponent") + struct.pack("<ii", 4, 1)
-            + fstring("RaceEventRallyWeekendResultsComponent") + struct.pack("<ii", len(people) + 4, len(drivers)) + people)
+            + fstring("RaceEventRallyWeekendResultsComponent") + struct.pack("<ii", len(people) + 4, len(drivers)) + people + fitted)
 
 
 FIELD = [("LOCAL_PLAYER", [("MiniCooperS1275", [126.824, 281.913, 522.566], 34.0), ("MiniCooperS1275", [90.0, 270.25])]),
@@ -66,6 +78,21 @@ class Parsing(unittest.TestCase):
         self.assertIsNone(imports.acr_weekend(b"no weekend here"))
         self.assertIsNone(imports.acr_weekend(blob[:-40]))
         self.assertIsNone(imports.acr_weekend(weekend(FIELD, name="Other"))["name"])
+
+
+class Tyres(unittest.TestCase):
+    def test_tyres_on_wheels_and_spares(self):
+        self.assertEqual(imports.acr_tyres(b"x" + tyres(["GravelSoft"] * 4, ["GravelSoft"]) + fstring("LOCAL_PLAYER_CarSetup")),
+                         {"wheels": ["GravelSoft"] * 4, "spares": ["GravelSoft"]})
+        mixed = tyres(["GravelSoft", "GravelSoft", "GravelMedium", "GravelMedium"], ["GravelHard", "GravelMedium"])
+        self.assertEqual(imports.acr_tyres(mixed), {"wheels": ["GravelSoft", "GravelSoft", "GravelMedium", "GravelMedium"],
+                                                    "spares": ["GravelHard", "GravelMedium"]})
+        self.assertEqual(imports.acr_tyres(tyres(["TarmacSoft"] * 4))["spares"], [])
+        self.assertIsNone(imports.acr_tyres(b"no tyres here"))
+        self.assertIsNone(imports.acr_tyres(mixed[:-3]), "a set cut short is not read")
+        broken = bytearray(mixed)
+        broken[len(fstring("LOCAL_PLAYER_TiresSetup"))] += 1
+        self.assertIsNone(imports.acr_tyres(bytes(broken)), "a size that does not match is not read")
 
 
 class Grouping(unittest.TestCase):
@@ -162,6 +189,35 @@ class Grouping(unittest.TestCase):
         self.assertEqual((run["rally"], run["leg"], run["position"]), (rally, 2, None), "no standings, so no place")
         self.assertEqual(self.panel.rally(rally)["total_ms"], 522566 + 34000 + 255089)
         self.assertEqual(self.panel.importer.weekends, {})
+
+    def test_each_leg_keeps_its_tyres(self):
+        south = self.panel.importer.named("stages", "acr", ORDER[1], "Hafren South (full, forward)", {})
+        three = ORDER + ("WelesS3HafrenNorthCut2Reverse",)
+        last_stage = self.panel.importer.named("stages", "acr", three[2], "Cut two reverse", {})
+        first = self.run_of("north", "8:42.566")
+        soft, medium = tyres(["GravelSoft"] * 4, ["GravelSoft"]), tyres(["GravelMedium"] * 4, ["GravelSoft"])
+        self.write([(who, stages[:1]) for who, stages in FIELD], order=three, fitted=soft)
+        second = self.panel.add_run({"game": "acr", "car": "mini", "stage": south, "time": "4:30.250"}, "test")["id"]
+        self.write(FIELD, order=three, fitted=soft)
+        self.write(FIELD, order=three, fitted=medium)
+        self.assertEqual([json.loads(self.panel.row("runs", run)["tyres"])["wheels"][0] for run in (first, second)],
+                         ["GravelSoft", "GravelSoft"], "the first save after a leg gives its tyres, later ones change none")
+        last = self.panel.add_run({"game": "acr", "car": "mini", "stage": last_stage, "time": "4:15.089"}, "test")["id"]
+        self.panel.store.write("UPDATE runs SET at = ? WHERE id = ?", (self.stamp + 1, last))
+        self.write(FIELD, order=three, fitted=medium)
+        self.write([], order=three)
+        self.assertEqual(json.loads(self.panel.row("runs", last)["tyres"]),
+                         {"wheels": ["GravelMedium"] * 4, "spares": ["GravelSoft"]}, "the last save of the weekend gives the last leg's")
+
+    def test_last_leg_tyres_only_from_a_save_after_it_began(self):
+        south = self.panel.importer.named("stages", "acr", ORDER[1], "Hafren South (full, forward)", {})
+        self.run_of("north", "8:42.566")
+        self.write([(who, stages[:1]) for who, stages in FIELD], fitted=tyres(["GravelSoft"] * 4))
+        last = self.panel.add_run({"game": "acr", "car": "mini", "stage": south, "time": "4:15.089"}, "test")["id"]
+        self.panel.store.write("UPDATE runs SET at = ? WHERE id = ?", (self.stamp + 60, last))
+        self.write([])
+        run = self.panel.row("runs", last)
+        self.assertEqual((run["leg"], run["tyres"]), (2, None), "a save from before the leg began says nothing of it")
 
     def test_weekend_left_early_adds_no_leg(self):
         south = self.panel.importer.named("stages", "acr", ORDER[1], "Hafren South (full, forward)", {})
