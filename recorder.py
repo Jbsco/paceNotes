@@ -13,6 +13,7 @@ STRETCH_M = 100.0
 ROLL_DEG, UPRIGHT_DEG = 70.0, 30.0
 SPIN_DEG, SPUN_DEG, SPIN_KMH = 90.0, 45.0, 30.0
 RECOVERY_M, RECOVERY_KMH, APART_S = 10.0, 5.0, 3.0
+ROLL_RESET_S = 60.0
 
 
 class Follower:
@@ -68,7 +69,8 @@ class Follower:
             return self.close(False)
         if clock < run["clock"] - 1.0:
             ended = self.close(False)
-            self.begin(now, reading)
+            if clock > 0:
+                self.begin(now, reading)
             return ended
         alive = reading["rpm"] > 0
         if not alive:
@@ -94,8 +96,9 @@ class Follower:
 
     def watch(self, now, reading, jump):
         """Counts rolls past 70 degrees, spins past 90 degrees above 30 km/h, and recoveries: a jump of over 10 m
-        while stopped. Each counts once, and 3 s after the last of any of them. Each counted one is marked with its
-        stage clock, its kind and the distance driven.
+        while stopped. Each counts once, and 3 s after the last of any of them. A recovery within 60 s of a roll,
+        before the car is driven on upright, above 10 km/h and less than 45 degrees off its heading, belongs to that
+        roll. Each counted one is marked with its stage clock, its kind and the distance driven.
         """
         run, tilt, slip, speed = self.run, reading.get("tilt"), reading.get("slip"), reading["speed_kmh"]
         if tilt is None and slip is None:
@@ -108,12 +111,19 @@ class Follower:
             run[key] += 1
             run["incidents"].append([round(run["clock"] - run.get("penalty", 0.0), 3), kind, round(run["metres"], 1)])
 
-        if recovery and apart:
+        rolled = run.get("rolled_at")
+        driven = tilt is not None and tilt < UPRIGHT_DEG and slip is not None and slip < SPUN_DEG and speed > 2 * RECOVERY_KMH
+        if rolled is not None and (driven or now - rolled > ROLL_RESET_S):
+            rolled = run["rolled_at"] = None
+        if recovery and apart and rolled is None:
             count("off", "offs")
+        if recovery:
+            run["rolled_at"] = None
         if tilt is not None and not run["tilted"] and tilt > ROLL_DEG:
             run["tilted"] = True
             if apart or not recovery:
                 count("roll", "rolls")
+                run["rolled_at"] = now
         elif tilt is not None and run["tilted"] and tilt < UPRIGHT_DEG:
             run["tilted"] = False
         if slip is not None and not run["spinning"] and slip > SPIN_DEG and speed > SPIN_KMH and not run["tilted"]:

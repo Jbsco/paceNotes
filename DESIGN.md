@@ -510,3 +510,13 @@ Each telemetry run now keeps the place from shared memory (D58). Runs that a sav
 For a run that no save record names, a place confirmed on one stage gives that stage. A course that matches several stages is narrowed to those its place was confirmed on. The save's last stage is passed over when confirmed runs put it at other places only, and the run goes to a placeholder for its place. A place shared by layouts gives no stage by itself.
 
 Reading a kept capture again fills the place of a run that has none, so earlier runs become evidence.
+
+## D60. Restart at zero (2026-12-18)
+
+A restart of the same stage set the game's clock from 42.785 s back to 0.000. The follower closed the run as not finished and opened another at once, at zero. That clock stood still with the engine running, which reads as a finish, and a finished run of 0:00.000 was logged. A restart now opens no run until the clock moves above zero.
+
+## D61. Reset after a roll (2026-12-18)
+
+A Mini rolled at 63 km/h, turned over past 150 degrees and landed on its wheels at 34 km/h, sliding at 95 degrees to its heading. It stopped, and 7 s later the game put it back on the road 21 m away. The follower counted one roll and one off, where the driver saw one incident.
+
+A recovery within 60 s of a roll now belongs to that roll, until the car is driven on: upright, above 10 km/h and less than 45 degrees off its heading. A landing slide is not driving on. After driving on, or after 60 s, a recovery is an off again.
