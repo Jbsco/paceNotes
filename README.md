@@ -82,7 +82,7 @@ While a game sends telemetry, a live strip at the top of the page shows gear, sp
 Every 60 s by default, the service reads two kinds of file and adds new rows. Each imported row names its source. A deleted import stays deleted.
 
 - Steam's process log (`steam_logs` in config) records a start and an end for each game session. Each session that no seat row of its game overlaps becomes a dated sitting. One undated row per game keeps play time that Steam counts and no dated row covers, so totals match Steam's.
-- Assetto Corsa Rally's save (`save` of game `acr`) keeps stage records with split times and a date. Each new record becomes a run, and its car and stage are added when new. Records from a challenge event name that event in their note.
+- Assetto Corsa Rally's save (`save` of game `acr`) keeps stage records with split times and a date. Its layout was read from version 0.7, Steam build 26756580, and a save that no longer matches gives no rows. Each new record becomes a run, and its car and stage are added when new. Records from a challenge event name that event in their note.
 - That save also keeps every driver's stage times while a rally weekend is under way. The player's stages go in one rally as its legs, each with its place on that stage, and the rally shows its place after its latest leg. A weekend's last stage joins without a place, since the save keeps no standings for it.
 
 ## Config and data
@@ -97,7 +97,7 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 `style.do` checks that sources parse, that Python sources pass pyflakes where it is installed, that markdown passes `tools/prose_check.py`, and that `DESIGN.md` numbers its entries from D1 without a gap. It also scans tracked files for home folder paths, private network addresses, mail addresses and tokens. `test.do` runs the unit tests.
 
-Both gates run as workflows `Style` and `Tests` on each pull request and on `main`. They run on a self-hosted runner unless repository variable `RUNS_ON` names another, such as `"ubuntu-latest"`. Variable `PYTHON_VERSIONS`, such as `["3.11", "3.13"]`, lists Python versions for `Tests` on a runner that can install them.
+Both gates run as workflows `Style` and `Tests` on each pull request and on `main`. They run on a self-hosted runner unless repository variable `RUNS_ON` names another, such as `"ubuntu-latest"`. On that self-hosted default, a pull request from a fork is skipped. Variable `PYTHON_VERSIONS`, such as `["3.11", "3.13"]`, lists Python versions for `Tests` on a runner that can install them.
 
 ## Repository layout
 
