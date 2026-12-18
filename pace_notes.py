@@ -17,6 +17,7 @@ sys.path.insert(0, HERE)
 import imports  # noqa: E402
 import recorder  # noqa: E402
 import telemetry  # noqa: E402
+import update  # noqa: E402
 
 DEFAULT_PORT = 8772
 STATIC = {
@@ -49,6 +50,8 @@ TIMING = [
      "A game that starts again within this time continues its sitting. Default 120 s."),
     ("import_s", "Imports", "Look for past sittings and saved times", "s", 60, 10, 3600,
      "How often the panel reads Steam's process log and each game's save. Default 60 s."),
+    ("update_h", "Updates", "Look for a newer version", "h", 6, 0, 168,
+     "How often the panel asks its origin or the AUR for a newer version. 0 means never. Default 6 h."),
 ]
 DRIVES = ("fwd", "rwd", "awd")
 GEARS = ("auto", "sequential", "h-pattern", "paddles")
@@ -375,6 +378,8 @@ class Panel:
         self.steam_cache = (0.0, {})
         self.telemetry = None
         self.importer = None
+        self.updater = None
+        self.started = time.time()
         self.traced = {}
 
     def game(self, body, required=True):
@@ -850,6 +855,7 @@ class Panel:
 
     def state(self):
         doc = {"rev": self.store.rev, "now": time.time(), "port": self.config["port"], "version": self.version,
+               "started": self.started, "update": self.updater.view() if self.updater else None,
                "games": [{"id": game["id"], "name": game["name"]} for game in self.config["games"]],
                "steam": self.steam(), "timing": self.timing,
                "telemetry": self.telemetry.stats() if self.telemetry else {},
@@ -927,6 +933,7 @@ class Panel:
                 "/api/rallies": "game, name; optional car, at, note",
                 "/api/delete": "table, id",
                 "/api/replay": "game, capture (a file name of the captures folder): record the runs that end in it",
+                "/api/update": "commit (the full commit the page offered): move a checkout to it and restart; page only",
                 "/timing": "key and number pairs",
             },
         }
@@ -1000,7 +1007,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.describe())
         if path == "/api/state":
             if query.get("rev") == str(panel.store.rev):
-                return self.answer(200, {"rev": panel.store.rev, "same": True, "now": time.time(),
+                return self.answer(200, {"rev": panel.store.rev, "same": True, "now": time.time(), "started": panel.started,
                                          "telemetry": panel.telemetry.stats() if panel.telemetry else {}})
             return self.answer(200, panel.state())
         if path == "/api/status":
@@ -1051,6 +1058,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/timing":
             body.pop("who", None)
             return self.answer(200, panel.set_timing(body))
+        if path == "/api/update":
+            if not origin or not panel.updater:
+                raise Problem("only the page updates the panel", "click Update on the panel's page", 403)
+            try:
+                return self.answer(202, panel.updater.apply(body))
+            except update.Refused as refusal:
+                raise Problem(refusal.error, refusal.fix, refusal.status) from None
         if len(parts) == 5 and parts[:3] == ["", "api", "changes"] and parts[4] == "verdict":
             return self.answer(200, panel.set_verdict(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "rally":
@@ -1076,6 +1090,13 @@ def serve(config, db_path, timing_path, watch=True):
         panel.importer = imports.Importer(panel, config)
         panel.telemetry.sink = panel.record
         threading.Thread(target=panel.importer.run, args=(lambda: panel.timing["import_s"],), daemon=True).start()
+
+        def bump():
+            store.rev += 1
+        panel.updater = update.Updater(
+            HERE, panel.version, changed=bump,
+            busy=lambda: any(telemetry.find_process(game.get("processes", [])) is not None for game in config["games"]))
+        threading.Thread(target=panel.updater.run, args=(lambda: panel.timing["update_h"],), daemon=True).start()
     return server
 
 

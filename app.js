@@ -114,6 +114,8 @@ async function load(force) {
   try {
     const doc = await call("/api/state" + (ui.doc && !force ? "?rev=" + ui.doc.rev : ""));
     fault("");
+    if (ui.started && doc.started !== ui.started && !document.querySelector("dialog[open]")) { location.reload(); return; }
+    if (!ui.started) ui.started = doc.started;
     if (doc.same) {
       ui.doc.now = doc.now;
       ui.doc.telemetry = doc.telemetry;
@@ -1160,9 +1162,38 @@ function arrange() {
   deck.dataset.key = key;
 }
 
+function renderUpdate() {
+  const button = $("#update"), up = ui.doc.update;
+  button.hidden = !(up && (up.to || up.restarting));
+  if (button.hidden) return;
+  button.disabled = up.restarting;
+  button.textContent = up.restarting ? "Restarting" : "Update to " + up.to;
+  button.title = up.restarting ? "" : up.kind === "checkout"
+    ? up.behind + (up.behind === 1 ? " commit" : " commits") + " ahead on origin/main" : "A newer package is in the AUR";
+}
+function openUpdate(up) {
+  const dialog = $("#form"), text = up.kind === "checkout"
+    ? "This checkout cannot move forward by itself: " + up.blocked + ". Update it by hand, then restart the service."
+    : "This install is a package. Update it with the command below. paceNotes restarts by itself once the new files are in place and no game runs.";
+  put(dialog, h("form", { method: "dialog" }, h("h3", { text: "Update to " + up.to }), h("p", { text }),
+    h("code", { class: "cmd", text: up.command }),
+    h("div", { class: "buttons" },
+      h("button", { type: "button", text: "Copy command", onclick: () => navigator.clipboard.writeText(up.command).catch(() => fault("the browser did not copy the command")) }),
+      h("button", { type: "submit", class: "primary", text: "Close" }))));
+  dialog.showModal();
+}
+async function applyUpdate() {
+  const up = ui.doc.update, button = $("#update");
+  if (up.kind !== "checkout" || up.blocked) { openUpdate(up); return; }
+  button.disabled = true;
+  button.textContent = "Updating";
+  try { await call("/api/update", { commit: up.commit }); await load(true); } catch (error) { fault(error.message); await load(true); }
+}
+
 function render() {
   if (ui.game !== "all" && !ui.doc.games.some((g) => g.id === ui.game)) ui.game = "all";
   arrange();
+  renderUpdate();
   $("#version").textContent = ui.doc.version ? "paceNotes " + ui.doc.version : "";
   seg($("#game-filter"), [["all", "All games"]].concat(ui.doc.games.map((g) => [g.id, g.name])), ui.game, (key) => {
     ui.game = key;
@@ -1191,6 +1222,7 @@ document.addEventListener("click", (event) => {
   if (fold && ui.doc) setParts((now) => { now.folded = now.folded.includes(id) ? now.folded.filter((other) => other !== id) : now.folded.concat(id); });
 });
 $("#settings-open").addEventListener("click", openSettings);
+$("#update").addEventListener("click", applyUpdate);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 let resizeTimer = null;
 addEventListener("resize", () => {

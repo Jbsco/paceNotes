@@ -32,6 +32,8 @@ That writes the systemd user unit `pace-notes.service` for this checkout, starts
 
 Open <http://127.0.0.1:8772/>. [Install and configuration](docs/install.md) has both ways in full, every config key and each game's setup.
 
+The page shows an "Update to" button when a newer version waits. From a checkout, a click applies it and restarts the service. A package install gets its update command, and restarts by itself once the package is updated.
+
 ## Use
 
 On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same. Each plan step that names a car shows a small calendar of that car's runs by day.
@@ -115,6 +117,7 @@ Both gates run as workflows `Style` and `Tests` on each pull request and on `mai
 | `telemetry.py` | UDP listeners, capture files, bridge starter |
 | `decode.py`, `recorder.py` | live values from telemetry, and runs with traces from the stage clock |
 | `imports.py` | past sittings from Steam's log, stage records from saves |
+| `update.py` | newer version of this install: found, and applied where it can be |
 | `bridge/` | shared memory bridge for Assetto Corsa titles, in C |
 | `pace-notes` | command, a client of the API |
 | `index.html`, `app.js`, `app.css`, `look.js` | page, and its palettes |

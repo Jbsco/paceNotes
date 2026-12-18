@@ -193,3 +193,13 @@ A repository that uses a self-hosted runner sets those variables. With none set,
 This entry extends D24.
 
 `packaging/next-version.sh` gives each release its version. Repository variable `RELEASE_LINE`, such as `0.2` or `1.0`, names the version line of the next releases. Its first release is v0.2.0 or v1.0.0, and each later one raises the last number. With no such variable, the line of the highest tag goes on.
+
+## D27. Update from the page (2026-12-17)
+
+The service looks for a newer version every 6 h by default, and the page shows a button when one waits. That interval is a timing setting, and 0 turns every such request off. No offer shows while a game runs, and no restart happens then.
+
+A checkout is compared with `main` of its origin after a fetch. A click moves it forward to the offered commit and no other, checks that the new code compiles, and takes that move back when it does not. Then the service runs again in place. Only the page may ask for this, and a checkout that cannot move forward gets the command to run by hand.
+
+A package install cannot replace its own files, since that needs root. Its package writes a `SOURCE` file that names it, and the service asks the AUR for that package's version. The page shows the update command. Once the files on disk have another version than the running service, it runs again in place.
+
+The state document has the service's start time. An open page loads again when that time changes, so page and service stay one version.

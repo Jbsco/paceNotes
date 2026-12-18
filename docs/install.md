@@ -117,10 +117,14 @@ To back up, stop the service and copy the state folder. Look, units and section 
 
 ## Update
 
-- AUR package: update it, then run `systemctl --user restart pace-notes.service` while no game runs. The running service keeps its old version until then.
-- Checkout: `git pull`, then `./install-service.sh`.
+Every 6 h the service looks for a newer version, and the page then shows an "Update to" button beside its game switch. No button shows while a game runs.
 
-The page's footer shows a release's version.
+- Checkout: the service fetches `main` from the checkout's origin. A click on the button moves the checkout forward to that commit, checks that the new code compiles, builds the bridge program again where it changed, and restarts the service. A checkout on another branch, or with changes of its own, gets the command to run by hand instead.
+- AUR package: the service asks the AUR for the package's version. A click on the button shows the command that updates it, since a package install needs root. Once the new files are in place and no game runs, the service restarts by itself.
+
+After a restart, an open page loads again by itself. The page's footer shows a release's version.
+
+"Look for a newer version" in the page's Settings sets how often the service asks, and 0 means never. With 0, the service makes no request beyond this machine.
 
 ## Remove
 

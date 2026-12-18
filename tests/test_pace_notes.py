@@ -285,6 +285,33 @@ class Http(unittest.TestCase):
         self.assertEqual(self.ask("/api/status")[1]["runs"], 1)
         self.assertEqual(self.ask("/api/delete", {"table": "runs", "id": run["id"]})[0], 200)
 
+    def test_update_is_applied_from_the_page_only(self):
+        class Fake:
+            def __init__(self):
+                self.asked = []
+
+            def view(self):
+                return {"kind": "checkout", "to": ""}
+
+            def apply(self, body):
+                self.asked.append(body.get("commit"))
+                if body.get("commit") == "no":
+                    raise pace_notes.update.Refused("a game is running", "update after the game closes")
+                return {"to": "abc of 17 Dec", "restart_in": 2.0}
+
+        page = {"Origin": "http://127.0.0.1:%d" % self.port}
+        self.assertEqual(self.ask("/api/update", {"commit": "yes"}, page)[0], 403)
+        fake = self.server.panel.updater = Fake()
+        self.addCleanup(setattr, self.server.panel, "updater", None)
+        self.assertEqual(self.ask("/api/update", {"commit": "yes"})[0], 403)
+        self.assertEqual(self.ask("/api/update", {"commit": "yes"}, page), (202, {"to": "abc of 17 Dec", "restart_in": 2.0}))
+        status, doc = self.ask("/api/update", {"commit": "no"}, page)
+        self.assertEqual((status, doc["error"]), (409, "a game is running"))
+        self.assertEqual(fake.asked, ["yes", "no"])
+        state = self.ask("/api/state")[1]
+        self.assertEqual(state["update"], {"kind": "checkout", "to": ""})
+        self.assertEqual(self.ask("/api/state?rev=%d" % state["rev"])[1]["started"], state["started"])
+
     def test_refusals(self):
         status, doc = self.ask("/api/runs", {"game": "acr", "car": "none", "stage": "none", "time": "1:00"})
         self.assertEqual(status, 404)
