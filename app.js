@@ -1467,6 +1467,7 @@ function openForm(title, fields, submit, action) {
   };
   const make = (field) => {
     const id = "f-" + field.key;
+    if (field.type === "note") return (wraps[field.key] = h("p", { class: "thelp", text: field.label }));
     let input;
     if (field.type === "select") input = h("select", { id });
     else if (field.type === "area") input = h("textarea", { id });
@@ -1607,10 +1608,11 @@ const FORMS = {
 // Library: shipped lessons, drills and setup lessons in categories that fold, with filters and search.
 async function openLibrary() {
   const dialog = $("#library");
-  if (!ui.library) {
+  if (!ui.library || ui.libraryRev !== ui.doc.rev) {
     try { ui.library = await call("/api/library"); } catch (error) { fault(error.message); return; }
+    ui.libraryRev = ui.doc.rev;
   }
-  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [], view: "items", hidden: false });
+  const lib = ui.library, pick = ui.pick || (ui.pick = { level: "", kind: "", find: "", open: [], view: "items", hidden: false, state: "" });
   const write = !ui.doc.read_only, again = async () => { ui.library = null; await openLibrary(); };
   const tops = () => [...new Set(lib.items.map((one) => one.path[0]))];
   const subsOf = (top) => [...new Set(lib.items.filter((one) => one.path[0] === top).map((one) => one.path[1]))];
@@ -1639,6 +1641,16 @@ async function openLibrary() {
   const place = (one, change) => async () => {
     try { await call("/api/library/place", { item: one.id, ...change }); await again(); } catch (error) { fault(error.message); }
   };
+  const mark = (one) => async () => {
+    try { await call("/api/library/done", { item: one.id, done: !one.done }); await again(); } catch (error) { fault(error.message); }
+  };
+  const resetForm = () => {
+    dialog.close();
+    const marked = lib.items.filter((one) => one.done).length;
+    openForm("Clear every done mark?", [{ key: "about", type: "note",
+      label: marked + (marked === 1 ? " item is" : " items are") + " marked done. Plan steps keep their status." }],
+    then(() => call("/api/library/reset", { confirm: "reset" })), "Clear done marks");
+  };
   const levels = Object.entries(lib.levels), kinds = Object.entries(lib.kinds);
   const level = h("select", { "aria-label": "Level" }, h("option", { value: "", text: "Every level" }),
     levels.map(([key, name]) => h("option", { value: key, text: key + ". " + name, selected: key === pick.level })));
@@ -1646,12 +1658,15 @@ async function openLibrary() {
     kinds.map(([key, name]) => h("option", { value: key, text: name + "s", selected: key === pick.kind })));
   const find = h("input", { type: "search", placeholder: "Find", "aria-label": "Find in the library", value: pick.find });
   const showHidden = h("input", { type: "checkbox", checked: pick.hidden || null });
+  const state = h("select", { "aria-label": "Done or not" }, [["", "Done or not"], ["todo", "Not done"], ["done", "Done"]]
+    .map(([key, name]) => h("option", { value: key, text: name, selected: key === pick.state })));
   const body = h("div", { class: "lib-body" }), count = h("span", { class: "lib-count" });
-  const item = (one) => h("li", { class: "lib-item" },
-    h("div", { class: "lib-head" }, h("b", { text: one.title }),
+  const item = (one) => h("li", { class: "lib-item" + (one.done ? " done" : "") },
+    h("div", { class: "lib-head" }, one.done ? checkMark() : null, h("b", { text: one.title }),
       h("span", { class: "lib-tags", text: lib.kinds[one.kind] + ", level " + one.level + ", " + lib.levels[one.level]
         + (one.drive && one.drive.length ? ", " + one.drive.join(" or ") : "") + (one.own ? ", your own" : "")
-        + (one.moved ? ", moved" : "") + (one.hidden ? ", hidden" : "") })),
+        + (one.moved ? ", moved" : "") + (one.hidden ? ", hidden" : "")
+        + (one.done ? ", done " + fmtWhen(one.done).replace(/ \d\d:\d\d$/, "") + (one.done_step ? " with its plan step" : "") : "") })),
     h("p", { text: one.text }), one.criterion ? h("p", { class: "lib-rule", text: "Move on when: " + one.criterion }) : null,
     write ? h("div", { class: "buttons" },
       one.own ? delButton("lessons", Number(one.id.slice(4)), again) : null,
@@ -1659,36 +1674,41 @@ async function openLibrary() {
       one.moved ? h("button", { type: "button", class: "write", text: "Put back", onclick: place(one, { top: "", sub: "" }) })
         : h("button", { type: "button", class: "write", text: "Move", onclick: () => moveForm(one) }),
       h("button", { type: "button", class: "write", text: one.hidden ? "Show" : "Hide", onclick: place(one, { hidden: !one.hidden }) }),
+      h("button", { type: "button", class: "write", text: one.done ? "Not done" : "Done", title: one.done ? "Take back its done mark" : "Mark it done",
+        onclick: mark(one) }),
       h("button", { type: "button", class: "write", text: "Add to plan", onclick: () => {
         dialog.close();
         FORMS.plan(one);
       } })) : null);
   const views = h("span", { class: "seg", role: "group", "aria-label": "Library part" });
-  const filters = h("div", { class: "lib-filters" }, level, kind, find, h("label", { class: "lib-hidden" }, showHidden, " Hidden"), count,
-    write ? h("button", { type: "button", class: "write", text: "New item", onclick: () => itemForm(null) }) : null);
+  const filters = h("div", { class: "lib-filters" }, level, kind, state, find, h("label", { class: "lib-hidden" }, showHidden, " Hidden"), count,
+    write ? h("button", { type: "button", class: "write", text: "New item", onclick: () => itemForm(null) }) : null,
+    write && lib.items.some((one) => one.done) ? h("button", { type: "button", class: "write", text: "Clear done marks", onclick: resetForm }) : null);
   const draw = () => {
     seg(views, [["items", "Items"], ["regimens", "Regimens"]], pick.view, (key) => { pick.view = key; draw(); }, true);
     filters.hidden = pick.view !== "items";
     if (pick.view === "regimens") { put(body, regimenList(lib, dialog)); return; }
-    Object.assign(pick, { level: level.value, kind: kind.value, find: find.value.trim().toLowerCase(), hidden: showHidden.checked });
+    Object.assign(pick, { level: level.value, kind: kind.value, find: find.value.trim().toLowerCase(), hidden: showHidden.checked, state: state.value });
     const shown = lib.items.filter((one) => (pick.hidden || !one.hidden) && (!pick.level || String(one.level) === pick.level) && (!pick.kind || one.kind === pick.kind)
+      && (!pick.state || (pick.state === "done") === Boolean(one.done))
       && (!pick.find || (one.title + " " + one.text + " " + one.path.join(" ")).toLowerCase().includes(pick.find)));
-    count.textContent = shown.length + " of " + lib.items.length;
+    const tally = (list) => list.length + (list.some((one) => one.done) ? ", " + list.filter((one) => one.done).length + " done" : "");
+    count.textContent = shown.length + " of " + lib.items.length + (lib.items.some((one) => one.done) ? ", " + lib.items.filter((one) => one.done).length + " done" : "");
     const tops = [...new Set(shown.map((one) => one.path[0]))];
     put(body, shown.length ? tops.map((top) => {
       const subs = [...new Set(shown.filter((one) => one.path[0] === top).map((one) => one.path[1]))];
       const open = pick.find || pick.open.includes(top);
       return h("details", { class: "lib-top", open: open || null, ontoggle: (event) => {
         pick.open = event.target.open ? [...new Set([...pick.open, top])] : pick.open.filter((name) => name !== top);
-      } }, h("summary", { text: top + " (" + shown.filter((one) => one.path[0] === top).length + ")" }),
+      } }, h("summary", { text: top + " (" + tally(shown.filter((one) => one.path[0] === top)) + ")" }),
         subs.map((sub) => {
           const list = shown.filter((one) => one.path[0] === top && one.path[1] === sub);
-          return h("details", { class: "lib-sub", open: pick.find ? true : null }, h("summary", { text: sub + " (" + list.length + ")" }),
+          return h("details", { class: "lib-sub", open: pick.find ? true : null }, h("summary", { text: sub + " (" + tally(list) + ")" }),
             h("ul", {}, list.map(item)));
         }));
     }) : empty("Nothing in the library matches."));
   };
-  [level, kind, showHidden].forEach((el) => { el.onchange = draw; });
+  [level, kind, state, showHidden].forEach((el) => { el.onchange = draw; });
   find.oninput = draw;
   put(dialog, h("form", { method: "dialog" },
     h("h3", {}, "Library ", views),
@@ -1698,6 +1718,10 @@ async function openLibrary() {
     h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
   draw();
   if (!dialog.open) dialog.showModal();
+}
+function checkMark() {
+  return s("svg", { class: "lib-check", width: 14, height: 14, viewBox: "0 0 14 14", role: "img", "aria-label": "Done" },
+    s("path", { d: "M2 7.5L5.5 11L12 3.5", fill: "none", stroke: "var(--good)", "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
 }
 function regimenDocument(regimen) {
   return { paceNotes: "regimen", version: 1, title: regimen.title, text: regimen.text || null,
@@ -1718,12 +1742,15 @@ function regimenList(lib, dialog) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+  const finished = (step) => Boolean(step.lesson && items[step.lesson] && items[step.lesson].done);
   const card = (regimen) => h("li", { class: "lib-item" },
-    h("div", { class: "lib-head" }, h("b", { text: regimen.title }), h("span", { class: "lib-tags", text: regimen.own
+    h("div", { class: "lib-head" }, h("b", { text: regimen.title }), h("span", { class: "lib-tags", text: (regimen.own
       ? "Your own, saved " + fmtWhen(regimen.created).replace(/ \d\d:\d\d$/, "")
-      : "Level " + regimen.level + ", " + lib.levels[regimen.level] + (regimen.drive ? ", " + regimen.drive.join(" or ") : "") })),
+      : "Level " + regimen.level + ", " + lib.levels[regimen.level] + (regimen.drive ? ", " + regimen.drive.join(" or ") : ""))
+      + (regimen.steps.some(finished) ? ", " + regimen.steps.filter(finished).length + " of " + regimen.steps.length + " done" : "") })),
     regimen.text ? h("p", { text: regimen.text }) : null,
-    h("ol", { class: "lib-steps" }, regimen.steps.map((step) => h("li", { text: step.title }))),
+    h("ol", { class: "lib-steps" }, regimen.steps.map((step) => h("li", { class: finished(step) ? "done" : null },
+      finished(step) ? checkMark() : null, step.title))),
     h("div", { class: "buttons" },
       h("button", { type: "button", text: "Export", title: "Save this regimen as a file to share", onclick: () => exportFile(regimen) }),
       write && regimen.own ? delButton("regimens", regimen.id) : null,

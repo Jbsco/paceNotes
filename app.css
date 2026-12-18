@@ -252,6 +252,8 @@ dialog details .inner{display:grid;gap:12px}
 .tip b{font-weight:600}
 .tip div{white-space:nowrap}
 #library{width:min(760px,calc(100vw - 24px))}
+.lib-check{flex:none;vertical-align:-2px;margin-right:6px}
+.lib-item.done > .lib-head b,.lib-steps li.done{color:var(--text-secondary)}
 .lib-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .lib-filters select,.lib-filters input[type=search]{background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
 .lib-filters input[type=search]{flex:1;min-width:10em}
