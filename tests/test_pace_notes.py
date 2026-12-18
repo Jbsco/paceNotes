@@ -488,7 +488,32 @@ class Rows(unittest.TestCase):
             self.problem(self.panel.add_lesson, body, "test")
         self.panel.delete({"table": "lessons", "id": int(mine["id"][4:])})
         self.assertFalse(any(item["id"] == mine["id"] for item in self.panel.library_view()["items"]))
-        self.assertEqual(self.panel.library_view()["items"][0], self.panel.library["items"][0], "included items stay as shipped")
+        first = self.panel.library_view()["items"][0]
+        self.assertEqual(dict(first, done=None), dict(self.panel.library["items"][0], done=None), "included items stay as shipped")
+
+    def test_done_marks(self):
+        done = lambda item: next(one for one in self.panel.library_view()["items"] if one["id"] == item)
+        step = self.panel.add_plan({"lesson": "scandinavian-flick", "game": "acr"}, "test")
+        self.assertIsNone(done("scandinavian-flick")["done"])
+        self.panel.set_plan(step["id"], {"status": "done"})
+        self.assertEqual(done("scandinavian-flick")["done_step"], step["id"], "a step done marks its item done")
+        self.panel.set_plan(step["id"], {"status": "active"})
+        self.assertIsNone(done("scandinavian-flick")["done"], "and takes its mark back when it is not done")
+        by_hand = self.panel.mark_done({"item": "brake-bias", "done": True})
+        self.assertTrue(by_hand["done"] and "done_step" not in by_hand)
+        other = self.panel.add_plan({"lesson": "brake-bias", "status": "done"}, "test")
+        self.panel.set_plan(other["id"], {"status": "todo"})
+        self.assertTrue(done("brake-bias")["done"], "a mark set by hand stays")
+        self.assertIsNone(self.panel.mark_done({"item": "brake-bias", "done": False})["done"])
+        for body in ({"item": "no-such", "done": True}, {"item": "brake-bias", "done": "yes"}, {"item": "brake-bias"}):
+            self.problem(self.panel.mark_done, body)
+        mine = self.panel.add_lesson({"kind": "drill", "top": "Mine", "sub": "Mine", "title": "T", "text": "x"}, "test")
+        for item in ("brake-bias", "scandinavian-flick", mine["id"]):
+            self.panel.mark_done({"item": item, "done": True})
+        self.panel.delete({"table": "lessons", "id": int(mine["id"][4:])})
+        self.assertEqual(self.problem(self.panel.reset_done, {}).status, 400)
+        self.assertEqual(self.panel.reset_done({"confirm": "reset"}), {"cleared": 2}, "a deleted item takes its mark with it")
+        self.assertFalse(any(one["done"] for one in self.panel.library_view()["items"]))
 
     def test_empty_plan_saves_no_regimen(self):
         self.problem(self.panel.add_regimen, {"title": "Nothing", "plan": True}, "test")
