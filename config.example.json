@@ -9,5 +9,6 @@
   ],
   "steam_localconfig": "~/.local/share/Steam/userdata/*/config/localconfig.vdf",
   "steam_logs": "~/.local/share/Steam/logs/gameprocess_log*.txt",
-  "telemetry": {"capture": true, "keep_mb": 2000, "bridge": ""}
+  "telemetry": {"capture": true, "keep_mb": 2000, "bridge": ""},
+  "lan": {"address": "", "port": null, "names": [], "writes": false}
 }

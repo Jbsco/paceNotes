@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import socket
@@ -56,6 +57,93 @@ class Config(unittest.TestCase):
 def panel():
     config = pace_notes.load_config(os.devnull + ".none")
     return pace_notes.Panel(config, pace_notes.Store(":memory:"))
+
+
+class Lan(unittest.TestCase):
+    def serve(self, **lan):
+        config = pace_notes.load_config(os.devnull + ".none")
+        config["port"] = 0
+        config["lan"] = dict(config["lan"], address="127.0.0.2", **lan)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        server = pace_notes.serve(config, os.path.join(folder.name, "t.db"), None, watch=False)
+        for one in (server, server.lan_server):
+            threading.Thread(target=one.serve_forever, daemon=True).start()
+            self.addCleanup(one.server_close)
+            self.addCleanup(one.shutdown)
+        self.addCleanup(server.panel.store.db.close)
+        server.panel.config["port"] = server.server_address[1]
+        return server
+
+    def ask(self, address, port, path, body=None, headers=None):
+        request = urllib.request.Request("http://%s:%d%s" % (address, port, path))
+        if body is not None:
+            request.data = json.dumps(body).encode()
+            request.add_header("X-Pace-Notes", "1")
+        for key, value in (headers or {}).items():
+            request.add_header(key, value)
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, response.headers, response.read()
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, error.headers, error.read()
+
+    def test_other_devices_look_and_change_nothing(self):
+        server = self.serve()
+        port = server.lan_server.server_address[1]
+        status, _, body = self.ask("127.0.0.2", port, "/api/state")
+        state = json.loads(body)
+        self.assertEqual((status, state["read_only"], state["update"]), (200, True, None))
+        self.assertEqual(state["lan"], {"address": "http://127.0.0.2:%d/" % port, "writes": False, "fault": None})
+        page = {"Origin": "http://127.0.0.2:%d" % port}
+        status, _, body = self.ask("127.0.0.2", port, "/api/notes", {"kind": "note", "text": "from a phone"}, page)
+        self.assertEqual((status, json.loads(body)["error"]), (403, "this device may look at the panel and change nothing"))
+        own = server.server_address[1]
+        self.assertEqual(self.ask("127.0.0.1", own, "/api/notes", {"kind": "note", "text": "at the desk"})[0], 201)
+        self.assertNotIn("read_only", json.loads(self.ask("127.0.0.1", own, "/api/state")[2]))
+        self.assertEqual(self.ask("127.0.0.2", port, "/api/state", headers={"Host": "127.0.0.1:%d" % own})[0], 403)
+        self.assertEqual(self.ask("127.0.0.1", own, "/api/state", headers={"Host": "127.0.0.2:%d" % port})[0], 403)
+
+    def test_writes_allowed_by_config_but_never_updates(self):
+        server = self.serve(writes=True, names=["Rig-PC.local"])
+        port = server.lan_server.server_address[1]
+        page = {"Origin": "http://rig-pc.local:%d" % port, "Host": "rig-pc.local:%d" % port}
+        self.assertEqual(self.ask("127.0.0.2", port, "/api/notes", {"kind": "note", "text": "from the rig"}, page)[0], 201)
+        status, _, body = self.ask("127.0.0.2", port, "/api/update", {"commit": "0" * 40}, page)
+        self.assertEqual((status, json.loads(body)["error"]), (403, "updates are applied on the panel's own machine"))
+        self.assertFalse(json.loads(self.ask("127.0.0.2", port, "/api/state", headers={"Host": "rig-pc.local:%d" % port})[2])["read_only"])
+
+    def test_address_in_use_leaves_the_panel_on_its_own_machine(self):
+        first = self.serve()
+        config = pace_notes.load_config(os.devnull + ".none")
+        config["port"] = 0
+        config["lan"] = dict(config["lan"], address="127.0.0.2", port=first.lan_server.server_address[1])
+        with tempfile.TemporaryDirectory() as folder:
+            second = pace_notes.serve(config, os.path.join(folder, "t.db"), None, watch=False)
+            try:
+                self.assertIsNone(second.lan_server)
+                self.assertEqual(second.panel.lan["address"], "127.0.0.2")
+                self.assertTrue(second.panel.lan["fault"])
+            finally:
+                second.server_close()
+                second.panel.store.db.close()
+
+    def test_lan_config_is_checked(self):
+        def load(lan):
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "config.json")
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump({"lan": lan}, fh)
+                return pace_notes.load_config(path)["lan"]
+        self.assertEqual(load({"address": "192.0.2.10"})["address"], "192.0.2.10")
+        self.assertEqual(load({"address": "2001:db8::1", "names": ["Rig.lan"]})["names"], ["rig.lan"])
+        self.assertEqual(load({})["address"], "")
+        for bad in ({"address": "0.0.0.0"}, {"address": "::"}, {"address": "my-pc"}, {"address": "224.0.0.1"},
+                    {"address": "192.0.2.10", "port": 80}, {"address": "192.0.2.10", "writes": "yes"},
+                    {"address": "192.0.2.10", "names": ["a b"]}, "on"):
+            with self.assertRaises(ValueError, msg=bad):
+                load(bad)
 
 
 class PageFiles(unittest.TestCase):
@@ -324,6 +412,14 @@ class Http(unittest.TestCase):
         state = self.ask("/api/state")[1]
         self.assertEqual(state["update"], {"kind": "checkout", "to": ""})
         self.assertEqual(self.ask("/api/state?rev=%d" % state["rev"])[1]["started"], state["started"])
+
+    def test_large_answers_are_compressed_for_clients_that_take_it(self):
+        request = urllib.request.Request("http://127.0.0.1:%d/app.js" % self.port, headers={"Accept-Encoding": "gzip"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.headers["Content-Encoding"], "gzip")
+            self.assertEqual(gzip.decompress(response.read()), self.server.page_files["/app.js"])
+        with urllib.request.urlopen("http://127.0.0.1:%d/app.js" % self.port, timeout=5) as response:
+            self.assertEqual((response.headers["Content-Encoding"], response.read()), (None, self.server.page_files["/app.js"]))
 
     def test_refusals(self):
         status, doc = self.ask("/api/runs", {"game": "acr", "car": "none", "stage": "none", "time": "1:00"})

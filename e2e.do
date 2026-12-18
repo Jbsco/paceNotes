@@ -1,5 +1,6 @@
 #!/bin/bash
-# End to end gate: the page in headless Firefox, on a service with the sample data and on the static demo site.
+# End to end gate: the page in headless Firefox, on a service with the sample data, from another device's address,
+# and on the static demo site.
 # E2E_REQUIRED=1 makes a missing Node or Firefox a failure. E2E_SITE names a folder that keeps the built site, and
 # E2E_VERSION and E2E_REPOSITORY give that site's version and the address of its repository.
 exec >&2
@@ -26,24 +27,30 @@ for _ in range(100):
         time.sleep(0.2)
 sys.exit(1)" "$1"; }
 FAIL=0
-port=$(free); site_port=$(free)
+port=$(free); site_port=$(free); lan_port=$(free)
 mkdir -p "$work/config/pace-notes" "$work/state/pace-notes"
 python3 tools/sample.py "$work/state/pace-notes/pace-notes.db" || exit 1
 cat > "$work/config/pace-notes/config.json" <<CONFIG
 {"port": $port, "steam_logs": "", "steam_localconfig": "",
  "games": [{"id": "acr", "name": "Assetto Corsa Rally", "processes": [], "telemetry": {"kind": "ac-shm", "port": $(free)}},
            {"id": "dr2", "name": "DiRT Rally 2.0", "processes": [], "steam_app": "690790", "telemetry": {"kind": "udp", "port": $(free)}}],
- "telemetry": {"capture": false}}
+ "telemetry": {"capture": false}, "lan": {"address": "127.0.0.2", "port": $lan_port}}
 CONFIG
 XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state" python3 pace_notes.py > "$work/service.log" 2>&1 &
 pids="$pids $!"
-echo "== 1/2  Service with the sample data"
+echo "== 1/3  Another device on the network"
+if answers "http://127.0.0.2:$lan_port/api/state"; then
+    node tools/check_page.mjs "http://127.0.0.2:$lan_port/" lan || FAIL=1
+else
+    echo "e2e: the network address did not answer"; cat "$work/service.log"; FAIL=1
+fi
+echo "== 2/3  Service with the sample data"
 if answers "http://127.0.0.1:$port/api/state"; then
     node tools/check_page.mjs "http://127.0.0.1:$port/" service || FAIL=1
 else
     echo "e2e: the service did not answer"; cat "$work/service.log"; FAIL=1
 fi
-echo "== 2/2  Static demo site"
+echo "== 3/3  Static demo site"
 site=${E2E_SITE:-$work/site/demo}
 mkdir -p "$(dirname "$site")"
 python3 tools/demo.py "$site" "${E2E_VERSION:-e2e}" "${E2E_REPOSITORY:-}" || exit 1
@@ -58,6 +65,6 @@ if [ "$FAIL" -ne 0 ]; then
     echo "e2e: FAILED"
     exit 1
 fi
-echo "e2e: page passes on the service and as a demo site"
+echo "e2e: page passes on the service, from another device and as a demo site"
 [ -n "${3:-}" ] && touch "$3"
 exit 0
