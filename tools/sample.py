@@ -284,6 +284,10 @@ def build(path, now=None, seed=1977):
         ("Gear choice and throttle at power", "Fiat 131 Abarth", "Use a higher gear in slippery corners, and feed in throttle progressively.", "todo")), 1):
         insert("plan", pos=pos, game="acr", car=cars[car], title=title, drill=drill, criterion="three clean stage runs in a row",
                status=status, changed=stamp(today - datetime.timedelta(days=40 - 6 * pos), 20))
+    warm = insert("plan", pos=7, game="acr", title="Two calm warm-up runs", status="active", changed=stamp(today - datetime.timedelta(days=3), 20),
+                  drill="Start each sitting with two runs at seventy percent before pushing.", criterion="two clean runs at the start of a sitting")
+    for run in tonight["runs"]:
+        db.execute("UPDATE runs SET step = ? WHERE id = ?", (warm, run["id"]))
     with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json"), encoding="utf-8") as fh:
         firsts = [item["id"] for item in json.load(fh)["items"] if item["level"] == 1][:7]
     for back_days, item in zip((80, 74, 66, 59, 47, 38, 21), firsts):

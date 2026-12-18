@@ -33,7 +33,7 @@ class Samples(unittest.TestCase):
             self.assertEqual(self.rows(first, sql), self.rows(second, sql))
             self.assertGreater(made["counts"]["runs"], 80)
             self.assertGreater(made["counts"]["seat"], 100)
-            self.assertEqual((made["counts"]["rallies"], made["counts"]["plan"], made["counts"]["notes"]), (4, 6, 5))
+            self.assertEqual((made["counts"]["rallies"], made["counts"]["plan"], made["counts"]["notes"]), (4, 7, 5))
             latest = self.rows(first, "SELECT max(at) AS at FROM runs")[0]["at"]
             self.assertLess(latest, NOW.timestamp())
             self.assertGreater(latest, NOW.timestamp() - 7200)
