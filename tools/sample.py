@@ -56,7 +56,8 @@ def pace(path, top=36.0, grip=5.5, drive=3.0, brakes=6.5):
 def trace(path, speed, seconds, rng, trouble=(), crashes=()):
     """One run of a stage in a given time, as trace rows. Trouble spots each cost about their seconds on this run.
 
-    Each crash is a place, seconds and a kind: an off or a spin that nearly stops the car there. Heading against
+    Each crash is a place, seconds and a kind: an off or a spin that nearly stops the car there. After an off the
+    car backs out of it in reverse gear. Heading against
     travel grows with cornering load, more at this run's trouble spots, and far more in a spin.
     """
     waves = [(rng.uniform(400, 1900), rng.uniform(0, 6.28), rng.uniform(0.004, 0.012)) for _ in range(4)]
@@ -73,8 +74,9 @@ def trace(path, speed, seconds, rng, trouble=(), crashes=()):
         gain = (speed[min(i + 1, len(speed) - 1)] ** 2 - speed[i] ** 2) / (2 * STEP)
         gear = 1 + sum(kmh > mark for mark in (38, 66, 98))
         low, high = (0, 38, 66, 98)[gear - 1], (38, 66, 98, 135)[gear - 1]
+        backing = any(kind == "off" and 0 <= s - at <= 10 for at, _, kind in crashes) and kmh < 15
         rows.append([round(s, 1), round(clock, 3), round(kmh, 1), round(min(1.0, max(0.0, 0.3 + gain / 3.0 + rng.gauss(0, 0.04))) if gain > -0.4 else 0.0, 3),
-                     round(min(1.0, max(0.0, -gain / 6.5)), 3), round(max(-1.0, min(1.0, bend * 14 + rng.gauss(0, 0.02))), 3), str(gear),
+                     round(min(1.0, max(0.0, -gain / 6.5)), 3), round(max(-1.0, min(1.0, bend * 14 + rng.gauss(0, 0.02))), 3), "R" if backing else str(gear),
                      int(1700 + 4600 * (kmh - low) / (high - low)), round(x, 1), round(z, 1),
                      round(min(180.0, max(0.0, 0.6 + 0.8 * (kmh / 3.6) ** 2 * abs(bend) + abs(noise.gauss(0, 1.4))
                                + sum(22 * min(1.2, 0.4 + cost) * math.exp(-((s - at) / 45.0) ** 2) for at, cost in lost)
