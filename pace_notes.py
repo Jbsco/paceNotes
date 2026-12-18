@@ -948,6 +948,8 @@ class Panel:
                              "abs(at - ?) < 5 ORDER BY abs(at - ?)", (game, ended["start"], ended["start"]))
         if twin:
             run = twin["id"]
+            if ended.get("splits_ms"):
+                store.write("UPDATE runs SET splits = ? WHERE id = ? AND splits IS NULL", (json.dumps(ended["splits_ms"]), run))
             if ended.get("offs") is not None:
                 store.write("UPDATE runs SET offs = ?, spins = ?, rolls = ? WHERE id = ? AND offs IS NULL AND spins IS NULL "
                             "AND rolls IS NULL", (ended["offs"], ended["spins"], ended["rolls"], run))
@@ -990,7 +992,7 @@ class Panel:
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
                 "penalty_ms": ended.get("penalty_ms") or None,
                 "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"),
-                "source": "telemetry", "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
+                "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry", "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
                 "created": now})
         marks = None if ended.get("incidents") is None else json.dumps(ended["incidents"])
         if ended["trace"] and not store.one("SELECT run FROM traces WHERE run = ?", (run,)):

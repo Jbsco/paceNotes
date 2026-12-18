@@ -1,3 +1,4 @@
+import json
 import os
 import struct
 import sys
@@ -473,6 +474,18 @@ class Records(unittest.TestCase):
         traced = self.panel.state()["traced"]
         self.assertEqual((traced[slow]["lost_s"], "lost_s" in traced[clean]), (10.0, False))
         self.assertIsNone(self.panel.trace(clean)["incidents"], "watched with none marked")
+
+    def test_splits_from_telemetry_kept(self):
+        listed = {"length": 7777.0, "max_rpm": 7000.0, "idle_rpm": 800.0, "gears": 4, "start_z": 1.0}
+        ended = dict(self.ended(time_ms=300000, start=self.start - 9000), penalty_ms=0, shown_ms=300000, signature=listed)
+        run = self.panel.record("dr2", dict(ended, splits_ms=[]))
+        self.assertIsNone(self.panel.row("runs", run)["splits"])
+        self.assertEqual(self.panel.record("dr2", dict(ended, splits_ms=[40000, 80000])), run, "the same run read back")
+        self.assertEqual(json.loads(self.panel.row("runs", run)["splits"]), [40000, 80000], "fills splits it had none of")
+        self.panel.record("dr2", dict(ended, splits_ms=[1, 2]))
+        self.assertEqual(json.loads(self.panel.row("runs", run)["splits"]), [40000, 80000], "and keeps splits it has")
+        other = self.panel.record("dr2", dict(ended, start=self.start - 5000, splits_ms=[41000, 82000]))
+        self.assertEqual(json.loads(self.panel.row("runs", other)["splits"]), [41000, 82000])
 
     def test_left_stage(self):
         self.assertIsNone(self.panel.record("acr", self.ended(finished=False, time_ms=12000)), "a short try is not kept")
