@@ -1011,6 +1011,8 @@ class Panel:
                 "/api/state": "every table in one document, with rev; ?rev=N answers {same: true} when nothing changed",
                 "/api/status": "address, seat time totals, who sits now, last run, active plan items",
                 "/api/live": "decoded live values of each game that sent telemetry in the last 2 s",
+                "/api/live/stream": "game and hz, both optional: an event stream of one game's live values, at most "
+                                    "hz a second, until that game is quiet for 3 s",
                 "/api/telemetry": "for each game with telemetry: port, datagrams received, rate, bridge state, capture file",
                 "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan or notes; ?game= ?kind= ?limit=",
                 "/api/rallies/ID": "one rally with its runs in leg order and its total",
@@ -1047,6 +1049,7 @@ class Panel:
         }
 
 
+STREAMS = 16
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; "
                "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
@@ -1090,6 +1093,37 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Security-Policy", PAGE_POLICY)
         self.end_headers()
         self.wfile.write(body)
+
+    def stream(self, panel, query):
+        """Sends one game's live values as an event stream, each write in a packet of its own."""
+        feed = panel.telemetry.feed if panel.telemetry else None
+        game = query.get("game") or (feed.newest() if feed else None)
+        if feed is None or game not in panel.telemetry.listeners:
+            raise Problem("no game sends live values under that name", "GET /api/telemetry lists each game that can", 404)
+        try:
+            rate = float(query.get("hz", 125))
+        except ValueError:
+            rate = 0.0
+        if not 1 <= rate <= 250:
+            raise Problem("hz is outside 1 to 250", "leave hz out, or send a number in that range")
+        if not self.server.streams.acquire(blocking=False):
+            raise Problem("too many live streams are open", "close a page that shows the live strip", 503)
+        try:
+            self.close_connection = True
+            self.send_response(200)
+            for name, value in (("Content-Type", "text/event-stream"), ("Cache-Control", "no-store"), ("Connection", "close"),
+                                ("X-Content-Type-Options", "nosniff"), ("Cross-Origin-Resource-Policy", "same-origin")):
+                self.send_header(name, value)
+            self.end_headers()
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
+            self.connection.settimeout(5.0)
+            for events in feed.follow(game, rate):
+                self.wfile.write(events)
+        except OSError:
+            pass
+        finally:
+            self.server.streams.release()
 
     def refuse(self, problem):
         """Answers a refusal and ends the connection, so an unread body is never read as a next request."""
@@ -1141,6 +1175,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.timing_rows())
         if path == "/api/live":
             return self.answer(200, panel.telemetry.live() if panel.telemetry else {})
+        if path == "/api/live/stream":
+            return self.stream(panel, query)
         if path == "/api/telemetry":
             return self.answer(200, panel.telemetry.stats() if panel.telemetry else {})
         parts = path.split("/")
@@ -1226,6 +1262,7 @@ def serve(config, db_path, timing_path, watch=True):
     server.panel = panel
     server.page_files = page_files()
     server.lan = server.lan_server = None
+    server.streams = threading.BoundedSemaphore(STREAMS)
     lan = config.get("lan") or {}
     panel.lan = None
     if lan.get("address"):
@@ -1238,6 +1275,7 @@ def serve(config, db_path, timing_path, watch=True):
         else:
             other.daemon_threads = True
             other.panel, other.page_files, other.lan, other.lan_server = panel, server.page_files, lan, None
+            other.streams = threading.BoundedSemaphore(STREAMS)
             server.lan_server = other
             address = lan["address"] if ":" not in lan["address"] else "[%s]" % lan["address"]
             panel.lan = {"address": "http://%s:%d/" % (address, other.server_address[1]), "writes": bool(lan.get("writes")),

@@ -146,6 +146,71 @@ class Lan(unittest.TestCase):
                 load(bad)
 
 
+class LiveStream(unittest.TestCase):
+    def setUp(self):
+        import telemetry
+        config = pace_notes.load_config(os.devnull + ".none")
+        config.update(port=0, games=[{"id": "dr2", "name": "D", "telemetry": {"kind": "udp", "port": 0}}])
+        self.folder = tempfile.TemporaryDirectory()
+        self.server = pace_notes.serve(config, os.path.join(self.folder.name, "t.db"), None, watch=False)
+        self.port = self.server.server_address[1]
+        self.server.panel.config["port"] = self.port
+        self.telemetry = telemetry.Telemetry(config, None, ".")
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.folder.cleanup)
+        self.addCleanup(self.server.panel.store.db.close)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        for listener in self.telemetry.listeners.values():
+            self.addCleanup(listener.sock.close)
+
+    def ask(self, path):
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        self.addCleanup(sock.close)
+        sock.sendall(("GET %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n" % (path, self.port)).encode())
+        return sock
+
+    def read(self, sock, until):
+        data = b""
+        while until not in data:
+            got = sock.recv(65536)
+            if not got:
+                break
+            data += got
+        return data
+
+    def test_stream_sends_readings_as_events(self):
+        import time
+        self.server.panel.telemetry = self.telemetry
+        values = {"speed_kmh": 88.26, "rpm": 5210.4, "throttle": 0.5, "brake": 0.0, "gear": "3", "stage_time": 61.2,
+                  "progress": 0.25, "status": None, "max_rpm": 6500.0}
+        self.telemetry.feed.put("dr2", time.time(), values)
+        sock = self.ask("/api/live/stream?hz=250")
+        head, _, body = self.read(sock, b"]\n\n").partition(b"\r\n\r\n")
+        self.assertIn(b"200 OK", head.split(b"\r\n")[0])
+        self.assertIn(b"Content-Type: text/event-stream", head)
+        self.assertIn(b"Connection: close", head)
+        self.assertNotIn(b"Content-Length", head)
+        self.assertTrue(body.startswith(b'event:meta\ndata:{"game":"dr2"'), body)
+        self.assertIn(b',88.3,5210,0.5,0.0,"3",61.2,0.25]\n\n', body)
+        time.sleep(0.03)
+        self.telemetry.feed.put("dr2", time.time(), dict(values, gear="4"))
+        self.assertIn(b'"4",61.2,0.25]', self.read(sock, b"]\n\n"))
+
+    def test_stream_refused(self):
+        self.assertIn(b"404", self.read(self.ask("/api/live/stream"), b"\r\n\r\n").split(b"\r\n")[0], "no telemetry")
+        self.server.panel.telemetry = self.telemetry
+        for path, status in (("/api/live/stream?game=none", b"404"), ("/api/live/stream?game=dr2&hz=0", b"400"),
+                             ("/api/live/stream?game=dr2&hz=fast", b"400"), ("/api/live/stream?game=dr2&hz=251", b"400")):
+            self.assertIn(status, self.read(self.ask(path), b"\r\n\r\n").split(b"\r\n")[0], path)
+        self.assertTrue(all(self.server.streams.acquire(blocking=False) for _ in range(pace_notes.STREAMS)))
+        self.assertIn(b"503", self.read(self.ask("/api/live/stream?game=dr2"), b"\r\n\r\n").split(b"\r\n")[0])
+
+    def test_quiet_game_ends_its_stream(self):
+        self.server.panel.telemetry = self.telemetry
+        self.assertTrue(self.read(self.ask("/api/live/stream?game=dr2"), b"never").endswith(b"event:end\ndata:{}\n\n"))
+
+
 class SavedTiming(unittest.TestCase):
     def test_saved_values_load_beside_a_key_no_longer_known(self):
         with tempfile.TemporaryDirectory() as folder:
