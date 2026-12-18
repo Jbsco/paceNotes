@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS cars(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name
 CREATE TABLE IF NOT EXISTS stages(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, location TEXT,
   km REAL, surface TEXT, note TEXT, who TEXT, created REAL, UNIQUE(game, name));
 CREATE TABLE IF NOT EXISTS rallies(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, name TEXT NOT NULL,
-  car INTEGER, note TEXT, who TEXT, created REAL, position INTEGER, field INTEGER, legs INTEGER);
+  car INTEGER, note TEXT, who TEXT, created REAL, position INTEGER, field INTEGER, legs INTEGER, entered INTEGER);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, car INTEGER NOT NULL,
   stage INTEGER NOT NULL, time_ms INTEGER, finished INTEGER NOT NULL, position INTEGER, field INTEGER,
   ref_ms INTEGER, offs INTEGER, spins INTEGER, rolls INTEGER, abs TEXT, tcs TEXT, gears TEXT, conditions TEXT,
@@ -265,7 +265,7 @@ class Store:
         for table, column, kind in (("cars", "code", "TEXT"), ("stages", "code", "TEXT"), ("runs", "splits", "TEXT"),
                                     ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
-                                    ("rallies", "legs", "INTEGER")):
+                                    ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -530,7 +530,7 @@ class Panel:
             raise Problem("field %d is smaller than position %d" % (field, place), "correct field or position")
         legs = self.store.one("SELECT count(*) AS n FROM runs WHERE rally = ?", (rally["id"],))["n"]
         note = clean(body, "note", 600)
-        self.store.write("UPDATE rallies SET position = ?, field = ?, legs = ?, note = ? WHERE id = ?",
+        self.store.write("UPDATE rallies SET position = ?, field = ?, legs = ?, note = ?, entered = 1 WHERE id = ?",
                          (place, field, legs or None, note if note is not None else rally["note"], rally["id"]))
         return self.row("rallies", rally["id"])
 
@@ -540,7 +540,9 @@ class Panel:
         given = body.get("rally")
         if given in (None, "") or str(given).strip().lower() == "none":
             self.store.write("UPDATE runs SET rally = NULL, leg = NULL, penalty_ms = NULL WHERE id = ?", (run["id"],))
+            self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", ("leg:%d" % run["id"], time.time()))
             return self.row("runs", run["id"])
+        self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % run["id"],))
         rally = self.row("rallies", given)
         if rally["game"] != run["game"]:
             raise Problem("rally %d belongs to game %s" % (rally["id"], rally["game"]),
@@ -619,10 +621,16 @@ class Panel:
                 raise Problem("%d rows of %s name this row" % (used, other), "delete those rows first", 409)
         if table == "seat" and row["is_open"]:
             raise Problem("this sitting is still open", "close the game first")
-        if row.get("ext"):
-            self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (row["ext"], time.time()))
+        gone = row.get("ext")
+        if table == "seat" and not gone and row["start"] is not None:
+            gone = "span:%s:%d:%d" % (row["game"], row["start"], max(row["last_seen"] or 0, row["start"] + row["seconds"]))
+        if table == "runs" and not gone and row["finished"]:
+            gone = "run:%s:%d:%d:%d:%d" % (row["game"], row["car"], row["stage"], row["time_ms"], row["at"])
+        if gone:
+            self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (gone, time.time()))
         if table == "runs":
             self.store.write("DELETE FROM traces WHERE run = ?", (row["id"],))
+            self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % row["id"],))
             self.traced.pop(row["id"], None)
         self.store.write("DELETE FROM %s WHERE id = ?" % table, (row["id"],))
         return row

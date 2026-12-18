@@ -265,10 +265,13 @@ class Importer:
         store = self.panel.store
         apps = {str(g["steam_app"]): g["id"] for g in self.config["games"] if g.get("steam_app")}
         added = 0
+        spans = [row["ext"].split(":") for row in store.rows("SELECT ext FROM dropped WHERE ext LIKE 'span:%'")]
         for app, start, end in steam_sessions(self.steam_logs(), apps):
             game = apps[app]
             ext = "steam-log:%s:%d" % (game, start)
             if end - start < 60 or end > now or store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", (ext,)):
+                continue
+            if any(span[1] == game and start < int(span[3]) and end > int(span[2]) for span in spans):
                 continue
             clash = store.one(
                 "SELECT id FROM seat WHERE game = ? AND start IS NOT NULL AND start < ? AND "
@@ -348,6 +351,11 @@ class Importer:
                 twin = store.one("SELECT id, source FROM runs WHERE game = ? AND car = ? AND stage = ? AND "
                                  "abs(time_ms - ?) <= 2 AND abs(at - ?) < 43200",
                                  (game["id"], car, stage, record["time_ms"], record["at"]))
+                gone = [row["ext"].split(":") for row in store.rows(
+                    "SELECT ext FROM dropped WHERE ext LIKE ?", ("run:%s:%d:%d:%%" % (game["id"], car, stage),))]
+                if any(abs(int(one[4]) - record["time_ms"]) <= 2 and abs(int(one[5]) - record["at"]) < 43200
+                       for one in gone):
+                    continue
                 if twin:
                     if twin["source"] == "telemetry":
                         store.write("UPDATE runs SET splits = ?, ext = ? WHERE id = ?",
@@ -391,6 +399,10 @@ class Importer:
                                       (rally, leg, stage["time_ms"]))
             run = run or store.one("SELECT * FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 "
                                    "AND at > ? ORDER BY at DESC", (game, stage["time_ms"], last))
+            if run and store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", ("leg:%d" % run["id"],)):
+                if leg == 1:
+                    break
+                continue
             if not run or (leg > 1 and rally is None):
                 break
             if leg == 1:
@@ -411,8 +423,8 @@ class Importer:
             totals = sorted(sum(whole(stage) for stage in driver["stages"][:done]) for driver in found["drivers"]
                             if len(driver["stages"]) >= done)
             place = totals.index(sum(whole(stage) for stage in me["stages"][:done])) + 1
-            row = store.one("SELECT position, field, legs FROM rallies WHERE id = ?", (rally,))
-            if (row["position"], row["field"], row["legs"]) != (place, len(totals), done):
+            row = store.one("SELECT position, field, legs, entered FROM rallies WHERE id = ?", (rally,))
+            if not row["entered"] and (row["position"], row["field"], row["legs"]) != (place, len(totals), done):
                 store.write("UPDATE rallies SET position = ?, field = ?, legs = ? WHERE id = ?",
                             (place, len(totals), done, rally))
         return done

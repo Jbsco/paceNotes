@@ -119,3 +119,9 @@ A person may put a run in a rally, take it out, and record a rally's place, sinc
 This entry extends D12.
 
 A game that hangs in mid-stage also stops its clock with engine speed above zero, and the bridge keeps sending that last page. A finish therefore needs new pages while the clock stands: the page counter of the graphics page must move on. Captures of six real finishes all show it moving.
+
+## D17. Deleted rows keep their imports out (2026-12-17)
+
+This entry extends D10.
+
+Deleting a sitting or a finished run also keeps out what an import would put in its place. For a sitting, that is a Steam log session over its hours. For a run, it is a save record of that run. This applies to rows entered by hand and to sittings logged by the watch. A leg taken out of a rally by hand stays out until it is put back by hand.

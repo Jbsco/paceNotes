@@ -124,6 +124,24 @@ class Grouping(unittest.TestCase):
         self.assertEqual((run["rally"], run["leg"]), (rally, 2))
         self.assertEqual(self.panel.row("rallies", rally)["legs"], 2)
 
+    def test_entries_by_hand_stay(self):
+        first = self.run_of("north", "8:42.566")
+        self.write([(who, stages[:1]) for who, stages in FIELD])
+        rally = self.panel.row("runs", first)["rally"]
+        self.panel.set_rally_place(rally, {"position": 1, "field": 9})
+        second = self.run_of("south", "4:30.250")
+        self.panel.set_run_rally(second, {"rally": "none"})
+        self.write(FIELD)
+        row = self.panel.row("rallies", rally)
+        self.assertEqual((row["position"], row["field"]), (1, 9), "a place entered by hand is not replaced")
+        self.assertIsNone(self.panel.row("runs", second)["rally"], "a leg taken out by hand is not put back")
+        self.panel.set_run_rally(first, {"rally": "none"})
+        self.write([(who, stages[:1]) for who, stages in FIELD])
+        self.assertEqual(len(self.panel.listing("rallies", {})), 1, "taking out the first leg starts no second rally")
+        self.panel.set_run_rally(second, {"rally": rally})
+        self.write(FIELD)
+        self.assertEqual(self.panel.row("runs", second)["leg"], 1, "a leg put back by hand is a leg again")
+
     def test_leaves_other_choices_alone(self):
         mine = self.panel.add_rally({"game": "acr", "name": "My own"}, "test")["id"]
         first = self.run_of("north", "8:42.566")
