@@ -263,3 +263,4 @@ dialog details .inner{display:grid;gap:12px}
 .filebutton{font-size:14px;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 11px;cursor:pointer;position:relative;overflow:hidden}
 .filebutton:hover{border-color:var(--text-secondary)}
 .lib-own input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
+.plan p.which{color:var(--text-muted);font-size:13px}
