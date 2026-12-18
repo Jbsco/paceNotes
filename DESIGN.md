@@ -288,3 +288,15 @@ A clock that stands, steps back or jumps ahead is drawn as sent. Times between a
 A stream of 100 readings a second is about 4.9 kB/s in 99 packets. An answer to the old request was about 0.7 kB, ten times a second. An open page costs the service about 0.2 % of one core in both forms. Each reading is about 40 bytes of text inside 66 bytes of Ethernet, IP and TCP headers, so a shorter encoding would save little. Timing "Live values" caps readings a second for every page, which is what lowers a slow network's load.
 
 We chose an event stream over a WebSocket because the page's content policy and each listener's Host check cover it unchanged, and `curl -N` reads it. The demo site plays a drive of 100 readings a second through that same drawing code. `tools/drive.py` sends that drive to a service as telemetry, and the end to end gate checks the strip with it.
+
+## D37. Course so far in the live strip (2026-12-18)
+
+Both games give the car's position: x and z of each DiRT Rally 2.0 packet, and of each Assetto Corsa Rally graphics page. The service keeps one course per game from it, a row of x, z and km/h for each 5 m. A jump of over 50 m or a clock that steps back starts another course, as a restart or a new stage gives one. A course at 8000 rows, 40 km, goes on with its later half.
+
+Each stream sends new rows as they are added, and its first event of a course has every row so far. A page opened mid-stage then draws the whole course at once. Readings carry the car's place about 20 times a second, and the page draws it between its two latest samples, as D36 does for other values. On a replayed capture of each game, a stream grew from about 4.9 kB/s to 5.4 kB/s for DiRT Rally 2.0 and 5.5 kB/s for Assetto Corsa Rally.
+
+The page draws the course on a canvas. Each stretch takes one of four strip colours by its speed against the fastest so far, as the run trace's map does. Drawn stretches stay on a second canvas, so each frame copies that canvas and draws the newest stretch and the car over it.
+
+The view moves only once the course leaves 94 % of it, and then gives the course 35 % more room. In headless Firefox at 144 Hz, a frame took 0.04 to 0.08 ms with 200, 3200 or 8200 rows. While the view moves, for about a second, each frame draws the whole course again: 1.4 ms with 3200 rows.
+
+The course sits beside the live values, which stand in two rows. Larger opens it wide below them, at 320 px high, and the browser keeps that choice for each device.
