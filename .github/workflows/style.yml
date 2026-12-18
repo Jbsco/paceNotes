@@ -9,12 +9,18 @@ on:
 
 jobs:
   style:
-    if: ${{ vars.FORK_PULL_REQUESTS != 'skip' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ vars.FORK_PULL_REQUESTS == 'run' || (vars.FORK_PULL_REQUESTS != 'skip' && vars.RUNS_ON == '') || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        if: runner.environment == 'github-hosted'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
 
       - name: Install lint
         if: runner.environment == 'github-hosted'

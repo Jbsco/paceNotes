@@ -241,3 +241,9 @@ That database has two uses. The end to end gate starts the service on it and ope
 The static site only looks. Its state says read only, and the page then hides each control that writes. The same switch serves any reader that may not write. The site shifts its dates to the day it is opened, and plays a live strip from one trace.
 
 The gate checks that static site too, so a release publishes a site that was opened and used in a browser first.
+
+## D32. Fork pull requests and a self-hosted runner (2026-12-17)
+
+This entry extends D25.
+
+A pull request from a fork runs its own workflow files and scripts. Where repository variable `RUNS_ON` names a runner, that runner may be a person's own machine. Gates then skip such a pull request unless `FORK_PULL_REQUESTS` is `run`. With no `RUNS_ON`, gates run on GitHub-hosted runners and fork pull requests run too.

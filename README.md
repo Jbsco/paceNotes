@@ -1,6 +1,6 @@
 # paceNotes
 
-paceNotes is a local panel for sim driving practice. It logs stage runs, seat time, setup and rig changes, a practice plan and notes, and draws them on one page. Page and JSON API are served on the loopback address. The `pace-notes` command is a client of that API for scripts.
+paceNotes is a local panel for tracking sim driving and for planning practice and training. It logs stage runs, seat time, setup and rig changes, a practice plan and notes, and draws them on one page. Page and JSON API are served on the loopback address. The `pace-notes` command is a client of that API for scripts.
 
 It works with any game that gives a stage or lap time. Games are named in its config.
 
@@ -22,19 +22,15 @@ Pictures in this document show sample data.
 
 ## Install
 
-paceNotes needs Python 3.11 or later. On Arch Linux, its AUR package is `pace-notes-bin`:
-
-    systemctl --user enable --now pace-notes.service
-
-From a checkout, building the shared memory bridge also needs zig:
+paceNotes needs Python 3.11 or later, and building its shared memory bridge also needs zig. In a checkout:
 
     ./install-service.sh
 
 That writes the systemd user unit `pace-notes.service` for this checkout, starts it now and at each login, and links `pace-notes` into `~/.local/bin`. `./install-service.sh remove` stops the service and removes the unit and the link. Config and data stay.
 
-Open <http://127.0.0.1:8772/>. [Install and configuration](docs/install.md) has both ways in full, every config key and each game's setup.
+Open <http://127.0.0.1:8772/>. [Install and configuration](docs/install.md) has every step, every config key and each game's setup.
 
-The page shows an "Update to" button when a newer version waits. From a checkout, a click applies it and restarts the service. A package install gets its update command, and restarts by itself once the package is updated.
+The page shows an "Update to" button when a newer version waits. A click applies it and restarts the service.
 
 ## Use
 
@@ -121,7 +117,7 @@ Rows are in one SQLite file, `~/.local/state/pace-notes/pace-notes.db`, readable
 
 `tools/sample.py` builds that sample database: an invented driving history with invented stages and traces. `tools/demo.py` builds a static copy of the page on it, which answers from files and refuses every write. Workflow `Release` publishes that site to GitHub Pages after each release, once repository variable `PAGES_DEPLOY` is `true`.
 
-These gates run as workflows `Style`, `Tests` and `End to end` on each pull request and on `main`, on GitHub-hosted runners with Python 3.11 to 3.14. Three repository variables change that. `RUNS_ON` names another runner, such as `["self-hosted", "linux"]`. `PYTHON_VERSIONS` lists other Python versions for `Tests`, and `["system"]` uses the runner's own. `FORK_PULL_REQUESTS` set to `skip` skips a pull request from a fork, which suits a self-hosted runner.
+These gates run as workflows `Style`, `Tests` and `End to end` on each pull request and on `main`, on GitHub-hosted runners with Python 3.11 to 3.14. Three repository variables change that. `RUNS_ON` names another runner, such as `["self-hosted", "linux"]`. `PYTHON_VERSIONS` lists other Python versions for `Tests`, and `["system"]` uses the runner's own. A pull request from a fork runs where `RUNS_ON` is not set. Where it is set, such a pull request runs only when `FORK_PULL_REQUESTS` is `run`, since a self-hosted runner would run its code. `FORK_PULL_REQUESTS` set to `skip` skips it anywhere.
 
 ## Repository layout
 

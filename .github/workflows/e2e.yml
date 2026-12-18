@@ -11,7 +11,7 @@ on:
 
 jobs:
   e2e:
-    if: ${{ vars.FORK_PULL_REQUESTS != 'skip' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ vars.FORK_PULL_REQUESTS == 'run' || (vars.FORK_PULL_REQUESTS != 'skip' && vars.RUNS_ON == '') || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ${{ fromJSON(vars.RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
     steps:
