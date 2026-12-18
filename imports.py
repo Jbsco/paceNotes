@@ -75,29 +75,44 @@ def stage_name(code):
     return "%s (%s, %s)" % (words(name), length, way.lower()), PLACES.get(place, words(place))
 
 
+CODE = re.compile(r"[A-Za-z0-9_]+")
+PRINTED = re.compile(r"[ -~\u00a0-\uffff]+")
+
+
+def read_text(data, off, allowed=CODE, longest=128):
+    """A save's text at an offset and the offset after it, or None and that same offset.
+
+    Such a text is a count, its characters and a zero. A count below zero means two bytes for each character.
+    """
+    if off < 0 or off + 4 > len(data):
+        return None, off
+    n = struct.unpack_from("<i", data, off)[0]
+    wide, n = n < 0, abs(n)
+    end = off + 4 + n * (2 if wide else 1)
+    if not 2 <= n <= longest + 1 or end > len(data):
+        return None, off
+    raw = data[off + 4:end]
+    try:
+        word = raw.decode("utf-16-le" if wide else "ascii")
+    except UnicodeDecodeError:
+        return None, off
+    if word[-1] != "\0" or not allowed.fullmatch(word[:-1]):
+        return None, off
+    return word[:-1], end
+
+
 def acr_records(data):
     """Stage records of an Assetto Corsa Rally save, each checked field by field."""
     found, size, at = [], len(data), 0
 
-    def fstring(off):
-        if off + 4 > size:
-            return None, off
-        n = struct.unpack_from("<i", data, off)[0]
-        if not 2 <= n <= 128 or off + 4 + n > size or data[off + 4 + n - 1] != 0:
-            return None, off
-        raw = data[off + 4:off + 4 + n - 1]
-        if not re.fullmatch(rb"[A-Za-z0-9_]+", raw):
-            return None, off
-        return raw.decode("ascii"), off + 4 + n
-
     while at < size - 8:
-        stage, off = fstring(at)
+        stage, off = read_text(data, at)
         if stage is None or not STAGE_ID.fullmatch(stage):
             at += 1
             continue
         try:
             off += 8
-            car, off = fstring(off)
+            car, off = read_text(data, off)
             if car is None:
                 raise ValueError
             n = struct.unpack_from("<i", data, off)[0]
@@ -133,21 +148,12 @@ def acr_selection(data):
     """Stage and car codes of the event last chosen in an Assetto Corsa Rally save, or None."""
     found, size, at = None, len(data), 0
 
-    def fstring(off):
-        if off + 4 > size:
-            return None, off
-        n = struct.unpack_from("<i", data, off)[0]
-        if not 2 <= n <= 128 or off + 4 + n > size or data[off + 4 + n - 1] != 0:
-            return None, off
-        raw = data[off + 4:off + 4 + n - 1]
-        return (raw.decode("ascii"), off + 4 + n) if re.fullmatch(rb"[A-Za-z0-9_]+", raw) else (None, off)
-
     while at < size - 8:
-        stage, off = fstring(at)
+        stage, off = read_text(data, at)
         if stage is None or not STAGE_ID.fullmatch(stage):
             at += 1
             continue
-        car, _ = fstring(off)
+        car, _ = read_text(data, off)
         if car is not None and not STAGE_ID.fullmatch(car):
             found = (stage, car)
         at = off
@@ -166,10 +172,10 @@ def acr_weekend(data):
         return None
 
     def text(off):
-        n = struct.unpack_from("<i", data, off)[0]
-        if not 1 <= n <= 200 or off + 4 + n > size or data[off + 4 + n - 1] != 0:
+        word, end = read_text(data, off, PRINTED, 200)
+        if word is None:
             raise ValueError("no text at %d" % off)
-        return data[off + 4:off + 4 + n - 1].decode("ascii", "replace"), off + 4 + n
+        return word, end
 
     drivers = []
     try:
