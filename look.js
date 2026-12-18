@@ -26,6 +26,13 @@
                   "heat": ["#65a9ee", "#368fe1", "#166fba", "#0b497d"], "good": "#1e7729", "bad": "#b32517"},
         "dark": {"series": "#359efd", "lamp": "#55abfe", "lamp_ink": "#1c1b19",
                  "heat": ["#225789", "#2879c2", "#359efd", "#9bcbfd"], "good": "#45ba50", "bad": "#f2716a"}
+      },
+      "tricolore": {
+        "name": "Tricolore", "glow": "#ff6a5c", "stripes": ["#009246", "#f4f3ee", "#d2281e"],
+        "light": {"series": "#161514", "lamp": "#c8281e", "lamp_ink": "#ffffff",
+                  "heat": ["#f57a6f", "#e3544b", "#bb3631", "#811d1a"], "good": "#1e7729", "bad": "#b32517"},
+        "dark": {"series": "#efeee8", "lamp": "#d23a2c", "lamp_ink": "#ffffff",
+                 "heat": ["#8e302a", "#c5433b", "#fd5b52", "#fdafa6"], "good": "#45ba50", "bad": "#f2716a"}
       }
     },
     "visions": {
@@ -38,6 +45,7 @@
   } /* end palettes */;
   const KEYS = { scheme: ["system", "light", "dark"], look: Object.keys(PALETTES.looks), vision: Object.keys(PALETTES.visions) };
   const system = matchMedia("(prefers-color-scheme: dark)");
+  const chosen = {};
   const read = (key) => {
     let value = chosen[key];
     if (value === undefined) {
@@ -47,7 +55,6 @@
   };
   function apply() {
     const root = document.documentElement, scheme = read("scheme");
-  const chosen = {};
     const look = PALETTES.looks[read("look")], vision = PALETTES.visions[read("vision")];
     if (scheme === "system") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", scheme);
@@ -67,6 +74,7 @@
     set(key, value) {
       chosen[key] = value;
       apply();
+      try { localStorage.setItem("pn-" + key, value); } catch (error) { return; }
     },
   };
   apply();
