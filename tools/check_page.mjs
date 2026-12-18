@@ -201,6 +201,19 @@ try {
     await search("");
     await page.until(`${text("#library .lib-item.done")}.length === 0 && !/done/.test(document.querySelector("#library .lib-count").textContent)`);
     check("done marks clear all at once after a confirmation", true, null);
+    await page.evaluate(`{ const top = document.querySelector('#library details.lib-top'); if (!top.open) top.querySelector('summary').click();
+      const sub = top.querySelector('details.lib-sub'); if (!sub.open) sub.querySelector('summary').click(); }`);
+    await page.until("document.querySelector('#library details.lib-top details.lib-sub').open");
+    const item = "document.querySelector('#library details.lib-top details.lib-sub .lib-item')";
+    const before = await read(`(() => { const box = document.querySelector('#library'); box.scrollTop = 120;
+      return { scroll: box.scrollTop, title: ${item}.querySelector('b').textContent }; })()`);
+    await page.evaluate(`[...${item}.querySelectorAll('button')].find((el) => el.textContent === 'Done').click()`);
+    await page.until(`ui.library.items.some((one) => one.title === ${JSON.stringify(before.title)} && one.done)`);
+    const after = await read(`{ open: document.querySelector('#library details.lib-top details.lib-sub').open,
+      scroll: document.querySelector('#library').scrollTop }`);
+    await page.evaluate(`[...${item}.querySelectorAll('button')].find((el) => el.textContent === 'Not done').click()`);
+    await page.until(`!ui.library.items.some((one) => one.title === ${JSON.stringify(before.title)} && one.done)`);
+    check("library keeps its open categories and place after a change", after.open && Math.abs(after.scroll - before.scroll) < 2, { before, after });
     await page.evaluate("document.querySelector('#library').close()");
   }
   await press("#open-library");
