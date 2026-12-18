@@ -1178,7 +1178,7 @@ async function renderAllRuns(box, run, modes, turn) {
     return true;
   }
   const rows = best.rows, end = parts[parts.length - 1].to, loss = parts.map((part) => (part.best == null ? 0 : Math.max(0, part.typical - part.best)));
-  const most = Math.max(0.1, ...loss), level = (i) => (i < loss.length ? 1 + Math.min(3, Math.floor(4 * loss[i] / (most + 1e-9))) : 0);
+  const most = Math.max(0.1, ...loss), level = (i) => (i < loss.length && parts[i].best != null ? 1 + Math.min(3, Math.floor(4 * loss[i] / (most + 1e-9))) : 0);
   const xs = rows.map((r) => r[8]), zs = rows.map((r) => r[9]), hasMap = xs.every((v) => v != null) && rows.length > 2;
   const room = box.clientWidth - 28, stacked = room < 440;
   const mapSize = stacked ? Math.min(320, room) : Math.max(150, Math.min(300, Math.round(room * 0.28)));
@@ -1193,6 +1193,7 @@ async function renderAllRuns(box, run, modes, turn) {
     s("text", { class: "ink", x: m.l, y: b1.y0 - 10, text: "Speed of the best run, " + unit().fast }));
   [0.5, 1].forEach((share) => rule(b0.y1 - (b0.y1 - b0.y0) * share, (most * share).toFixed(1)));
   parts.forEach((part, i) => {
+    if (part.best == null) return;
     const tall = Math.max(1, (b0.y1 - b0.y0) * loss[i] / most);
     svg.append(s("rect", { x: x(part.from) + 0.5, width: Math.max(1, x(part.to) - x(part.from) - 1), y: b0.y1 - tall, height: tall,
       fill: "var(--heat-" + level(i) + ")" }));

@@ -33,6 +33,13 @@ class Stretches(unittest.TestCase):
         self.assertEqual(recorder.stretches([even]), [])
         self.assertEqual(recorder.stretches([even, []]), [])
 
+    def test_stretches_run_past_a_run_left_early(self):
+        finished, left = trace(100.0, 1000.0), trace(20.0, 200.0)
+        got = recorder.stretches([finished, left])
+        self.assertEqual((len(got), got[-1]["to"]), (10, 1000), "the whole stage, not only where the run left early was")
+        self.assertEqual([part["best"] is None for part in got], [False, False] + [True] * 8)
+        self.assertEqual(got[5]["runs"], 1)
+
     def test_stage_and_car_view(self):
         store = pace_notes.Store(":memory:")
         self.addCleanup(store.db.close)

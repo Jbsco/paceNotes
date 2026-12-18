@@ -316,7 +316,8 @@ def stretches(traces, size=STRETCH_M, edge=2 * SAMPLE_M):
     """Seconds through each stretch of a stage over several traces: the best, the median, and how many traces cover it.
 
     Each trace is a list of [metres, clock] rows. A trace counts for a stretch it covers from start to end. A stretch
-    that fewer than two traces cover has no best and no median.
+    that fewer than two traces cover has no best and no median. Stretches run to the end of the longest trace, and
+    there are none where no stretch has two traces.
     """
     lists = [(rows, [row[0] for row in rows]) for rows in traces if rows and len(rows) > 1]
     end, out, start = max((marks[-1] for _, marks in lists), default=0.0), [], 0.0
@@ -330,9 +331,7 @@ def stretches(traces, size=STRETCH_M, edge=2 * SAMPLE_M):
             part.update(best=round(times[0], 3), typical=round(times[middle] if len(times) % 2 else (times[middle - 1] + times[middle]) / 2, 3))
         out.append(part)
         start = stop
-    while out and out[-1]["best"] is None:
-        out.pop()
-    return out
+    return out if any(part["best"] is not None for part in out) else []
 
 
 def typical_slip(traces, start, stop):
