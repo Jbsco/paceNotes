@@ -105,3 +105,11 @@ Beside each stage time the save keeps a time penalty in seconds. Each leg gets t
 The save drops a weekend when it ends and never keeps standings for its last stage. That stage joins the rally as its last leg once the save stops keeping the weekend, with no place.
 
 `POST /api/runs/ID/rally` puts any logged run in a rally, or takes it out, so a run keeps its trace and splits when it moves. A run put in another rally by hand stays there, and a place entered by hand stays.
+
+## D15. Fields filled after entry (2026-12-17)
+
+This entry extends D4 and D10.
+
+Some fields of a run are not known when it is logged. An import may fill them while they are empty: splits from a save record of that run, and rally, leg, penalty and place from a weekend's standings. An import never replaces a value that was entered.
+
+A person may put a run in a rally, take it out, and record a rally's place, since no file keeps a weekend's last result. Times, cars and stages of a row still change only by deleting it and entering it again.
