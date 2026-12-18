@@ -1020,7 +1020,7 @@ async function renderAllRuns(box, run, modes, turn) {
   if (turn !== traceTurn) return false;
   const parts = heat.stretches, head = h("h3", { class: "trace-head" }, "Run trace", modes);
   if (!parts.length || !best) {
-    put(box, head, empty("Two traces that reach the same stretch are needed, one of a finished run."));
+    put(box, head, empty("This needs two traces that cover the same stretch, one of them from a finished run."));
     return true;
   }
   const rows = best.rows, end = parts[parts.length - 1].to, loss = parts.map((part) => (part.best == null ? 0 : Math.max(0, part.typical - part.best)));
@@ -1554,7 +1554,7 @@ async function openLibrary() {
   find.oninput = draw;
   put(dialog, h("form", { method: "dialog" },
     h("h3", {}, "Library ", views),
-    h("p", { class: "thelp", text: "Lessons, drills and setup lessons, from first drives to realistic training, and regimens of them. Add any of them to the plan." }),
+    h("p", { class: "thelp", text: "Lessons, drills and setup lessons, from first drives to realistic training, and regimens built from them. Add any of them to the plan." }),
     filters,
     body,
     h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
