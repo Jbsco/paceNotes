@@ -601,22 +601,25 @@ function renderHeat() {
       h("td", { class: "n", text: runs.get(key) || 0 })))) : empty("No dated seat time or runs yet."));
 }
 
-function pulse(runs, name) {
-  const weeks = 16, cell = 8, pitch = 10, days = runsByDay(runs), steps = HEAT.runs.steps;
+const FILLS = { runs: ["Runs", "run", "runs"], seat: ["Seat time"], changes: ["Setup and rig changes", "change", "changes"], notes: ["Notes", "note", "notes"] };
+function pulse(runs, name, fill = "runs") {
+  const weeks = 16, cell = 8, pitch = 10, seat = fill === "seat", days = seat ? seatByDay(runs) : runsByDay(runs);
+  const steps = seat ? HEAT.seat.steps : fill === "runs" ? HEAT.runs.steps : [1, 2, 3, 5];
   const today = new Date(), first = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   first.setDate(first.getDate() - first.getDay() - (weeks - 1) * 7);
   const svg = s("svg", { width: weeks * pitch - 2, height: 7 * pitch - 2, role: "img",
-    "aria-label": "Runs in the " + name + " for each day of the last " + weeks + " weeks" });
+    "aria-label": FILLS[fill][0] + (fill === "runs" ? " in the " + name : "") + " for each day of the last " + weeks + " weeks" });
   for (let w = 0; w < weeks; w++) {
     for (let d = 0; d < 7; d++) {
       const day = new Date(first.getFullYear(), first.getMonth(), first.getDate() + w * 7 + d);
       if (day > today) continue;
-      const count = days.get(dayKey(day)) || 0;
+      const found = days.get(dayKey(day)), count = seat ? (found ? found.total : 0) : found || 0;
       const rect = s("rect", { x: w * pitch, y: d * pitch, width: cell, height: cell, rx: 1.5,
         fill: "var(--heat-" + steps.filter((step) => count >= step).length + ")" });
       rect.addEventListener("mousemove", (event) => tip([
         h("div", {}, h("b", { text: fmtDay(day) })),
-        h("div", { text: count + (count === 1 ? " run" : " runs") + " in the " + name }),
+        h("div", { text: seat ? Math.round(count / 60) + " min in the seat" : count + " " + FILLS[fill][count === 1 ? 1 : 2]
+          + (fill === "runs" ? " in the " + name : "") }),
       ], event.clientX, event.clientY));
       rect.addEventListener("mouseleave", () => tip(null));
       svg.append(rect);
@@ -1326,8 +1329,40 @@ function stepRuns(item) {
     && (which.runs !== "clean" || (run.finished && incidents(run) === 0))
     && (!which.under_ms || (run.finished && run.time_ms < which.under_ms)) && (which.since !== "added" || run.at >= item.created));
 }
+// What fills a plan step's calendar: its source and that source's rows, or null for a runs step that names nothing.
+function stepFill(item) {
+  const which = item.which ? JSON.parse(item.which) : {}, fill = which.fill || "runs";
+  const since = which.since === "added" ? item.created : -Infinity, fits = (row) => !item.game || !row.game || row.game === item.game;
+  if (fill === "runs") {
+    const runs = stepRuns(item);
+    return runs && { fill, rows: runs };
+  }
+  if (fill === "seat") return { fill, rows: ui.doc.seat.filter((row) => row.start != null && fits(row) && row.start + seatSeconds(row) >= since) };
+  if (fill === "changes") {
+    return { fill, rows: ui.doc.changes.filter((row) => fits(row) && (!which.kind || row.kind === which.kind)
+      && (!item.car || !row.car || row.car === item.car) && row.at >= since) };
+  }
+  return { fill, rows: ui.doc.notes.filter((row) => fits(row) && row.at >= since) };
+}
+function stepSummary(filled) {
+  const rows = filled.rows, last = (at) => ", last on " + fmtWhen(at).replace(/ \d\d:\d\d$/, "");
+  if (filled.fill === "seat") {
+    const seconds = rows.reduce((a, row) => a + seatSeconds(row), 0), latest = Math.max(...rows.map((row) => row.start));
+    return rows.length ? Math.floor(seconds / 3600) + " h " + Math.floor(seconds % 3600 / 60) + " min in the seat over " + rows.length + (rows.length === 1 ? " sitting" : " sittings") + last(latest)
+      : "No seat time yet";
+  }
+  if (!rows.length) return "No " + FILLS[filled.fill][2] + " yet";
+  const latest = Math.max(...rows.map((row) => row.at));
+  return rows.length + " " + FILLS[filled.fill][rows.length === 1 ? 1 : 2]
+    + (filled.fill === "changes" ? ", " + rows.filter((row) => row.verdict).length + " with a verdict" : "") + last(latest);
+}
 function stepRunsText(item, cars, stages) {
   const which = item.which ? JSON.parse(item.which) : {}, own = !item.car && !which.stage;
+  if (which.fill && which.fill !== "runs") {
+    return "Counts " + (which.fill === "seat" ? "seat time" : which.fill === "notes" ? "notes"
+      : (which.kind ? which.kind + " changes" : "setup and rig changes") + (item.car ? " of the " + cars.get(item.car).name : ""))
+      + (item.game ? " of " + gameName(item.game) : "") + (which.since === "added" ? ", since this step was added" : "");
+  }
   const named = ui.doc.runs.some((run) => run.step === item.id), filtered = !(own && named) && (item.game || item.car || which.stage);
   return "Counts " + ({ finished: "finished runs", clean: "clean runs" }[which.runs] || "runs")
     + (filtered ? "" : " that name this step")
@@ -1337,17 +1372,21 @@ function stepRunsText(item, cars, stages) {
 }
 function runsButton(item) {
   const which = item.which ? JSON.parse(item.which) : {};
-  return h("button", { type: "button", class: "write", title: "Which runs fill this step's calendar", text: "Runs", onclick: () => openForm("Which runs count", [
+  const runsOnly = (v) => v.fill === "runs";
+  return h("button", { type: "button", class: "write", title: "What fills this step's calendar", text: "Calendar", onclick: () => openForm("What fills this step's calendar", [
+    { key: "fill", label: "Calendar of", type: "select", value: which.fill || "runs", options: Object.entries(FILLS).map(([key, words]) => [key, words[0]]) },
+    { key: "kind", label: "Changes", type: "select", value: which.kind || "", options: [["", "Setup and rig"], ["setup", "Setup"], ["rig", "Rig"]],
+      show: (v) => v.fill === "changes" },
     { key: "game", label: "Game", type: "select", options: gameOptions(true), value: item.game || "" },
     { key: "car", label: "Car", type: "select", options: carOptions([["", "Any car"]]), value: item.car || "", show: (v) => v.game !== "" },
-    { key: "stage", label: "Stage", type: "select", value: which.stage || "", show: (v) => v.game !== "",
+    { key: "stage", label: "Stage", type: "select", value: which.stage || "", show: (v) => runsOnly(v) && v.game !== "",
       options: (v) => [["", "Any stage"]].concat(ui.doc.stages.filter((one) => one.game === v.game).map((one) => [one.id, one.name])) },
-    { key: "runs", label: "Runs", type: "select", value: which.runs || "all",
+    { key: "runs", label: "Runs", type: "select", value: which.runs || "all", show: runsOnly,
       options: [["all", "Every run"], ["finished", "Finished runs"], ["clean", "Clean runs: finished, no offs, spins or rolls"]] },
-    { key: "under", label: "Faster than", help: "A stage time such as 4:10.000. Empty means any time.", value: which.under_ms ? fmtMs(which.under_ms) : "" },
+    { key: "under", label: "Faster than", help: "A stage time such as 4:10.000. Empty means any time.", value: which.under_ms ? fmtMs(which.under_ms) : "", show: runsOnly },
     { key: "since", label: "Since", type: "select", value: which.since || "any", options: [["any", "Any time"], ["added", "This step was added"]] },
-  ], (v) => call("/api/plan/" + item.id, { game: v.game, car: v.game ? v.car : "",
-    which: { stage: v.game ? v.stage : "", runs: v.runs, under: v.under, since: v.since } }), "Save") });
+  ], (v) => call("/api/plan/" + item.id, { game: v.game, car: v.game ? v.car : "", which: { fill: v.fill, kind: v.fill === "changes" ? v.kind : "",
+    stage: v.game && runsOnly(v) ? v.stage : "", runs: runsOnly(v) ? v.runs : "all", under: runsOnly(v) ? v.under : "", since: v.since } }), "Save") });
 }
 function renderPlan() {
   const items = ui.doc.plan.filter(inGame), cars = byId("cars"), list = $("#plan");
@@ -1357,7 +1396,7 @@ function renderPlan() {
   }
   const order = ui.doc.plan.map((item) => item.id);
   put(list, ...items.map((item) => {
-    const picked = stepRuns(item), runs = picked || [];
+    const filled = stepFill(item), picked = filled && filled.fill === "runs" ? filled.rows : null, runs = picked || [];
     const counted = runs.filter((run) => run.finished && incidents(run) != null);
     const switches = h("span", { class: "seg small", role: "group", "aria-label": "Status" });
     seg(switches, [["todo", "To do"], ["active", "Active"], ["done", "Done"]], item.status, async (status) => {
@@ -1375,9 +1414,10 @@ function renderPlan() {
         item.criterion ? h("p", { text: "Move on when: " + item.criterion }) : null,
         picked ? h("p", { text: (runs.length ? runs.length + (runs.length === 1 ? " run" : " runs") : "No runs yet") + (counted.length
           ? ", " + counted.filter((run) => incidents(run) === 0).length + " of " + counted.length + " counted runs clean" : "")
-          + (runs.length ? ", last on " + fmtWhen(runs[0].at).replace(/ \d\d:\d\d$/, "") : "") }) : null,
-        picked ? h("p", { class: "which", text: stepRunsText(item, cars, byId("stages")) }) : null),
-      picked ? h("div", { class: "pulse" }, pulse(runs, item.car ? cars.get(item.car).name : gameName(item.game || ""))) : h("div", { class: "pulse" }),
+          + (runs.length ? ", last on " + fmtWhen(runs[0].at).replace(/ \d\d:\d\d$/, "") : "") }) : filled ? h("p", { text: stepSummary(filled) }) : null,
+        filled ? h("p", { class: "which", text: stepRunsText(item, cars, byId("stages")) }) : null),
+      filled ? h("div", { class: "pulse" }, pulse(filled.rows, item.car ? cars.get(item.car).name : gameName(item.game || ""), filled.fill))
+        : h("div", { class: "pulse" }),
       h("div", { class: "tools" },
         at > 0 ? h("button", { type: "button", title: "Move up", text: "\u2191", onclick: move(-1) }) : null,
         at < order.length - 1 ? h("button", { type: "button", title: "Move down", text: "\u2193", onclick: move(1) }) : null,
