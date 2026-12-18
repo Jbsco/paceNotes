@@ -57,6 +57,14 @@ class Followers(unittest.TestCase):
         now, clock, x, ended = drive(f, now + 1, 0.0, 2)
         self.assertIsNotNone(f.run)
 
+    def test_names_seen_during_run_are_kept(self):
+        f = recorder.Follower()
+        now, clock, x, _ = drive(f, 1000.0, 0.0, 5)
+        f.feed(now + 0.05, dict(reading(clock + 0.05, x=x), names=("Mini Cooper S 1275", "Wales Banc Gwyn")))
+        now, clock, x, ended = drive(f, now + 0.05, clock + 0.05, 5, x=x)
+        now, clock, x, ended = drive(f, now, clock, 3, x=x, running=False)
+        self.assertEqual(ended[0]["names"], ("Mini Cooper S 1275", "Wales Banc Gwyn"), "a page without names keeps the last")
+
     def test_frozen_game_is_no_finish(self):
         f, now, clock, packet = recorder.Follower(), 0.0, 0.0, 100
         for _ in range(400):

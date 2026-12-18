@@ -52,6 +52,15 @@ def dr2(data):
     return reading if ok else None
 
 
+def acr_names(static):
+    """Car and place named on an Assetto Corsa static page as the bridge sends it, each None when blank, or None."""
+    if not static or len(static) < 12 + 200:
+        return None
+    s = static[12:]
+    car, place = (s[at:at + 66].decode("utf-16-le", "replace").split("\x00")[0].strip() or None for at in (68, 134))
+    return (car, place) if car or place else None
+
+
 def acr(physics, graphics):
     """Live values from Assetto Corsa shared memory pages as the bridge sends them, or None."""
     if not physics or len(physics) < 12 + 32:

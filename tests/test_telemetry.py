@@ -364,12 +364,18 @@ class Replays(unittest.TestCase):
                 text = "%02d:%06.3f" % divmod(clock, 60) if clock else ""
                 graphics[12:12 + 2 * len(text)] = text.encode("utf-16-le")
                 struct.pack_into("<fff", graphics, 256, step * 1.25, 0.0, 0.0)
-                for letter, body in ((b"p", physics), (b"g", bytes(graphics))):
+                static = bytearray(400)
+                if step >= 100:
+                    static[68:68 + 2 * len("Alpine A110")] = "Alpine A110".encode("utf-16-le")
+                    static[134:134 + 2 * len("Wales Ospreys")] = "Wales Ospreys".encode("utf-16-le")
+                pages = ((b"p", physics), (b"g", bytes(graphics))) + (((b"s", bytes(static)),) if step % 50 == 0 else ())
+                for letter, body in pages:
                     capture.write(now, b"PNSM" + letter + b"\x01" + struct.pack("<HI", len(body), packet) + body)
             capture.rest(now + 60)
             name = os.listdir(os.path.join(state, "captures"))[0]
             ended = tel.replay("acr", name)
-            self.assertEqual([(run["finished"], run["time_ms"]) for run in ended], [(True, 40000)])
+            self.assertEqual([(run["finished"], run["time_ms"], run["names"]) for run in ended],
+                             [(True, 40000, ("Alpine A110", "Wales Ospreys"))])
             self.assertEqual(live, [], "a run read back never reaches the live sink by itself")
             self.assertIsNone(tel.replay("acr", "no-such-file.pncap.gz"))
 

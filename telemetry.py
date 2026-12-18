@@ -490,11 +490,15 @@ class Telemetry:
             return
         latest = pages.setdefault(game, {})
         latest[data[4:5]] = data
+        if data[4:5] == b"s":
+            latest["names"] = decode.acr_names(data)
         if feed and data[4:5] == b"p":
             feed.put(game, now, decode.acr(data, None), slow=False)
         if data[4:5] != b"g" or b"p" not in latest:
             return
         reading = decode.acr(latest[b"p"], data)
+        if reading:
+            reading["names"] = latest.get("names")
         if feed:
             feed.put(game, now, reading, fast=False)
         ended = followers[game].feed(now, reading) if reading else None
