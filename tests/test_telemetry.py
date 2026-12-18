@@ -2,6 +2,7 @@ import contextlib
 import io
 import os
 import socket
+import struct
 import sys
 import tempfile
 import time
@@ -210,6 +211,36 @@ class Bridges(unittest.TestCase):
         self.assertEqual(ways[1][1], ["/lib/proton/files/bin/wine64", "/b/bridge.exe", "127.0.0.1", "20778"])
         self.assertEqual(ways[1][2], {"WINEPREFIX": "/prefix", "STEAM_COMPAT_DATA_PATH": "/data"},
                          "a child's own server connection and load settings are not passed on")
+
+
+class Replays(unittest.TestCase):
+    def test_capture_read_back_leaves_the_live_sink_alone(self):
+        with tempfile.TemporaryDirectory() as state:
+            config = {"games": [{"id": "acr", "name": "A", "processes": [], "telemetry": {"kind": "ac-shm", "port": 0}}],
+                      "telemetry": {"capture": False}}
+            tel = telemetry.Telemetry(config, state, state)
+            self.addCleanup(lambda: [listener.sock.close() for listener in tel.listeners.values()])
+            live = []
+            tel.sink = lambda game, run: live.append(run)
+            capture = telemetry.Capture(os.path.join(state, "captures"), "acr")
+            now, clock, packet = 1000.0, 0.0, 0
+            for step in range(1300):
+                now, packet = now + 0.05, packet + 1
+                clock += 0.05 if step < 800 else 0.0
+                physics = struct.pack("<ifffiiff", packet, 0.5, 0.0, 30.0, 4, 5200, 0.0, 90.0) + b"\0" * 64
+                graphics = bytearray(400)
+                struct.pack_into("<i", graphics, 0, packet)
+                text = "%02d:%06.3f" % divmod(clock, 60) if clock else ""
+                graphics[12:12 + 2 * len(text)] = text.encode("utf-16-le")
+                struct.pack_into("<fff", graphics, 256, step * 1.25, 0.0, 0.0)
+                for letter, body in ((b"p", physics), (b"g", bytes(graphics))):
+                    capture.write(now, b"PNSM" + letter + b"\x01" + struct.pack("<HI", len(body), packet) + body)
+            capture.rest(now + 60)
+            name = os.listdir(os.path.join(state, "captures"))[0]
+            ended = tel.replay("acr", name)
+            self.assertEqual([(run["finished"], run["time_ms"]) for run in ended], [(True, 40000)])
+            self.assertEqual(live, [], "a run read back never reaches the live sink by itself")
+            self.assertIsNone(tel.replay("acr", "no-such-file.pncap.gz"))
 
 
 class Config(unittest.TestCase):
