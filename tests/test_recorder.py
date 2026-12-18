@@ -185,6 +185,19 @@ class LapChanges(unittest.TestCase):
         ended = follower.feed(2002.0, race)
         self.assertEqual((ended["finished"], follower.run), (False, None))
 
+    def test_run_ends_when_readings_stop(self):
+        follower = recorder.LapFollower()
+        follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
+        follower.feed(1001.0, lap(1.0, 20.0))
+        self.assertIsNone(follower.expire(1010.0, 15.0))
+        ended = follower.expire(1020.0, 15.0)
+        self.assertEqual((ended["finished"], follower.run), (False, None))
+        old = recorder.Follower()
+        old.feed(500.0, {"stage_time": 2.0, "speed_kmh": 50.0, "rpm": 4000, "throttle": 0.5, "brake": 0.0, "steer": 0.0,
+                         "gear": "2", "distance": 0.0, "position": (0.0, 0.0, 0.0), "packet": 1})
+        self.assertIsNotNone(old.run)
+        self.assertEqual(old.expire(530.0, 15.0)["finished"], False)
+
 
 class Records(unittest.TestCase):
     def setUp(self):

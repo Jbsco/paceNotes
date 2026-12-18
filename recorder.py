@@ -38,9 +38,18 @@ class Follower:
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
                 "trace": run["trace"]}
 
+    def expire(self, now, quiet_s):
+        """Ends an open run as not finished when no reading came for quiet_s seconds."""
+        run = self.run
+        if run is None or now - run.get("seen", run["changed"]) < quiet_s:
+            return None
+        return self.close(False)
+
     def feed(self, now, reading):
         clock = reading.get("stage_time")
         run = self.run
+        if run is not None:
+            run["seen"] = now
         if run is None:
             if clock is None or clock <= 0:
                 self.done = False
