@@ -741,7 +741,12 @@ async function renderAllRuns(box, run, modes, turn) {
   try {
     heat = await heatOf(run);
     best = heat.best_run ? await traceOf(ui.doc.runs.find((one) => one.id === heat.best_run)) : null;
-  } catch (error) { fault(error.message); return false; }
+  } catch (error) {
+    fault(error.message);
+    ui.traceMode = "run";
+    setTimeout(renderProgress);
+    return false;
+  }
   if (turn !== traceTurn) return false;
   const parts = heat.stretches, head = h("h3", { class: "trace-head" }, "Run trace", modes);
   if (!parts.length || !best) {
