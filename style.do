@@ -1,5 +1,6 @@
 #!/bin/bash
-# Style gate: sources parse and pass lint, markdown passes the prose gate, and tracked files pass a hygiene scan.
+# Style gate: sources parse and pass lint, markdown passes the prose gate, the design ledger counts up without
+# a gap, and tracked files pass a hygiene scan.
 exec >&2
 FAIL=0
 
@@ -31,6 +32,15 @@ MD=$(git ls-files '*.md')
 if [ -n "$MD" ]; then
     # shellcheck disable=SC2086
     python3 tools/prose_check.py $MD || FAIL=1
+fi
+
+if [ -f DESIGN.md ]; then
+    GOT=$(grep -o -E '^## D[0-9]+\.' DESIGN.md | tr -d '#D. ' | tr '\n' ' ')
+    WANT=$(seq -s ' ' 1 "$(echo "$GOT" | wc -w)")
+    if [ "$GOT" != "$WANT " ]; then
+        echo "  DESIGN.md entries are not D1 to D$(echo "$GOT" | wc -w) in order: $GOT"
+        FAIL=1
+    fi
 fi
 
 echo "== 4/4  Hygiene scan of tracked files"
