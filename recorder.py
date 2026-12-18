@@ -162,7 +162,10 @@ class Follower:
 
 
 class LapFollower(Follower):
-    """A stage clock of a game that reports each finish itself, with its time, and gives distance along the stage."""
+    """A stage clock of a game that reports each finish itself, with its time, and gives distance along the stage.
+
+    Where a game counts sectors passed, a finished run keeps the driven time at each new sector as its splits.
+    """
 
     by_distance = True
 
@@ -181,8 +184,8 @@ class LapFollower(Follower):
         if run is None:
             if reading.get("length") and clock is not None and not done:
                 self.begin(now, reading)
-                self.run.update(penalty=0.0, seen=now, shown=None, start=now - clock, signature={
-                    key: reading.get(key) for key in self.SIGNATURE})
+                self.run.update(penalty=0.0, seen=now, shown=None, start=now - clock, sector=reading.get("sector") or 0,
+                                splits=[], signature={key: reading.get(key) for key in self.SIGNATURE})
                 self.run["signature"]["start_z"] = (reading.get("position") or (None, None, None))[2]
             return None
         if done:
@@ -204,6 +207,10 @@ class LapFollower(Follower):
                 run["start"] = now - (clock - run["penalty"])
             run["clock"], run["changed"] = clock, now
             self.sample(now, reading)
+            sector = reading.get("sector")
+            if sector and sector > run["sector"]:
+                run["sector"] = sector
+                run["splits"].append(int(round((clock - run["penalty"]) * 1000)))
         return None
 
     def close(self, finished):
@@ -211,7 +218,8 @@ class LapFollower(Follower):
         shown = run["shown"] if finished else int(round(run["clock"] * 1000))
         penalty = int(round(run["penalty"] * 1000))
         ended = super().close(finished)
-        ended.update(time_ms=shown - penalty, penalty_ms=penalty, shown_ms=shown, signature=run["signature"])
+        ended.update(time_ms=shown - penalty, penalty_ms=penalty, shown_ms=shown, signature=run["signature"],
+                     splits_ms=[ms for ms in run["splits"] if ms < shown - penalty] if finished else [])
         return ended
 
 

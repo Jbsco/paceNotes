@@ -948,6 +948,8 @@ class Panel:
                              "abs(at - ?) < 5 ORDER BY abs(at - ?)", (game, ended["start"], ended["start"]))
         if twin:
             run = twin["id"]
+            if ended.get("splits_ms"):
+                store.write("UPDATE runs SET splits = ? WHERE id = ? AND splits IS NULL", (json.dumps(ended["splits_ms"]), run))
             if ended.get("offs") is not None:
                 store.write("UPDATE runs SET offs = ?, spins = ?, rolls = ? WHERE id = ? AND offs IS NULL AND spins IS NULL "
                             "AND rolls IS NULL", (ended["offs"], ended["spins"], ended["rolls"], run))
@@ -990,7 +992,7 @@ class Panel:
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
                 "penalty_ms": ended.get("penalty_ms") or None,
                 "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"),
-                "source": "telemetry", "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
+                "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry", "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
                 "created": now})
         marks = None if ended.get("incidents") is None else json.dumps(ended["incidents"])
         if ended["trace"] and not store.one("SELECT run FROM traces WHERE run = ?", (run,)):
@@ -1119,6 +1121,49 @@ class Panel:
             row["gap_ms"] = row["best_ms"] - fastest if row["best_ms"] is not None else None
         out.sort(key=lambda row: (row["best_ms"] is None, row["best_ms"] or 0, row["name"]))
         return {"stage": stage["id"], "name": stage["name"], "game": stage["game"], "cars": out}
+
+    def splits(self, ident, car=None):
+        """Sector times of one stage's finished runs with splits, in one car or in all: each run's sectors, the best of
+        each sector, what the best sectors add up to, and each car's best sectors. Runs count only with the number of
+        splits that most of the stage's runs have.
+        """
+        stage = self.row("stages", ident)
+        chosen = self.resolve("cars", stage["game"], car) if car not in (None, "") else None
+        runs = self.store.rows("SELECT runs.id, runs.at, runs.car, cars.name AS car_name, runs.time_ms, runs.splits FROM runs "
+                               "JOIN cars ON cars.id = runs.car WHERE runs.stage = ? AND runs.finished = 1 AND runs.splits IS NOT NULL"
+                               + (" AND runs.car = ?" if chosen else "") + " ORDER BY runs.at, runs.id",
+                               (stage["id"], chosen["id"]) if chosen else (stage["id"],))
+        found = []
+        for run in runs:
+            try:
+                cut = [int(ms) for ms in json.loads(run["splits"])]
+            except (ValueError, TypeError):
+                continue
+            marks = [0] + cut + [run["time_ms"]]
+            if cut and all(b > a for a, b in zip(marks, marks[1:])):
+                found.append(dict(run, splits=cut, sectors=[b - a for a, b in zip(marks, marks[1:])]))
+        sizes = [len(run["splits"]) for run in found]
+        points = max(set(sizes), key=lambda size: (sizes.count(size), size)) if sizes else 0
+        found = [run for run in found if len(run["splits"]) == points]
+        doc = {"stage": stage["id"], "name": stage["name"], "car": chosen and chosen["id"], "points": points, "runs": found,
+               "best": None, "ideal_ms": None, "best_ms": None, "gain_ms": None, "cars": []}
+        if not found:
+            return doc
+
+        def best_of(rows):
+            best = [min(run["sectors"][i] for run in rows) for i in range(points + 1)]
+            fastest = min(run["time_ms"] for run in rows)
+            return best, sum(best), fastest
+
+        doc["best"], doc["ideal_ms"], doc["best_ms"] = best_of(found)
+        doc["gain_ms"] = doc["best_ms"] - doc["ideal_ms"]
+        for car_id in sorted({run["car"] for run in found}):
+            rows = [run for run in found if run["car"] == car_id]
+            best, ideal, fastest = best_of(rows)
+            doc["cars"].append({"car": car_id, "name": rows[0]["car_name"], "runs": len(rows), "best": best, "ideal_ms": ideal,
+                                "best_ms": fastest})
+        doc["cars"].sort(key=lambda row: row["ideal_ms"])
+        return doc
 
     def lookback(self, game=None, sitting=None):
         """One sitting with its runs, each set against the best run before it on that stage in that car."""
@@ -1322,6 +1367,8 @@ class Panel:
                              "typical time through each 100 m stretch",
                 "/api/stages/ID/cars": "one stage's runs by car, fastest first: runs, best and latest time, gap from the "
                                        "fastest car's best, traced runs and seconds lost to incidents",
+                "/api/stages/ID/splits": "?car= optional: sector times of a stage's finished runs with splits, the best of each "
+                                         "sector, what they add up to, and each car's best sectors",
                 "/api/lookback": "the latest sitting with its runs, each against the best run before it on that stage "
                                  "in that car; ?game= for a game's latest, ?sitting=ID for another",
                 "/timing": "intervals a person may change",
@@ -1509,6 +1556,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.trace(parts[3]))
         if len(parts) == 5 and parts[1:3] == ["api", "stages"] and parts[4] == "cars":
             return self.answer(200, panel.cars_on(parts[3]))
+        if len(parts) == 5 and parts[1:3] == ["api", "stages"] and parts[4] == "splits":
+            return self.answer(200, panel.splits(parts[3], query.get("car")))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
 
     def post(self):

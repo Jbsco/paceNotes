@@ -390,3 +390,17 @@ The trace under the table lists the runs of every car with the car's name, and s
 The page builds the table from the state it already has. `GET /api/stages/ID/cars` gives the same figures for commands, and `pace-notes stage cars` prints them.
 
 The sample data gives the Alpine A110 traces on the Lancia Fulvia's stage, on the same road and with more grip and power, so its demo can set one car's run against the other's.
+
+## D47. Sector times (2026-12-18)
+
+Assetto Corsa Rally's save keeps the split times of each stage record, and the panel has stored them since its first import. DiRT Rally 2.0 sends a sector count as float 48 of its packet. On one 11.5 km stage it stepped from 1 to 7 at each eighth of the stage's length and went back to 0 after the finish. Floats 49 and 50 held the times of the first two sectors only.
+
+The lap follower now keeps the driven time at each step of that count as a run's splits, so every sector has a time. A capture read back fills the splits of a run that has none.
+
+A stage's sector times come from its finished runs with splits. Runs count only with the number of splits that most of the stage's runs have, since a run joined mid-stage or a save from another layout would not line up. Each sector is the time between two splits, with the start and finish as the outer ones.
+
+The table under a car's stage chart lists its latest runs with each sector as the seconds over the best time through it, and the best in full. A row of best sectors adds them up, and the line under it gives how far under the best run that sum is. We chose seconds over the best because the question a driver asks of a sector table is where time went, and a column of full times hides a 0.4 s loss.
+
+All cars adds each car's best sectors, set against the best of all cars in each sector, so a car's strong and weak parts of the stage stand out.
+
+`GET /api/stages/ID/splits` gives the same figures for one car or all, and `pace-notes stage splits` prints them. The sample data gives each finished run splits: from its trace where it has one, and from its stage's traced profile with a little noise where it has none.

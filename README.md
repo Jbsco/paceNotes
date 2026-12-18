@@ -95,7 +95,7 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 
 For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. Car and stage come from the game's saved record of that run. Without one, the stage comes from earlier runs whose traces start and end at the same places, and the car from the last car named in the save. `POST /api/replay` reads a kept capture again. A run it adds names that capture, with placeholders for car and stage.
 
-DiRT Rally 2.0 reports each finish with its time, and the service logs that run with its trace. Time that the game adds on the way, such as 10 s for a jump start, is kept as a penalty apart from the driven time.
+DiRT Rally 2.0 reports each finish with its time, and the service logs that run with its trace. Time that the game adds on the way, such as 10 s for a jump start, is kept as a penalty apart from the driven time. The game also counts the sectors a car has passed, and a run keeps the driven time at each new sector as its splits.
 
 Its telemetry names no car and no stage. `names_dr2.py` lists the game's stages by length and its cars by engine speeds and gear count, and a run gets its names from that list. A car or stage that is not listed gets a placeholder name. `pace-notes car rename` and `pace-notes stage rename` give it its name once, and later runs find it.
 
@@ -114,6 +114,8 @@ With two or more traced runs of a stage in one car, a switch above the trace sho
 ![Every traced run of one stage at once, with seconds to gain in each stretch](docs/all-runs.png)
 
 Where a stage has runs in more than one car, its car list also offers All cars. That shows a table of the stage's cars, fastest first: runs, best and latest time, the gap from the fastest car's best, a line of best times, and seconds lost to incidents. The trace under it then lists the runs of every car, so a run can be set against another car's run. `pace-notes stage cars` prints the table, and `GET /api/stages/ID/cars` gives its figures.
+
+Runs with split times, from Assetto Corsa Rally's save or DiRT Rally 2.0's telemetry, get a Sector times table under the stage chart. It lists each run's sectors against the best time through each one, and what the best sectors add up to. All cars adds each car's best sectors. `pace-notes stage splits` prints the same, and `GET /api/stages/ID/splits` gives its figures.
 
 A section at the top of the page looks back at the latest sitting. Each run is set against the best run before it on that stage in that car, with throttle and brake figures and time lost or gained for each 500 m stretch. `pace-notes lookback` prints it.
 

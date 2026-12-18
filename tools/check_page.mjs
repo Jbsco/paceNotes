@@ -98,6 +98,18 @@ try {
     cars: new Set([...document.querySelectorAll("#trace .trace-head select option:checked")].map((el) => el.textContent.replace(/^Against /, "").split(",")[0])).size }`);
   check("one stage shows its cars side by side, and traces of two cars together", !!across && across.rows >= 2 && across.fastest === 1
     && across.behind >= 1 && across.cars === 2, across);
+  const sectorRows = (title) => `(([...document.querySelectorAll("#progress .sectors")].find((el) => el.querySelector("h3").textContent === "${title}")
+    || { querySelectorAll: () => [] }).querySelectorAll("tr").length - 1)`;
+  const byCar = shared && await read(sectorRows("Best sectors by car"));
+  if (shared) {
+    await choose("#pick-car", await read(`[...document.querySelectorAll("#pick-car option")].find((el) => el.value !== "0").value`));
+    await page.until(sectorRows("Sector times") + " > 1");
+  }
+  const sectors = shared && await read(`{ rows: ${sectorRows("Sector times")},
+    best: document.querySelectorAll("#progress .sectors td.best").length,
+    facts: (document.querySelector("#progress .sectors p") || {}).textContent }`);
+  check("sector times show the best of each sector, for one car and by car", byCar >= 2 && !!sectors && sectors.rows >= 3
+    && sectors.best >= 2 && /^Best sectors add up to \d+:\d\d\.\d{3}, \d+\.\d{3} s under the best run/.test(sectors.facts || ""), { byCar, sectors });
 
   await press('[data-fold="notes"]');
   check("a section collapses", await read(`document.querySelector('[data-section="notes"]').classList.contains("folded")`), false);

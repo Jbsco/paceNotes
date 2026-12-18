@@ -746,7 +746,7 @@ function renderProgress() {
     set.some(lostMs) ? h("span", {}, withoutMark(), "time without them, estimated") : null,
     set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null,
     open ? h("span", {}, ringed(true), "trace shown below") : null,
-    open && ui.compare ? h("span", {}, ringed(false), "compared with it") : null));
+    open && ui.compare ? h("span", {}, ringed(false), "compared with it") : null), splitsTable(set));
 }
 function renderCars(box, set, cars, stage) {
   const traced = ui.doc.traced || {}, by = new Map();
@@ -792,7 +792,55 @@ function renderCars(box, set, cars, stage) {
     ui.compare = bests.length > 1 ? bests[1].id : undefined;
   }
   renderTrace(set);
-  put(box, h("h3", { text: stage.name + ", all cars" }), h("div", { class: "wrap" }, table));
+  put(box, h("h3", { text: stage.name + ", all cars" }), h("div", { class: "wrap" }, table), carSectors(set, cars));
+}
+function sectorsOf(runs) {
+  const found = [];
+  runs.forEach((run) => {
+    if (!run.finished || !run.splits) return;
+    let cut;
+    try { cut = JSON.parse(run.splits).map(Number); } catch (error) { return; }
+    const marks = [0, ...cut, run.time_ms];
+    if (!cut.length || marks.some((value, i) => i && !(value > marks[i - 1]))) return;
+    found.push({ run, sectors: marks.slice(1).map((value, i) => value - marks[i]) });
+  });
+  const sizes = found.map((item) => item.sectors.length), count = (n) => sizes.filter((size) => size === n).length;
+  const size = [...new Set(sizes)].sort((a, b) => count(b) - count(a) || b - a)[0];
+  const rows = found.filter((item) => item.sectors.length === size);
+  return { rows, best: rows.length ? rows[0].sectors.map((_, i) => Math.min(...rows.map((item) => item.sectors[i]))) : [] };
+}
+function sectorCell(ms, best) {
+  return ms === best ? h("td", { class: "n best", text: fmtMs(ms) })
+    : h("td", { class: "n behind", title: fmtMs(ms), text: "+" + ((ms - best) / 1000).toFixed(3) });
+}
+function splitsTable(set) {
+  const { rows, best } = sectorsOf(set);
+  if (!rows.length) return null;
+  const ideal = best.reduce((a, b) => a + b, 0), fastest = Math.min(...rows.map((item) => item.run.time_ms));
+  const shown = rows.slice(-10).reverse();
+  return h("div", { class: "sectors" }, h("h3", { text: "Sector times" }), h("div", { class: "wrap" }, h("table", {},
+    h("tr", {}, h("th", { text: "When" }), best.map((_, i) => h("th", { class: "n", text: "Sector " + (i + 1) })), h("th", { class: "n", text: "Time" })),
+    shown.map((item) => h("tr", {}, h("td", { text: fmtWhen(item.run.at) }), item.sectors.map((ms, i) => sectorCell(ms, best[i])),
+      h("td", { class: "n" + (item.run.time_ms === fastest ? " best" : ""), text: fmtMs(item.run.time_ms) }))),
+    h("tr", { class: "total" }, h("td", { text: "Best sectors" }), best.map((ms) => h("td", { class: "n", text: fmtMs(ms) })),
+      h("td", { class: "n", text: fmtMs(ideal) })))),
+    h("p", { class: "empty", text: "Best sectors add up to " + fmtMs(ideal) + ", " + ((fastest - ideal) / 1000).toFixed(3)
+      + " s under the best run" + (rows.length > shown.length ? ". The table shows the latest " + shown.length + " of " + rows.length + " runs with splits." : ".") }));
+}
+function carSectors(set, cars) {
+  const { rows } = sectorsOf(set), by = new Map();
+  rows.forEach((item) => { if (!by.has(item.run.car)) by.set(item.run.car, []); by.get(item.run.car).push(item); });
+  if (by.size < 2) return null;
+  const lines = [...by.entries()].map(([car, mine]) => {
+    const best = mine[0].sectors.map((_, i) => Math.min(...mine.map((item) => item.sectors[i])));
+    return { car, best, ideal: best.reduce((a, b) => a + b, 0), fastest: Math.min(...mine.map((item) => item.run.time_ms)) };
+  }).sort((a, b) => a.ideal - b.ideal);
+  const top = lines[0].best.map((_, i) => Math.min(...lines.map((line) => line.best[i])));
+  return h("div", { class: "sectors" }, h("h3", { text: "Best sectors by car" }), h("div", { class: "wrap" }, h("table", {},
+    h("tr", {}, h("th", { text: "Car" }), top.map((_, i) => h("th", { class: "n", text: "Sector " + (i + 1) })),
+      h("th", { class: "n", text: "Best sectors" }), h("th", { class: "n", text: "Best run" })),
+    lines.map((line) => h("tr", {}, h("td", { text: cars.get(line.car).name }), line.best.map((ms, i) => sectorCell(ms, top[i])),
+      h("td", { class: "n", text: fmtMs(line.ideal) }), h("td", { class: "n", text: fmtMs(line.fastest) }))))));
 }
 function withoutMark() {
   return s("svg", { width: 14, height: 20, "aria-hidden": "true" },
