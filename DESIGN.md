@@ -266,3 +266,11 @@ A capture that ends with a run open is not closed on replay. A capture file ends
 This entry changes D31.
 
 Workflow `End to end` publishes the demo site to GitHub Pages after each run on `main` that passed. That site is the one the gate opened in a browser, kept as the run's artifact. A release is not needed to show the page. The site's footer names the commit or release it was built from.
+
+## D35. Other devices on the network (2026-12-17)
+
+The service listens on a second address when the config names one: this machine's address on its local network. It never listens on every interface. A machine with a VPN then serves only its own network, and an address that is not this machine's leaves the panel on loopback with a fault in Settings.
+
+That listener checks each request's Host header against its address and named host names, as the loopback listener does for its own. Its page is read only by default, and its state says so, so the page hides each control that writes, as D31's demo site does. `lan.writes` lets other devices change rows. Updates are applied on the machine itself only.
+
+Other devices are often phones on a busy network. Answers over 1 kB go gzip compressed to a client that accepts it. A pairing code was left out: rows here are practice records, and the host is where they are kept.
