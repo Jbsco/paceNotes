@@ -372,8 +372,8 @@ def cmd_storage(args):
             print("backups kept before restores, in %s:" % kept["path"])
             for row in kept["files"]:
                 print("  %s  %s" % (row["name"], megabytes(row["bytes"])))
-        print("keeping       %s" % describe_ageing(doc["ageing"]))
-        print("traces        %d, %s, %d thinned" % (doc["traces"]["count"], megabytes(doc["traces"]["bytes"]), doc["traces"]["thinned"]))
+        print("kept for       %s" % describe_ageing(doc["ageing"]))
+        print("traces         %d, %s, %d thinned" % (doc["traces"]["count"], megabytes(doc["traces"]["bytes"]), doc["traces"]["thinned"]))
         if caps["files"]:
             print("latest captures:")
             table(caps["files"][:10], [("NAME", lambda r: r["name"]), ("GAME", lambda r: r["game"]),
