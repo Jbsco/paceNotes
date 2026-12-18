@@ -30,6 +30,8 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   lookback [--game G] [--sitting ID]      a sitting's runs, each against the best run before it
   storage                                 where the panel keeps its data, and how large each part is
   storage limit MB                        megabytes of capture files kept; the oldest above it are removed
+  backup [FILE] [--captures]              write a backup archive of the panel's data, with its captures if asked
+  restore FILE --yes                      take a backup archive in place of the panel's data; the data before is kept
   seat add GAME MINUTES [--at TIME | --undated] [--source manual|steam] [--note TEXT]
                                           record seat time the watch did not see
   seat [--game G] [--limit N]
@@ -344,7 +346,9 @@ def cmd_lookback(args):
 
 
 def megabytes(size):
-    return "-" if size is None else "%.1f MB" % (size / 1e6)
+    if size is None:
+        return "-"
+    return "%.1f MB" % (size / 1e6) if size >= 1e5 else "%d kB" % max(1, round(size / 1e3))
 
 
 def cmd_storage(args):
@@ -357,6 +361,11 @@ def cmd_storage(args):
             caps["path"], len(caps["files"]), megabytes(caps["bytes"]), 100 * caps["share"], caps["keep_mb"]))
         for row in doc["files"]:
             print("%-14s %s  %s" % (row["name"].lower(), row["path"], megabytes(row["bytes"]) if row["bytes"] is not None else "not written"))
+        kept = doc.get("backups") or {"files": []}
+        if kept["files"]:
+            print("backups kept before restores, in %s:" % kept["path"])
+            for row in kept["files"]:
+                print("  %s  %s" % (row["name"], megabytes(row["bytes"])))
         if caps["files"]:
             print("latest captures:")
             table(caps["files"][:10], [("NAME", lambda r: r["name"]), ("GAME", lambda r: r["game"]),
@@ -367,6 +376,45 @@ def cmd_storage(args):
 def cmd_storage_limit(args):
     show(args, call("/api/storage/limit", {"keep_mb": args.mb}), lambda doc: print(
         "captures: %s kept of %d MB" % (megabytes(doc["captures"]["bytes"]), doc["captures"]["keep_mb"])))
+
+
+def fetch(path, data=None, size=None):
+    request = urllib.request.Request(base_url() + path, data=data)
+    if data is not None:
+        request.add_header("Content-Type", "application/gzip")
+        request.add_header("Content-Length", str(size))
+        request.add_header("X-Pace-Notes", "1")
+    try:
+        return urllib.request.urlopen(request, timeout=600)
+    except urllib.error.HTTPError as error:
+        try:
+            doc = json.loads(error.read().decode("utf-8"))
+        except ValueError:
+            doc = {}
+        raise Fail(4 if error.code == 404 else 3, doc.get("error", "the panel answered %d" % error.code),
+                   doc.get("fix", "pace-notes --help lists every form")) from None
+    except (urllib.error.URLError, OSError) as error:
+        raise Fail(2, "the panel at %s did not answer (%s)" % (base_url(), getattr(error, "reason", error)),
+                   "start it with: systemctl --user start pace-notes") from None
+
+
+def cmd_backup(args):
+    with fetch("/api/storage/backup" + ("?captures=1" if args.captures else "")) as response:
+        name = args.file or response.headers.get("Content-Disposition", "").split('filename="')[-1].rstrip('"') or "paceNotes-backup.tar.gz"
+        with open(name, "wb") as fh:
+            shutil.copyfileobj(response, fh)
+    show(args, {"file": os.path.abspath(name), "bytes": os.path.getsize(name)},
+         lambda doc: print("backup written to %s, %s" % (doc["file"], megabytes(doc["bytes"]))))
+
+
+def cmd_restore(args):
+    if not args.yes:
+        raise Fail(3, "this takes the backup in place of the panel's data", "run it again with --yes")
+    with open(args.file, "rb") as fh, fetch("/api/storage/restore", fh, os.path.getsize(args.file)) as response:
+        doc = json.loads(response.read().decode("utf-8"))
+    show(args, doc, lambda doc: print("restored backup of %s: %s; %d captures added; the data before is kept as %s" % (
+        when(doc["made"]) if doc.get("made") else "an unknown time", ", ".join("%s %d" % pair for pair in doc["rows"].items()),
+        doc["captures"], doc["kept_before"])))
 
 
 def cmd_seat_add(args):
@@ -672,6 +720,8 @@ def build():
     leaf(car, "rename", cmd_car_rename, ("id", "name"), ())
     leaf(stage, "add", cmd_stage_add, ("game", "name"), ("location", "km", "surface", "note"))
     leaf(stage, "rename", cmd_stage_rename, ("id", "name"), ("location",))
+    leaf(top, "backup", cmd_backup, (("file", {"nargs": "?"}),), (), ("captures",))
+    leaf(top, "restore", cmd_restore, ("file",), (), ("yes",))
     storage = branch("storage", cmd_storage)
     leaf(storage, "limit", cmd_storage_limit, (("mb", {"type": int}),))
     leaf(stage, "cars", cmd_stage_cars, (whole,))
