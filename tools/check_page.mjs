@@ -37,7 +37,7 @@ try {
   check("page is named paceNotes", seen.title === "paceNotes" && seen.name === "paceNotes", seen);
   check("seven sections stand in columns", seen.sections === 7, seen.sections);
   check("runs, days, plan, rallies, notes and changes are drawn",
-    seen.runs > 10 && seen.days > 300 && seen.steps === 6 && seen.rallies === 4 && seen.notes === 5 && seen.changes > 7, seen);
+    seen.runs > 10 && seen.days > 300 && seen.steps === 7 && seen.rallies === 4 && seen.notes === 5 && seen.changes > 7, seen);
   check("latest sitting sets runs against earlier ones", seen.sitting >= 2, seen.sitting);
   check("stage chart has its runs", seen.chart > 5, seen.chart);
   check("seat time counter has a value", /hours and minutes/.test(seen.total || ""), seen.total);
@@ -236,6 +236,16 @@ try {
     await page.evaluate("const runs = [...document.querySelectorAll('#form select')].find((el) => [...el.options].some((o) => o.value === 'clean')); runs.value = 'clean'; runs.dispatchEvent(new Event('change')); document.querySelector('#form button.primary').click()");
     await page.until(`/Counts clean runs in the /.test([...document.querySelectorAll('#plan li')][${stepAt}].textContent)`);
     check("a plan step's calendar counts the runs chosen for it", true, null);
+    const warmUp = "[...document.querySelectorAll('#plan li')].find((li) => /warm-up/.test(li.textContent))";
+    const named = await read(`{ calendar: !!${warmUp}.querySelector('.pulse svg'), text: ${warmUp}.querySelector('p.which').textContent }`);
+    const row = `[...document.querySelectorAll('#runs tr')].find((tr) => [...tr.querySelectorAll('button')].some((b) => b.textContent === 'Step'
+      && b.title === 'Plan step: Two calm warm-up runs'))`;
+    await page.evaluate(`[...${row}.querySelectorAll('button')].find((b) => b.textContent === 'Step').click()`);
+    await page.until("document.querySelector('#form').open");
+    await page.evaluate("const pick = document.querySelector('#form select'); pick.value = 'none'; pick.dispatchEvent(new Event('change')); document.querySelector('#form button.primary').click()");
+    await page.until(`ui.doc.runs.filter((run) => run.step && /warm-up/.test((ui.doc.plan.find((step) => step.id === run.step) || {}).title || '')).length === 2`);
+    check("a step without a car gets a calendar of the runs that name it, and a run's step can change",
+      named.calendar && /^Counts runs that name this step/.test(named.text), named);
   }
   if (kind === "service") {
     const writes = await read(`{ forms: ${count("[data-form]")}, counts: ${count("#runs button.write")} }`);
