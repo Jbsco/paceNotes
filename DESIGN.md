@@ -462,3 +462,11 @@ Library items name their source in the `which` they already pass to a step. Regu
 Seat time is drawn in minutes a day with the steps of the seat time calendar of the page, and changes and notes by their count a day. Each calendar keeps to the step's game and car where a row names one, and to the days since the step was added where it says so. The summary line under a step gives the time in the seat and the sittings, or the changes and how many have a verdict, or the notes. The Calendar button sets the source, and `pace-notes plan runs --fill` does the same.
 
 A new run names only a step of runs, so an active step of seat time with no car does not collect the runs of every car.
+
+## D55. Memory over many runs (2026-12-18)
+
+Each page state used to ask every traced run for the seconds its incidents cost, and that unpacked every trace and kept it in memory for good. An unpacked trace takes about 520 kB. With 1,014 traced runs, made by copying the sample's, the service held 598 MB, and its first state after a start took 4.1 s.
+
+Now only traces with incident marks are costed, found by their `incidents` column. Each result is kept in `traces.costs` with the reference run and the number of marks it was worked out for, and is worked out again only when either changes. Writing it raises no revision, since nothing a person sees changed. The latest 48 unpacked traces stay in memory, and All runs keeps its aligned traces for the latest 4 stages and cars.
+
+With the same 1,014 runs the service keeps 40 MB in use. A state takes 0.03 s, also right after a start. The first state after this change costs every marked run once, which took 14 s for about 120 of them under Python's memory tracer, and is then never repeated.
