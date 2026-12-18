@@ -181,3 +181,9 @@ Workflow `Release` tags and publishes a release for a merge to `main` only when 
 The AUR package `pace-notes-bin` installs that tarball under `/usr/lib/pace-notes`, with the command in `/usr/bin` and a systemd user unit. It builds nothing, so it needs Python alone. Workflow `AUR` updates it each night when the latest release is newer than the packaged one and a listed file changed between them.
 
 Both workflows do nothing until a repository variable turns each on.
+
+## D25. Hosted runners by default (2026-12-17)
+
+Workflows `Style` and `Tests` run on GitHub-hosted runners with Python 3.11 to 3.14, and run a pull request from a fork. Three repository variables change those defaults: `RUNS_ON` for another runner, `PYTHON_VERSIONS` for other versions or the runner's own Python, and `FORK_PULL_REQUESTS` set to `skip` to leave fork pull requests out.
+
+A repository that uses a self-hosted runner sets those variables. With none set, no file here names such a runner.
