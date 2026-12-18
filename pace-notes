@@ -314,7 +314,11 @@ def cmd_run_counts(args):
 
 
 def cmd_plan_runs(args):
-    which = {key: getattr(args, key) for key in ("stage", "runs", "under", "since") if getattr(args, key) is not None}
+    step = next((row for row in call("/api/plan") if row["id"] == args.id), None)
+    which = json.loads(step["which"]) if step and step["which"] else {}
+    if args.under is not None:
+        which.pop("under_ms", None)
+    which.update({key: getattr(args, key) for key in ("stage", "runs", "under", "since") if getattr(args, key) is not None})
     show(args, call("/api/plan/%d" % args.id, {"which": which, "who": args.by}), lambda row: print(
         "plan step %d counts %s" % (row["id"], row["which"] or "every run")))
 
