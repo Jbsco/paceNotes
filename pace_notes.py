@@ -68,7 +68,7 @@ STATUSES = ("todo", "active", "done")
 CHANGE_KINDS = ("setup", "rig")
 NOTE_KINDS = ("lesson", "goal", "note")
 SEAT_SOURCES = ("manual", "steam")
-TABLES = ("cars", "stages", "rallies", "runs", "seat", "changes", "plan", "notes")
+TABLES = ("cars", "stages", "rallies", "runs", "seat", "changes", "plan", "notes", "regimens")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cars(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, drive TEXT,
@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kin
 CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY, pos INTEGER NOT NULL, game TEXT, car INTEGER,
   title TEXT NOT NULL, drill TEXT, criterion TEXT, status TEXT NOT NULL, who TEXT, created REAL, changed REAL);
 CREATE TABLE IF NOT EXISTS dropped(ext TEXT PRIMARY KEY, at REAL);
+CREATE TABLE IF NOT EXISTS regimens(id INTEGER PRIMARY KEY, title TEXT NOT NULL, text TEXT, steps TEXT NOT NULL, who TEXT,
+  created REAL);
 CREATE TABLE IF NOT EXISTS traces(run INTEGER PRIMARY KEY, data BLOB NOT NULL, metres REAL, pauses INTEGER,
   stops INTEGER, top_kmh REAL);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
@@ -685,6 +687,63 @@ class Panel:
             "lesson": lesson["id"] if lesson else None, "who": who, "created": now, "changed": now})
         return self.row("plan", ident)
 
+    def regimen(self, ident):
+        """A regimen as title, text and steps: one that comes with the panel by its id, or one of the store by its number."""
+        shipped = next((one for one in self.library["regimens"] if one["id"] == str(ident)), None)
+        if shipped:
+            items = {item["id"]: item for item in self.library["items"]}
+            return {"title": shipped["title"], "text": shipped["text"], "steps": [
+                {"lesson": step, "title": items[step]["title"], "drill": items[step]["text"], "criterion": items[step].get("criterion")}
+                for step in shipped["steps"]]}
+        row = self.row("regimens", ident)
+        return {"title": row["title"], "text": row["text"], "steps": json.loads(row["steps"])}
+
+    def steps_of(self, steps):
+        """Steps of a regimen sent in a request, each checked, with library ids that are not known left out."""
+        if not isinstance(steps, list) or not 0 < len(steps) <= 60:
+            raise Problem("steps is not a list of 1 to 60 steps", "send steps as a list of objects with a title")
+        known, out = {item["id"] for item in self.library["items"]}, []
+        for step in steps:
+            if not isinstance(step, dict):
+                raise Problem("a step is not an object", "send each step as an object with a title")
+            out.append({"lesson": step.get("lesson") if step.get("lesson") in known else None,
+                        "title": clean(step, "title", 120, True), "drill": clean(step, "drill", 600),
+                        "criterion": clean(step, "criterion", 300)})
+        return out
+
+    def add_regimen(self, body, who):
+        if body.get("plan"):
+            rows = self.store.rows("SELECT lesson, title, drill, criterion FROM plan ORDER BY pos, id")
+            if not rows:
+                raise Problem("the plan has no steps", "add steps to the plan first, or send steps")
+            steps = [dict(row) for row in rows]
+        else:
+            steps = body.get("steps")
+        ident = self.store.insert("regimens", {"title": clean(body, "title", 120, True), "text": clean(body, "text", 600),
+                                               "steps": json.dumps(self.steps_of(steps)), "who": who, "created": time.time()})
+        return self.row("regimens", ident)
+
+    def apply_regimen(self, body, who):
+        """Adds each step of a regimen to the end of the plan, for a game and car when given."""
+        regimen = self.regimen(body.get("regimen"))
+        return [self.add_plan(dict({key: value for key, value in step.items() if value is not None},
+                                   game=body.get("game"), car=body.get("car")), who) for step in regimen["steps"]]
+
+    def export_regimen(self, ident):
+        regimen = self.regimen(ident)
+        return {"paceNotes": "regimen", "version": 1, "title": regimen["title"], "text": regimen["text"], "steps": regimen["steps"]}
+
+    def import_regimen(self, body, who):
+        doc = body.get("document")
+        if isinstance(doc, str):
+            try:
+                doc = json.loads(doc)
+            except ValueError:
+                doc = None
+        if not isinstance(doc, dict) or doc.get("paceNotes") != "regimen" or doc.get("version") != 1:
+            raise Problem("this is not a paceNotes regimen", "send document as a regimen that Export wrote")
+        return self.add_regimen({"title": doc.get("title"), "text": doc.get("text"), "steps": doc.get("steps")}, who)
+
     def set_plan(self, ident, body):
         row = self.row("plan", ident)
         if body.get("status") not in (None, ""):
@@ -1002,7 +1061,7 @@ class Panel:
                 where.append("%s = ?" % key)
                 args.append(query[key])
         order = {"cars": "game, name", "stages": "game, name", "plan": "pos, id", "seat": "start IS NULL, start DESC",
-                 }.get(table, "at DESC, id DESC")
+                 "regimens": "created DESC, id DESC"}.get(table, "at DESC, id DESC")
         sql = "SELECT * FROM %s%s ORDER BY %s" % (table, " WHERE " + " AND ".join(where) if where else "", order)
         rows = self.store.rows(sql, args)
         if query.get("limit"):
@@ -1065,7 +1124,9 @@ class Panel:
             "get": {
                 "/api/state": "every table in one document, with rev; ?rev=N answers {same: true} when nothing changed",
                 "/api/status": "address, seat time totals, who sits now, last run, active plan items",
-                "/api/library": "lessons, drills and setup lessons that come with the panel, by category and level",
+                "/api/library": "lessons, drills, setup lessons and regimens that come with the panel, by category and level",
+                "/api/regimens/ID/export": "a regimen as a document to share: one that comes with the panel by its id, or one of "
+                                           "the store by its number",
                 "/api/live": "decoded live values of each game that sent telemetry in the last 2 s",
                 "/api/live/stream": "game and hz, both optional: an event stream of one game's live values, at most "
                                     "hz a second, until that game is quiet for 3 s",
@@ -1097,6 +1158,11 @@ class Panel:
                 "/api/plan": "title, or lesson (a library id) that gives title, drill and criterion; optional game, car, drill, "
                              "criterion, status (%s)" % "/".join(STATUSES),
                 "/api/plan/ID": "status and, or, pos (1 is first)",
+                "/api/regimens": "title, and steps (a list of objects with title, and optional lesson, drill, criterion) or plan "
+                                 "(true: the plan's steps); optional text",
+                "/api/regimens/apply": "regimen (an id that comes with the panel, or a number of the store); optional game, car: "
+                                       "adds its steps to the end of the plan",
+                "/api/regimens/import": "document: a regimen that Export wrote, as an object or its text",
                 "/api/notes": "text; optional kind (%s), game, car, stage, at" % "/".join(NOTE_KINDS),
                 "/api/rallies": "game, name; optional car, at, note",
                 "/api/delete": "table, id",
@@ -1245,6 +1311,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.listing(parts[2], query))
         if len(parts) == 4 and parts[1] == "api" and parts[2] == "rallies":
             return self.answer(200, panel.rally(parts[3]))
+        if len(parts) == 5 and parts[1:3] == ["api", "regimens"] and parts[4] == "export":
+            return self.answer(200, panel.export_regimen(parts[3]))
         if len(parts) == 5 and parts[1:3] == ["api", "runs"] and parts[4] == "trace":
             return self.answer(200, panel.trace(parts[3]))
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
@@ -1272,7 +1340,10 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.split("/")
         adders = {"/api/cars": panel.add_car, "/api/stages": panel.add_stage, "/api/runs": panel.add_run,
                   "/api/seat": panel.add_seat, "/api/changes": panel.add_change, "/api/plan": panel.add_plan,
-                  "/api/notes": panel.add_note, "/api/rallies": panel.add_rally}
+                  "/api/notes": panel.add_note, "/api/rallies": panel.add_rally, "/api/regimens": panel.add_regimen,
+                  "/api/regimens/import": panel.import_regimen}
+        if path == "/api/regimens/apply":
+            return self.answer(201, panel.apply_regimen(body, who))
         if path in adders:
             return self.answer(201, adders[path](body, who))
         if path == "/api/delete":
