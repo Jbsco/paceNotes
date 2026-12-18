@@ -1816,7 +1816,7 @@ function regimenList(lib, dialog) {
     h("details", { class: "lib-top", open: true }, h("summary", { text: "Included (" + shipped.length + ")" }), h("ul", {}, shipped.map(card))),
   ];
 }
-const fmtBytes = (bytes) => (bytes == null ? "not written" : bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + " GB"
+const fmtBytes = (bytes) => (bytes == null ? "not written" : bytes === 0 ? "0 kB" : bytes >= 1e9 ? (bytes / 1e9).toFixed(2) + " GB"
   : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1e3)) + " kB");
 async function openStorage() {
   const dialog = $("#storage");
