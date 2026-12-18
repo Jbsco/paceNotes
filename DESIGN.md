@@ -163,3 +163,11 @@ This entry extends D19 and D21.
 Each titled section has a button beside its title that collapses it to that title. The Settings dialog lists every section with its place in the order and one of three states: shown, collapsed or hidden. Order, collapsed sections and hidden sections are kept by each browser.
 
 Hidden sections leave the column split of D21, and the rest are split again. A collapsed section keeps its place in its column, so collapsing one moves no other section to another column.
+
+## D23. Service runs from a system folder (2026-12-17)
+
+Service, page and command read their files from their own folder and write only under the config and state folders. They run unchanged from a checkout or from a system folder such as `/usr/lib/pace-notes`.
+
+Steam runs a game inside a container that shares the home folder and has its own `/usr`. A bridge program outside the home folder is copied into the state folder at service start, and that copy is started. A copy is made again when its source's size or time differs.
+
+A release has a `VERSION` file beside the service. Its text is in `GET /api/state` and in the page's footer. A checkout has no such file and shows no version.
