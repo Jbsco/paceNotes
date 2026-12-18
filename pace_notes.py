@@ -636,7 +636,7 @@ class Panel:
         if table == "seat" and row["source"] == "steam-rest":
             gone = "rest:%s" % row["game"]
         if table == "runs" and not gone and row["finished"]:
-            gone = "run:%s:%d:%d:%d:%d" % (row["game"], row["car"], row["stage"], row["time_ms"], row["at"])
+            gone = "run:%s:%d:%d" % (row["game"], row["time_ms"], row["at"])
         if gone:
             self.store.write("INSERT OR REPLACE INTO dropped(ext, at) VALUES(?, ?)", (gone, time.time()))
         if table == "runs":

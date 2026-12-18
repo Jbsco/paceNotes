@@ -194,6 +194,11 @@ class Importer(unittest.TestCase):
         starts = [row["start"] for row in self.panel.listing("seat", {}) if row["source"] == "steam-log"]
         self.assertEqual(starts, [day2 - 86400], "the logged session under a deleted sitting is not brought in")
         self.assertEqual(self.panel.listing("runs", {}), [], "the save record of a deleted run is not brought in")
+        for car in self.panel.listing("cars", {}):
+            self.panel.delete({"table": "cars", "id": car["id"]})
+        self.importer.save_stamp.clear()
+        self.importer.tick(time.time())
+        self.assertEqual(self.panel.listing("runs", {}), [], "nor after its car row is deleted too")
 
     def test_stage_named_by_hand_stays_separate(self):
         self.panel.add_stage({"game": "acr", "name": "Hafren North"}, "test")

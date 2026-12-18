@@ -338,10 +338,15 @@ class Importer:
                 data = fh.read()
             records, weekend = acr_records(data), acr_weekend(data)
             self.status[game["id"]] = "%d records in the save" % len(records)
+            gone = [row["ext"].split(":") for row in store.rows(
+                "SELECT ext FROM dropped WHERE ext LIKE ?", ("run:%s:%%" % game["id"],))]
             for record in records:
                 ext = "save:%s:%s:%d" % (record["stage"], record["car"], round(record["at"]))
                 if store.one("SELECT id FROM runs WHERE ext = ?", (ext,)) or \
                         store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", (ext,)):
+                    continue
+                if any(abs(int(one[-2]) - record["time_ms"]) <= 2 and abs(int(one[-1]) - record["at"]) < 43200
+                       for one in gone):
                     continue
                 named = stage_name(record["stage"])
                 stage = self.named("stages", game["id"], record["stage"], named[0],
@@ -350,11 +355,6 @@ class Importer:
                 twin = store.one("SELECT id, source FROM runs WHERE game = ? AND car = ? AND stage = ? AND "
                                  "abs(time_ms - ?) <= 2 AND abs(at - ?) < 43200",
                                  (game["id"], car, stage, record["time_ms"], record["at"]))
-                gone = [row["ext"].split(":") for row in store.rows(
-                    "SELECT ext FROM dropped WHERE ext LIKE ?", ("run:%s:%d:%d:%%" % (game["id"], car, stage),))]
-                if any(abs(int(one[4]) - record["time_ms"]) <= 2 and abs(int(one[5]) - record["at"]) < 43200
-                       for one in gone):
-                    continue
                 if twin:
                     if twin["source"] == "telemetry":
                         store.write("UPDATE runs SET splits = ?, ext = ? WHERE id = ?",
