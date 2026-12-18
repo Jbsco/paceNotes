@@ -30,6 +30,7 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   lookback [--game G] [--sitting ID]      a sitting's runs, each against the best run before it
   storage                                 where the panel keeps its data, and how large each part is
   storage limit MB                        megabytes of capture files kept; the oldest above it are removed
+  storage delete NAME... --yes            delete captures and backups kept before restores, by name
   backup [FILE] [--captures]              write a backup archive of the panel's data, with its captures if asked
   restore FILE --yes                      take a backup archive in place of the panel's data; the data before is kept
   seat add GAME MINUTES [--at TIME | --undated] [--source manual|steam] [--note TEXT]
@@ -371,6 +372,13 @@ def cmd_storage(args):
             table(caps["files"][:10], [("NAME", lambda r: r["name"]), ("GAME", lambda r: r["game"]),
                                       ("SIZE", lambda r: megabytes(r["bytes"])), ("WHEN", lambda r: when(r["at"]))])
     show(args, call("/api/storage"), text)
+
+
+def cmd_storage_delete(args):
+    if not args.yes:
+        raise Fail(3, "this deletes %d files for good" % len(args.names), "run it again with --yes")
+    show(args, call("/api/storage/delete", {"names": args.names}), lambda doc: print(
+        "%d files deleted, %s freed" % (doc["removed"]["files"], megabytes(doc["removed"]["bytes"]))))
 
 
 def cmd_storage_limit(args):
@@ -724,6 +732,7 @@ def build():
     leaf(top, "restore", cmd_restore, ("file",), (), ("yes",))
     storage = branch("storage", cmd_storage)
     leaf(storage, "limit", cmd_storage_limit, (("mb", {"type": int}),))
+    leaf(storage, "delete", cmd_storage_delete, (("names", {"nargs": "+"}),), (), ("yes",))
     leaf(stage, "cars", cmd_stage_cars, (whole,))
     leaf(stage, "splits", cmd_stage_splits, (whole,), ("car",))
     run = branch("run")
