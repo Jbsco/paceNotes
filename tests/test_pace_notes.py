@@ -58,6 +58,19 @@ def panel():
     return pace_notes.Panel(config, pace_notes.Store(":memory:"))
 
 
+class PageFiles(unittest.TestCase):
+    def test_page_is_served_as_it_was_at_start(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, _ in pace_notes.STATIC.values():
+                with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
+                    fh.write("first " + name)
+            found = pace_notes.page_files(folder)
+            with open(os.path.join(folder, "app.js"), "w", encoding="utf-8") as fh:
+                fh.write("second")
+            self.assertEqual(found["/app.js"], b"first app.js")
+            self.assertEqual(set(found), set(pace_notes.STATIC))
+
+
 class Versions(unittest.TestCase):
     def test_release_names_its_version_and_a_checkout_has_none(self):
         with tempfile.TemporaryDirectory() as folder:

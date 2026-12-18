@@ -381,6 +381,7 @@ class Panel:
         self.telemetry = None
         self.importer = None
         self.updater = None
+        self.aligned = {}
         self.started = time.time()
         self.traced = {}
 
@@ -544,6 +545,21 @@ class Panel:
             "created": time.time()})
         return self.row("changes", ident)
 
+    def adopt(self, table, game, placeholder, code, name):
+        """Gives a car or stage row known by its figures alone the code of the list entry that now names it.
+
+        A name a person gave stays. A placeholder name becomes the list's name, unless a row of that name exists.
+        """
+        row = self.store.one("SELECT * FROM %s WHERE game = ? AND code = ?" % table, (game, placeholder))
+        if not row or self.store.one("SELECT id FROM %s WHERE game = ? AND code = ?" % table, (game, code)):
+            return None
+        keep = not re.match(r"(Stage of [0-9.]+ km|Car of [0-9]+ rpm and [0-9]+ gears)$", row["name"])
+        taken = self.store.one("SELECT id FROM %s WHERE game = ? AND lower(name) = lower(?) AND id != ?" % table,
+                               (game, name, row["id"]))
+        self.store.write("UPDATE %s SET code = ?, name = ? WHERE id = ?" % table,
+                         (code, row["name"] if keep or taken else name, row["id"]))
+        return row["id"]
+
     def rename(self, table, ident, body):
         """Gives a car or a stage another name. Its runs and what telemetry knows it by stay with it."""
         row, name = self.row(table, ident), clean(body, "name", 80, True)
@@ -701,6 +717,10 @@ class Panel:
                 listed = str(self.games.get(game, {}).get("steam_app")) == DR2_APP
                 where = names_dr2.stage(sign["length"], sign.get("start_z")) if listed else None
                 model = names_dr2.car(*engine) if listed else None
+                if where:
+                    self.adopt("stages", game, "length-%d" % round(sign["length"]), "listed-" + " ".join(where), where[1])
+                if model:
+                    self.adopt("cars", game, "engine-%d-%d-%d" % engine, "listed-" + model, model)
                 stage = self.importer.named("stages", game, "listed-" + " ".join(where) if where else "length-%d" % round(sign["length"]),
                                             where[1] if where else "Stage of %.2f km" % km,
                                             {"km": round(km, 3), "location": where[0] if where else None})
@@ -758,19 +778,23 @@ class Panel:
                                (stage["id"], car["id"]))
         traced = [(run, self.trace_of(run["id"])) for run in runs]
         traced = [(run, found[0]) for run, found in traced if found]
-        parts = recorder.stretches([rows for _, rows in traced])
         done = [(run, rows) for run, rows in traced if run["finished"]]
         best = min(done, key=lambda pair: pair[0]["time_ms"]) if done else None
+        key = (best[0]["id"] if best else None, tuple(run["id"] for run, _ in traced))
+        if self.aligned.get((stage["id"], car["id"]), (None,))[0] != key:
+            placed = traced
+            if best and all(len(row) >= 10 for _, rows in traced for row in rows):
+                placed = [(run, [[mark, row[1]] for mark, row in zip(recorder.along(rows, best[1]), rows)]) for run, rows in traced]
+            self.aligned[(stage["id"], car["id"])] = (key, placed)
+        placed = self.aligned[(stage["id"], car["id"])][1]
+        parts = recorder.stretches([rows for _, rows in placed])
         gain = None
         if parts and best:
-            edge, total = parts[-1]["to"], sum(part["best"] for part in parts)
-
-            def beyond(rows):
-                return rows[-1][1] - recorder.clock_at(rows, [row[0] for row in rows], edge)
-            tails = [beyond(rows) for _, rows in done if rows[-1][0] >= edge]
-            if best[1][-1][0] >= edge:
-                mine = recorder.clock_at(best[1], [row[0] for row in best[1]], edge) - best[1][0][1] + beyond(best[1])
-                gain = max(0, round(1000 * (mine - total - min(tails))))
+            mine = next(rows for run, rows in placed if run["id"] == best[0]["id"])
+            marks = [row[0] for row in mine]
+            gain = round(1000 * sum(recorder.clock_at(mine, marks, part["to"]) - recorder.clock_at(mine, marks, part["from"]) - part["best"]
+                                    for part in parts if part["best"] is not None and marks[0] <= part["from"] + 10 and marks[-1] >= part["to"] - 10))
+            gain = max(0, gain)
         return {"stage": stage["id"], "car": car["id"], "runs": len(traced), "finished": len(done),
                 "size": recorder.STRETCH_M, "best_ms": best[0]["time_ms"] if best else None,
                 "best_run": best[0]["id"] if best else None, "gain_ms": gain, "stretches": parts}
@@ -1055,9 +1079,7 @@ class Handler(BaseHTTPRequestHandler):
         query = {key: values[-1] for key, values in parse_qs(url.query).items()}
         path = url.path.rstrip("/") or "/"
         if path in STATIC:
-            name, kind = STATIC[path]
-            with open(os.path.join(HERE, name), "rb") as fh:
-                return self.answer(200, raw=fh.read(), kind=kind)
+            return self.answer(200, raw=self.server.page_files[path], kind=STATIC[path][1])
         if path == "/api":
             return self.answer(200, panel.describe())
         if path == "/api/state":
@@ -1135,12 +1157,22 @@ class Handler(BaseHTTPRequestHandler):
         raise Problem("no such address: %s" % path, "GET /api lists every address", 404)
 
 
+def page_files(here=HERE):
+    """The page's files as they are at start, so a running service and the page it serves are one version."""
+    found = {}
+    for path, (name, _) in STATIC.items():
+        with open(os.path.join(here, name), "rb") as fh:
+            found[path] = fh.read()
+    return found
+
+
 def serve(config, db_path, timing_path, watch=True):
     store = Store(db_path)
     panel = Panel(config, store, timing_path)
     server = ThreadingHTTPServer(("127.0.0.1", config["port"]), Handler)
     server.daemon_threads = True
     server.panel = panel
+    server.page_files = page_files()
     if watch:
         watcher = Watcher(store, config["games"], panel.timing)
         threading.Thread(target=watcher.run, daemon=True).start()

@@ -74,9 +74,9 @@ def read_capture(path):
 class Listener(threading.Thread):
     """Receives one game's datagrams on a loopback port."""
 
-    def __init__(self, game, port, capture=None, heard=None):
+    def __init__(self, game, port, capture=None, heard=None, idle=None):
         super().__init__(daemon=True)
-        self.game, self.port, self.capture, self.heard = game, port, capture, heard
+        self.game, self.port, self.capture, self.heard, self.idle = game, port, capture, heard, idle
         self.packets = self.bytes = self.faults = 0
         self.last = None
         self.recent = collections.deque(maxlen=4096)
@@ -96,6 +96,7 @@ class Listener(threading.Thread):
                 data, _ = self.sock.recvfrom(65535)
             except socket.timeout:
                 self.guard(lambda: self.capture and self.capture.rest(time.time()))
+                self.guard(lambda: self.idle and self.idle(self.game, time.time()))
                 continue
             except OSError:
                 return
@@ -278,12 +279,14 @@ class Telemetry:
         folder = os.path.join(state, "captures") if state else None
         self.listeners, self.bridges, self.kinds = {}, {}, {}
         self.followers, self.pages, self.sink, self.folder = {}, {}, None, folder
+        self.names, self.looked = {}, {}
         for game in config["games"]:
             want = game.get("telemetry")
             if not want:
                 continue
             capture = Capture(folder, game["id"], options.get("keep_mb", 2000)) if folder and options.get("capture") else None
-            self.listeners[game["id"]] = Listener(game["id"], want["port"], capture, self.heard)
+            self.listeners[game["id"]] = Listener(game["id"], want["port"], capture, self.heard, self.quiet)
+            self.names[game["id"]] = game.get("processes", [])
             self.kinds[game["id"]] = want.get("kind")
             if want.get("kind") == "udp":
                 self.followers[game["id"]] = recorder.LapFollower()
@@ -332,6 +335,22 @@ class Telemetry:
         ended = followers[game].feed(now, reading) if reading else None
         if ended and sink:
             sink(game, ended)
+
+    def quiet(self, game, now, find=None):
+        """Ends a game's open run when its datagrams stopped: after 15 s once the game is closed, else after 10 min."""
+        follower, listener = self.followers.get(game), self.listeners.get(game)
+        if follower is None or follower.run is None or listener is None or listener.last is None:
+            return None
+        silent = now - listener.last
+        if silent < 15.0 or (silent < 600.0 and now - self.looked.get(game, 0.0) < 5.0):
+            return None
+        self.looked[game] = now
+        if silent < 600.0 and (find or find_process)(self.names.get(game, [])) is not None:
+            return None
+        ended = follower.expire(now, 15.0)
+        if ended and self.sink:
+            self.sink(game, ended)
+        return ended
 
     def replay(self, game, name):
         """Feeds one kept capture through a fresh follower. Returns the runs that ended in it, or None."""

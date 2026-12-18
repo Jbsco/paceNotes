@@ -167,16 +167,23 @@ class Updater:
             if moved.returncode:
                 raise Refused("git merge --ff-only failed: " + last_line(moved.stderr, ""), "update the checkout by hand", 500)
             sources = sorted(name for name in os.listdir(self.here) if name.endswith(".py")) + ["pace-notes"]
-            compiled = subprocess.run([sys.executable, "-c", "import sys\nfor f in sys.argv[1:]:\n    compile(open(f).read(), f, 'exec')"]
-                                      + sources, cwd=self.here, capture_output=True, text=True, timeout=60)
-            if compiled.returncode:
+            try:
+                compiled = subprocess.run([sys.executable, "-c", "import sys\nfor f in sys.argv[1:]:\n    compile(open(f).read(), f, 'exec')"]
+                                          + sources, cwd=self.here, capture_output=True, text=True, timeout=60)
+                why = last_line(compiled.stderr, "") if compiled.returncode else ""
+            except (OSError, subprocess.SubprocessError) as error:
+                why = "%s: %s" % (type(error).__name__, error)
+            if why:
                 git(self.here, "reset", "--keep", "--quiet", old)
-                raise Refused("the new code does not compile, so the checkout is back where it was: "
-                              + last_line(compiled.stderr, ""), "nothing restarted; report it", 500)
+                raise Refused("the new code does not compile, so the checkout is back where it was: " + why,
+                              "nothing restarted; report it", 500)
             if shutil.which("zig") and git(self.here, "diff", "--quiet", old, commit, "--", "bridge").returncode:
-                built = subprocess.run(["bash", os.path.join(self.here, "bridge", "build.sh")], capture_output=True, text=True, timeout=300)
-                if built.returncode:
-                    print("update: bridge did not build: " + last_line(built.stderr, ""), file=sys.stderr)
+                try:
+                    built = subprocess.run(["bash", os.path.join(self.here, "bridge", "build.sh")], capture_output=True, text=True, timeout=300)
+                    if built.returncode:
+                        print("update: bridge did not build: " + last_line(built.stderr, ""), file=sys.stderr)
+                except (OSError, subprocess.SubprocessError) as error:
+                    print("update: bridge did not build: %s" % error, file=sys.stderr)
             offered = found["to"]
             with self.lock:
                 self.found = dict(self.found, to="", commit="", behind=0, blocked="", command="")
@@ -204,12 +211,14 @@ class Updater:
         pause(20)
         last = None
         while True:
-            every = hours() * 3600
-            if every > 0 and (last is None or time.time() - last >= every):
-                last = time.time()
-                self.check()
             try:
+                every = hours() * 3600
+                if every > 0 and (last is None or time.time() - last >= every):
+                    last = time.time()
+                    self.check()
                 self.settle()
-            except OSError as error:
-                print("update: %s" % error, file=sys.stderr)
+            except Exception as error:
+                with self.lock:
+                    self.found = dict(self.found, error="%s: %s" % (type(error).__name__, error))
+                print("update: %s: %s" % (type(error).__name__, error), file=sys.stderr)
             pause(30)

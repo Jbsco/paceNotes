@@ -38,9 +38,18 @@ class Follower:
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
                 "trace": run["trace"]}
 
+    def expire(self, now, quiet_s):
+        """Ends an open run as not finished when no reading came for quiet_s seconds."""
+        run = self.run
+        if run is None or now - run.get("seen", run["changed"]) < quiet_s:
+            return None
+        return self.close(False)
+
     def feed(self, now, reading):
         clock = reading.get("stage_time")
         run = self.run
+        if run is not None:
+            run["seen"] = now
         if run is None:
             if clock is None or clock <= 0:
                 self.done = False
@@ -110,13 +119,23 @@ class LapFollower(Follower):
 
     by_distance = True
 
+    SIGNATURE = ("length", "max_rpm", "idle_rpm", "gears")
+
     def feed(self, now, reading):
         clock, done, run = reading.get("stage_time"), reading.get("finished_s"), self.run
+        if (reading.get("laps") or 0) > 1:
+            return self.close(False) if run else None
+        if run is not None and reading.get("length") and any(
+                abs((reading.get(key) or 0) - (run["signature"].get(key) or 0)) > (0.5 if key == "gears" else 1.0)
+                for key in self.SIGNATURE):
+            ended = self.close(False)
+            self.feed(now, reading)
+            return ended
         if run is None:
             if reading.get("length") and clock is not None and not done:
                 self.begin(now, reading)
                 self.run.update(penalty=0.0, seen=now, shown=None, start=now - clock, signature={
-                    key: reading.get(key) for key in ("length", "max_rpm", "idle_rpm", "gears")})
+                    key: reading.get(key) for key in self.SIGNATURE})
                 self.run["signature"]["start_z"] = (reading.get("position") or (None, None, None))[2]
             return None
         if done:
@@ -189,20 +208,42 @@ def sections(trace, other, size=SECTION_M):
     return out
 
 
-def stretches(traces, size=STRETCH_M):
-    """Seconds through each stretch of a stage over several traces: the best, the median, and how many traces reach it."""
+def along(trace, reference, behind=10, ahead=60):
+    """Distance along a reference trace's path for each row of a trace, by nearest point of that path.
+
+    Never decreases, so time spent going back counts where it happened. Rows need x and z, as positions 8 and 9.
+    """
+    path = [(row[8], row[9], row[0]) for row in reference]
+    at, out, most = None, [], 0.0
+    for row in trace:
+        span = range(len(path)) if at is None else range(max(0, at - behind), min(len(path), at + ahead))
+        at = min(span, key=lambda j: (path[j][0] - row[8]) ** 2 + (path[j][1] - row[9]) ** 2)
+        most = max(most, path[at][2])
+        out.append(most)
+    return out
+
+
+def stretches(traces, size=STRETCH_M, edge=2 * SAMPLE_M):
+    """Seconds through each stretch of a stage over several traces: the best, the median, and how many traces cover it.
+
+    Each trace is a list of [metres, clock] rows. A trace counts for a stretch it covers from start to end. A stretch
+    that fewer than two traces cover has no best and no median.
+    """
     lists = [(rows, [row[0] for row in rows]) for rows in traces if rows and len(rows) > 1]
-    out, start = [], 0.0
-    while True:
+    end, out, start = max((marks[-1] for _, marks in lists), default=0.0), [], 0.0
+    while start + size <= end + edge:
         stop = start + size
-        times = sorted(clock_at(rows, marks, stop) - clock_at(rows, marks, start) for rows, marks in lists if marks[-1] >= stop)
-        if len(times) < 2:
-            return out
-        middle = len(times) // 2
-        typical = times[middle] if len(times) % 2 else (times[middle - 1] + times[middle]) / 2
-        out.append({"from": round(start), "to": round(stop), "best": round(times[0], 3), "typical": round(typical, 3),
-                    "runs": len(times)})
+        times = sorted(clock_at(rows, marks, stop) - clock_at(rows, marks, start) for rows, marks in lists
+                       if marks[0] <= start + edge and marks[-1] >= stop - edge)
+        part = {"from": round(start), "to": round(stop), "best": None, "typical": None, "runs": len(times)}
+        if len(times) >= 2:
+            middle = len(times) // 2
+            part.update(best=round(times[0], 3), typical=round(times[middle] if len(times) % 2 else (times[middle - 1] + times[middle]) / 2, 3))
+        out.append(part)
         start = stop
+    while out and out[-1]["best"] is None:
+        out.pop()
+    return out
 
 
 def pack(trace):

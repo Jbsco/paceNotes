@@ -242,6 +242,29 @@ class UdpRuns(unittest.TestCase):
         self.assertGreater(len(run["trace"]), 150)
 
 
+class Quiet(unittest.TestCase):
+    def test_open_run_ends_when_its_game_stops_sending(self):
+        config = pace_notes.load_config(os.devnull + ".none")
+        tel = telemetry.Telemetry(config, None, os.devnull)
+        self.addCleanup(lambda: [listener.sock.close() for listener in tel.listeners.values()])
+        got = []
+        tel.sink = lambda game, run: got.append((game, run))
+        follower, listener = tel.followers["dr2"], tel.listeners["dr2"]
+        follower.feed(1000.0, {"stage_time": 0.0, "distance": 0.0, "length": 3000.0, "finished_s": None, "speed_kmh": 0.0, "rpm": 900,
+                               "throttle": 0.0, "brake": 0.0, "steer": 0.0, "gear": "1", "position": (0.0, 0.0, 0.0),
+                               "max_rpm": 7000.0, "idle_rpm": 800.0, "gears": 4, "laps": 1})
+        listener.last = 1000.0
+        running = lambda names: 4242
+        closed = lambda names: None
+        self.assertIsNone(tel.quiet("dr2", 1010.0, closed), "a short silence keeps the run")
+        self.assertIsNone(tel.quiet("dr2", 1100.0, running), "a running game keeps its run for 10 min")
+        self.assertIsNone(tel.quiet("dr2", 1102.0, closed), "the game is looked for at most once in 5 s")
+        self.assertEqual(tel.quiet("dr2", 1106.0, closed)["finished"], False)
+        self.assertEqual(len(got), 1)
+        self.assertIsNone(follower.run)
+        self.assertIsNone(tel.quiet("dr2", 1200.0, closed))
+
+
 class SharedCopies(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
