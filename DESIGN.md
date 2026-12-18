@@ -510,3 +510,7 @@ Each telemetry run now keeps the place from shared memory (D58). Runs that a sav
 For a run that no save record names, a place confirmed on one stage gives that stage. A course that matches several stages is narrowed to those its place was confirmed on. The save's last stage is passed over when confirmed runs put it at other places only, and the run goes to a placeholder for its place. A place shared by layouts gives no stage by itself.
 
 Reading a kept capture again fills the place of a run that has none, so earlier runs become evidence.
+
+## D60. Restart at zero (2026-12-18)
+
+A restart of the same stage set the game's clock from 42.785 s back to 0.000. The follower closed the run as not finished and opened another at once, at zero. That clock stood still with the engine running, which reads as a finish, and a finished run of 0:00.000 was logged. A restart now opens no run until the clock moves above zero.

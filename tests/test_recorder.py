@@ -92,6 +92,16 @@ class Followers(unittest.TestCase):
         self.assertEqual([(r["finished"], r["time_ms"]) for r in ended], [(False, 50000)])
         self.assertAlmostEqual(f.run["clock"], 5.0, places=2)
 
+    def test_clock_back_at_zero_is_no_run(self):
+        f = recorder.Follower()
+        now, clock, x, _ = drive(f, 0.0, 0.0, 40)
+        out = f.feed(now + 0.05, reading(0.0, speed=0.0))
+        self.assertEqual((out["finished"], out["time_ms"], f.run), (False, 40000, None))
+        now, _, _, ended = drive(f, now + 0.05, 0.0, 5, speed=0.0, running=False)
+        self.assertEqual((ended, f.run), ([], None), "a clock held at zero after a restart finishes nothing")
+        now, clock, x, ended = drive(f, now, 0.0, 2)
+        self.assertIsNotNone(f.run, "the run starts once the clock moves")
+
     def test_stop_counted_once(self):
         f = recorder.Follower()
         now, clock, x, _ = drive(f, 0.0, 0.0, 10)

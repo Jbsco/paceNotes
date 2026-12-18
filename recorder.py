@@ -68,7 +68,8 @@ class Follower:
             return self.close(False)
         if clock < run["clock"] - 1.0:
             ended = self.close(False)
-            self.begin(now, reading)
+            if clock > 0:
+                self.begin(now, reading)
             return ended
         alive = reading["rpm"] > 0
         if not alive:
