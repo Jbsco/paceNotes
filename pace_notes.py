@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """paceNotes service: store, seat time watch and HTTP API on the loopback address."""
+import collections
 import datetime
 import glob
 import gzip
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind 
 CAPTURE_NAME = re.compile(r"^[a-z0-9_]+-\d{8}-\d{6}\.pncap\.gz$")
 KEPT_NAME = re.compile(r"^pace-notes-before-restore-\d{8}-\d{6}\.tar\.gz$")
 KEEP_MB = (10, 1000000)
+TRACES_HELD = 48
 BACKUP_FILES = ("manifest.json", "pace-notes.db", "timing.json", "storage.json", "config.json")
 BACKUP_MAX = 20 * 1000 ** 3
 
@@ -464,9 +466,9 @@ class Panel:
         self.telemetry = None
         self.importer = None
         self.updater = None
-        self.aligned = {}
+        self.aligned = collections.OrderedDict()
         self.started = time.time()
-        self.traced = {}
+        self.traced = collections.OrderedDict()
         self.costed = {}
 
     def game(self, body, required=True):
@@ -1146,16 +1148,20 @@ class Panel:
         return found.pop() if len(found) == 1 else None
 
     def trace_of(self, run):
-        """A run's trace rows with their figures and its incident marks, kept after its first read, or None."""
-        if run not in self.traced:
-            found = self.store.one("SELECT * FROM traces WHERE run = ?", (run,))
-            if not found:
-                return None
-            rows = recorder.unpack(found["data"])
-            figures = {"metres": found["metres"], "pauses": found["pauses"], "stops": found["stops"],
-                       "top_kmh": found["top_kmh"]}
-            figures.update(recorder.measures(rows) or {})
-            self.traced[run] = (rows, figures, json.loads(found["incidents"]) if found["incidents"] else [])
+        """A run's trace rows with their figures and its incident marks, or None. The latest 48 read stay in memory."""
+        if run in self.traced:
+            self.traced.move_to_end(run)
+            return self.traced[run]
+        found = self.store.one("SELECT * FROM traces WHERE run = ?", (run,))
+        if not found:
+            return None
+        rows = recorder.unpack(found["data"])
+        figures = {"metres": found["metres"], "pauses": found["pauses"], "stops": found["stops"],
+                   "top_kmh": found["top_kmh"]}
+        figures.update(recorder.measures(rows) or {})
+        self.traced[run] = (rows, figures, json.loads(found["incidents"]) if found["incidents"] else [])
+        while len(self.traced) > TRACES_HELD:
+            self.traced.popitem(last=False)
         return self.traced[run]
 
     def marked(self):
@@ -1215,6 +1221,9 @@ class Panel:
                 placed = [(run, [[mark, row[1], row[10] if len(row) > 10 else None] for mark, row in zip(recorder.along(rows, best[1]), rows)])
                           for run, rows in traced]
             self.aligned[(stage["id"], car["id"])] = (key, placed)
+            while len(self.aligned) > 4:
+                self.aligned.popitem(last=False)
+        self.aligned.move_to_end((stage["id"], car["id"]))
         placed = self.aligned[(stage["id"], car["id"])][1]
         parts = recorder.stretches([rows for _, rows in placed])
         for part in parts:

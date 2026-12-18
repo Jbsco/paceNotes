@@ -490,6 +490,14 @@ class Records(unittest.TestCase):
         self.assertEqual(again.state()["traced"][slow]["lost_s"], 10.0)
         self.assertEqual(len(again.traced), 0, "a service started again reads costs kept with the trace, and unpacks no trace")
 
+    def test_traces_held_in_memory_are_few(self):
+        held, pace_notes.TRACES_HELD = pace_notes.TRACES_HELD, 2
+        self.addCleanup(setattr, pace_notes, "TRACES_HELD", held)
+        runs = [self.panel.record("acr", dict(self.ended(time_ms=75000 + n, start=self.start + 900 * n), trace=straight())) for n in range(3)]
+        for run in runs + runs[:1]:
+            self.assertEqual(len(self.panel.trace_of(run)[0]), 301)
+        self.assertEqual(list(self.panel.traced), [runs[2], runs[0]], "the latest read stay, the oldest goes")
+
     def test_splits_from_telemetry_kept(self):
         listed = {"length": 7777.0, "max_rpm": 7000.0, "idle_rpm": 800.0, "gears": 4, "start_z": 1.0}
         ended = dict(self.ended(time_ms=300000, start=self.start - 9000), penalty_ms=0, shown_ms=300000, signature=listed)
