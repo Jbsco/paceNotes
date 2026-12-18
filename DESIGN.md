@@ -356,3 +356,11 @@ A plan step's calendar showed every run of its car. It now shows the runs its se
 A step from the library counts runs from when it was added, so its calendar shows practice for that step alone. Library items where a clean or finished run is the point say so in their own `which`, and the step takes it. A regimen keeps each step's setting without its stage, since stage numbers belong to one panel.
 
 The page picks the runs from its state, so a change shows at once on every device. The Runs button on each step edits it, and `pace-notes plan runs` and `POST /api/plan/ID` with `which` do the same.
+
+## D44. A library a person arranges (2026-12-18)
+
+Items of a person's own are kept in table `lessons`, with the fields of a shipped item, and served as items with id `own-N`. A person edits and deletes only their own. Shipped items stay as `library.json` has them, so a release can change their text.
+
+Table `placements` keeps, for any item, another category and subcategory, and whether it is hidden. `GET /api/library` gives each item in the category it shows in, marked `moved` or `hidden`. Moving an item back with empty names removes its new category. A hidden item keeps its place, and the page leaves it out until its Hidden box is ticked.
+
+Plan steps and regimens take `own-N` ids as they take shipped ones. A regimen exported with an item of a person's own keeps its text, and a panel that does not know that id keeps the step without it.
