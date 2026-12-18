@@ -48,8 +48,9 @@ def build(out, version="", repository="", now=None):
                 files["heat-%d-%d" % (stage, car)] = panel.heat({"stage": stage, "car": car})
         latest = max((run for run in runs.values() if str(run["id"]) in state["traced"] or run["id"] in state["traced"]),
                      key=lambda run: run["at"])
+        rows = files["trace-%s" % latest["id"]]["rows"]
         files["live"] = {"about": {"game": "acr", "status": "live", "max_rpm": 6500, "decoded": True}, "rate": 100,
-                         "rows": sample.drive(files["trace-%s" % latest["id"]]["rows"], rate=100)}
+                         "before": sample.driven(rows), "rows": sample.drive(rows, rate=100)}
         store.db.close()
     for name, doc in files.items():
         with open(os.path.join(out, "data", name + ".json"), "w", encoding="utf-8") as fh:

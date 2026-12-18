@@ -94,6 +94,7 @@ class Demos(unittest.TestCase):
             self.assertEqual((live["rate"], live["about"]["game"], len(rows)), (100, "acr", 6000))
             self.assertTrue(all(len(row) == 10 and 0 <= row[7] <= 1 and row[2] > 0 and 0 <= row[3] <= 1 and 0 <= row[4] <= 1
                                 for row in rows))
+            self.assertGreater(len(live["before"]), 100, "course driven before the drive starts")
             self.assertLess(max(abs(b[8] - a[8]) + abs(b[9] - a[9]) for a, b in zip(rows, rows[1:])), 3, "place has no step")
             self.assertTrue(all(abs(b[0] - a[0] - 10.0) < 0.01 and b[6] > a[6] for a, b in zip(rows, rows[1:])),
                             "a reading each 10 ms, with a clock that runs")

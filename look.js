@@ -65,6 +65,7 @@
       "--glow": look.glow, "--good": seen.good, "--bad": seen.bad, "--live-good": strip.good, "--live-bad": strip.bad,
     };
     tone.heat.forEach((colour, i) => { colours["--heat-" + (i + 1)] = colour; });
+    look.dark.heat.forEach((colour, i) => { colours["--live-heat-" + (i + 1)] = colour; });
     look.stripes.forEach((colour, i) => { colours["--stripe-" + (i + 1)] = colour; });
     for (const [name, colour] of Object.entries(colours)) root.style.setProperty(name, colour);
   }
