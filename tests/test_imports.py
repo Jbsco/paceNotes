@@ -179,6 +179,15 @@ class Importer(unittest.TestCase):
         self.importer.tick(time.time())
         self.assertEqual([row for row in self.panel.listing("seat", {}) if row["source"] == "steam-rest"], [])
 
+    def test_row_named_by_hand_takes_its_code(self):
+        typed = self.panel.add_stage({"game": "acr", "name": "Hafren North (cut 1, forward)"}, "test")["id"]
+        found = self.importer.named("stages", "acr", "WelesS3HafrenNorthCut1Forward", "Hafren North (cut 1, forward)", {})
+        self.assertEqual(found, typed, "a stage a person entered under the save's name is that stage")
+        self.assertEqual(self.panel.row("stages", typed)["code"], "WelesS3HafrenNorthCut1Forward")
+        other = self.importer.named("stages", "acr", "WelesS3HafrenNorthCut1Other", "Hafren North (cut 1, forward)", {})
+        self.assertEqual(self.panel.row("stages", other)["name"], "Hafren North (cut 1, forward) [WelesS3HafrenNorthCut1Other]",
+                         "a row that has another code keeps its own")
+
     def test_rows_deleted_by_hand_stay_deleted(self):
         day2 = time.mktime(time.strptime("2026-01-02 10:00:00", "%Y-%m-%d %H:%M:%S"))
         mine = self.panel.add_seat({"game": "acr", "minutes": 5, "at": day2 + 300}, "test")

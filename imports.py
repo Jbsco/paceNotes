@@ -406,7 +406,10 @@ class Importer:
                 store.write("UPDATE seat SET seconds = ? WHERE id = ?", (rest, row["id"]))
 
     def named(self, table, game, code, display, extra):
-        """The car or stage row for a game's code, matched by code, then by name, else added."""
+        """The car or stage row for a game's code, matched by code, then by name, else added.
+
+        A row a person named without a code takes the code where its name is the name the code reads as.
+        """
         store = self.panel.store
         row = store.one("SELECT * FROM %s WHERE game = ? AND code = ?" % table, (game, code))
         if row:
@@ -417,7 +420,11 @@ class Importer:
                 store.write("UPDATE %s SET code = ? WHERE id = ?" % table, (code, row["id"]))
                 return row["id"]
         name = display
-        if store.one("SELECT id FROM %s WHERE game = ? AND lower(name) = lower(?)" % table, (game, name)):
+        same = store.one("SELECT id, code FROM %s WHERE game = ? AND lower(name) = lower(?)" % table, (game, name))
+        if same and same["code"] is None:
+            store.write("UPDATE %s SET code = ? WHERE id = ?" % table, (code, same["id"]))
+            return same["id"]
+        if same:
             name = "%s [%s]" % (display, code)
         values = {"game": game, "name": name, "code": code, "who": "import", "created": time.time()}
         values.update(extra)
