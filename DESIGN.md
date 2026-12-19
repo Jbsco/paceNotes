@@ -539,3 +539,9 @@ A finished telemetry run is the same run as another only when the two start with
 
 A stage typed on the page has no code. When the save later named that stage, its name was taken, so the panel added a second row under the name and code. A row without a code now takes the code where its name is the one the code reads as.
 
+## D65. Placeholder runs moved once their place is confirmed (2026-12-18)
+
+A run left after 33 s went to "Unknown stage at Wales Fedw Fain", since no confirmed run had that place yet. A minute later a finished run on Hafren North (cut 1, reverse), joined by its save record, confirmed the place.
+
+After each logged run and each changed save, every placeholder still under its own name is checked. Where confirmed runs put its place on one stage, its runs and notes move to that stage and the empty placeholder is deleted. A placeholder a person renamed stays, since that name is a choice, and so does one whose place confirmed runs put on two stages.
+
