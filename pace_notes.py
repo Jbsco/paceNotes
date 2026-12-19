@@ -1141,6 +1141,7 @@ class Panel:
         elif marks is not None and store.one("SELECT run FROM traces WHERE run = ? AND incidents IS NULL", (run,)):
             store.write("UPDATE traces SET incidents = ? WHERE run = ?", (marks, run))
             self.traced.pop(run, None)
+        self.settle_places(game)
         return run
 
     def car_named(self, game, name):
@@ -1175,6 +1176,28 @@ class Panel:
             if seen and place not in seen:
                 return self.place_stage(game, place)
         return last
+
+    def settle_places(self, game):
+        """Moves runs and notes off each place's placeholder stage once confirmed runs put that place on one stage.
+
+        A placeholder a person renamed stays as it is. A placeholder left empty is deleted. Returns the stages settled.
+        """
+        settled = []
+        for row in self.store.rows("SELECT id, name, code FROM stages WHERE game = ? AND code LIKE 'place-%'", (game,)):
+            place = row["code"][len("place-"):]
+            if row["name"] != "Unknown stage at " + place:
+                continue
+            known = self.place_stages(game, place) - {row["id"]}
+            if len(known) != 1:
+                continue
+            target = known.pop()
+            self.store.write("UPDATE runs SET stage = ? WHERE stage = ?", (target, row["id"]))
+            self.store.write("UPDATE notes SET stage = ? WHERE stage = ?", (target, row["id"]))
+            self.store.write("DELETE FROM stages WHERE id = ?", (row["id"],))
+            settled.append((row["id"], target))
+        if settled:
+            self.costed.clear()
+        return settled
 
     def place_stages(self, game, place):
         """Stages of runs at a place that a save record confirmed or a person entered."""

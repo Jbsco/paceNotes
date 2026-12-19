@@ -692,6 +692,36 @@ class Records(unittest.TestCase):
         unnamed = dict(self.ended(finished=False, time_ms=134017, start=self.start + 18000), names=("Mini Cooper S 1275", None))
         self.assertEqual(self.stage_of(unnamed), north, "a run with no place keeps the save's last choice")
 
+    def test_placeholder_runs_move_once_their_place_is_confirmed(self):
+        left = dict(self.ended(finished=False, time_ms=134017), names=("Mini Cooper S 1275", "Wales Fedw Fain"))
+        north = self.panel.importer.selection("acr")[1]
+        self.confirmed(north, "Wales Banc Gwyn")
+        early = self.panel.row("runs", self.panel.record("acr", left))
+        placeholder = early["stage"]
+        self.assertEqual(self.panel.row("stages", placeholder)["name"], "Unknown stage at Wales Fedw Fain")
+        self.panel.add_note({"game": "acr", "kind": "note", "text": "Tight left at the bridge", "stage": placeholder}, "t")
+        reverse = self.stage_row("Hafren North (cut 1, reverse)")
+        self.confirmed(reverse, "Wales Fedw Fain", at=self.start + 60)
+        self.panel.record("acr", dict(self.ended(start=self.start + 9000), names=("Mini Cooper S 1275", "Wales Banc Gwyn")))
+        self.assertEqual(self.panel.row("runs", early["id"])["stage"], reverse, "the run left early joins the confirmed stage")
+        self.assertEqual([note["stage"] for note in self.panel.listing("notes", {})], [reverse])
+        self.assertIsNone(self.panel.store.one("SELECT id FROM stages WHERE id = ?", (placeholder,)), "and the empty placeholder goes")
+
+    def test_renamed_or_shared_placeholder_stays(self):
+        north = self.panel.importer.selection("acr")[1]
+        self.confirmed(north, "Wales Banc Gwyn")
+        named = self.panel.row("runs", self.panel.record("acr", dict(self.ended(finished=False, time_ms=134017),
+                                                                      names=("Mini Cooper S 1275", "Wales Ospreys"))))
+        self.panel.rename("stages", named["stage"], {"name": "Ospreys my way"})
+        shared = self.panel.row("runs", self.panel.record("acr", dict(self.ended(finished=False, time_ms=134017, start=self.start + 9000),
+                                                                       names=("Mini Cooper S 1275", "Wales Shared"))))
+        self.confirmed(self.stage_row("Ospreys stage"), "Wales Ospreys", at=self.start + 60)
+        for name in ("Shared one", "Shared two"):
+            self.confirmed(self.stage_row(name), "Wales Shared", at=self.start + 120)
+        self.assertEqual(self.panel.settle_places("acr"), [])
+        self.assertEqual(self.panel.row("runs", named["id"])["stage"], named["stage"], "a name a person gave stays")
+        self.assertEqual(self.panel.row("runs", shared["id"])["stage"], shared["stage"], "a place on two stages names neither")
+
     def test_shared_place_narrowed_by_course(self):
         path = [[m * 5.0, m * 0.2, 90.0, 0.5, 0.0, 0.0, "3", 5000, -968.5 + m * 2.0, 934.9 - m * 3.0] for m in range(1001)]
         first, second, third = (self.stage_row(name) for name in ("Stage one", "Stage two", "Stage three"))

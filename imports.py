@@ -486,6 +486,7 @@ class Importer:
                 self.weekend(game["id"], weekend, now)
             else:
                 self.last_leg(game["id"])
+            self.panel.settle_places(game["id"])
             self.save_stamp[game["id"]] = stamp
         return added
 
