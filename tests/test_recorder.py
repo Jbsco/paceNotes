@@ -102,6 +102,19 @@ class Followers(unittest.TestCase):
         now, clock, x, ended = drive(f, now, 0.0, 2)
         self.assertIsNotNone(f.run, "the run starts once the clock moves")
 
+    def test_laps_of_a_circuit(self):
+        f = recorder.Follower()
+        now, clock, x, _ = drive(f, 0.0, 0.0, 60)
+        now, clock, x, ended = drive(f, now, 0.0, 58, x=x)
+        self.assertEqual([(run["finished"], run["time_ms"], run["lap"]) for run in ended], [(True, 60000, 1)],
+                         "a clock back near zero with the car going on is a lap, not a restart")
+        now, clock, x, ended = drive(f, now, 0.0, 5, x=x)
+        self.assertEqual([(run["finished"], run["time_ms"], run["lap"]) for run in ended], [(True, 58000, 2)])
+        self.assertEqual(f.run["lap"], 3)
+        now, clock, x, ended = drive(f, now, 0.0, 2)
+        self.assertEqual([(run["finished"], run["lap"]) for run in ended], [(False, 3)], "a restart at the start ends a lap unfinished")
+        self.assertNotIn("lap", f.run)
+
     def test_stop_counted_once(self):
         f = recorder.Follower()
         now, clock, x, _ = drive(f, 0.0, 0.0, 10)
@@ -569,6 +582,14 @@ class Records(unittest.TestCase):
         self.assertEqual(self.panel.row("runs", self.panel.record("acr", self.ended()))["step"], step["id"])
         old = self.panel.record("acr", self.ended(start=self.start + 9000), "acr-1.pncap.gz")
         self.assertIsNone(self.panel.row("runs", old)["step"], "a run read back from a capture was driven before")
+
+    def test_laps_of_almost_one_time_are_each_kept(self):
+        first = self.panel.record("acr", dict(self.ended(time_ms=58705), lap=1))
+        second = self.panel.record("acr", dict(self.ended(time_ms=58706, start=self.start + 57 + 59), lap=2))
+        self.assertNotEqual(first, second, "a lap a minute later is no second reading of the first")
+        self.assertEqual([self.panel.row("runs", run)["note"] for run in (first, second)], ["Lap 1.", "Lap 2."])
+        self.assertEqual(self.panel.record("acr", dict(self.ended(time_ms=58705), lap=1), "acr-1.pncap.gz"), first,
+                         "a lap read back from its capture is the same run")
 
     def test_left_stage(self):
         self.assertIsNone(self.panel.record("acr", self.ended(finished=False, time_ms=12000)), "a short try is not kept")

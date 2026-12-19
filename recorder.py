@@ -10,6 +10,7 @@ STOP_KMH = 3.0
 STOP_S = 3.0
 SECTION_M = 500.0
 STRETCH_M = 100.0
+LAP_KMH = 20.0
 ROLL_DEG, UPRIGHT_DEG = 70.0, 30.0
 SPIN_DEG, SPUN_DEG, SPIN_KMH = 90.0, 45.0, 30.0
 RECOVERY_M, RECOVERY_KMH, APART_S = 10.0, 5.0, 3.0
@@ -42,7 +43,7 @@ class Follower:
         counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls", "incidents")}
         return {"finished": finished, "start": run["start"], "time_ms": int(round(run["clock"] * 1000)),
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
-                "trace": run["trace"], "names": run.get("names"), **counts}
+                "trace": run["trace"], "names": run.get("names"), "lap": run.get("lap"), **counts}
 
     def expire(self, now, quiet_s):
         """Ends an open run as not finished when no reading came for quiet_s seconds."""
@@ -67,6 +68,15 @@ class Follower:
         if clock is None:
             return self.close(False)
         if clock < run["clock"] - 1.0:
+            position, last = reading.get("position"), run["last_xyz"]
+            if clock < 1.0 and reading["speed_kmh"] > LAP_KMH and position and last and math.dist(position, last) < RECOVERY_M:
+                lap = run.get("lap") or 1
+                run["lap"] = lap
+                run["clock"] += min(0.2, max(0.0, now - run["changed"])) - clock
+                ended = self.close(True)
+                self.begin(now, reading)
+                self.run["lap"] = lap + 1
+                return ended
             ended = self.close(False)
             if clock > 0:
                 self.begin(now, reading)

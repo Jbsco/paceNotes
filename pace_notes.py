@@ -1072,7 +1072,7 @@ class Panel:
             return None
         if ended["finished"]:
             twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 AND "
-                             "abs(at - ?) < 1800 ORDER BY abs(at - ?)",
+                             "abs(at - ?) < (CASE WHEN source = 'telemetry' THEN 5 ELSE 1800 END) ORDER BY abs(at - ?)",
                              (game, ended["time_ms"], ended["start"], ended["start"]))
         else:
             twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 0 AND source = 'telemetry' AND "
@@ -1122,6 +1122,7 @@ class Panel:
                 format_ms(ended["time_ms"]), ended["metres"] / 1000),
                 "Penalty of %.1f s. The game shows %s." % (ended["penalty_ms"] / 1000, format_ms(ended["shown_ms"]))
                 if ended.get("penalty_ms") else "",
+                "Lap %d." % ended["lap"] if ended.get("lap") else "",
                 "Read back from capture %s." % capture if capture else ""]
             run = store.insert("runs", {
                 "at": ended["start"], "game": game, "car": car, "stage": stage,

@@ -527,3 +527,15 @@ The first save after leg N gives leg N's tyres, and later saves change none. The
 
 Car condition and repairs are in that save as well, and the panel leaves them out.
 
+## D63. Laps of a circuit (2026-12-18)
+
+AC Rally publishes no lap count, lap time or session type through shared memory. On the Livigno circuit the stage clock went from about 60 s back to under 0.05 s at each lap line, with the car going on at 52 to 58 km/h and moving its usual 0.8 m between readings. The follower read each lap line as a restart, so four laps were logged as four runs that left the stage.
+
+A clock back under 1 s while the car goes on above 20 km/h, less than 10 m from its last place, now ends a lap. The lap is a finished run, and the next lap starts at once. Its time is the last clock read plus the time to the lap line, estimated from the time between readings. A restart puts the car back at the start and keeps the clock at zero, so it still ends a run that did not finish.
+
+A finished telemetry run is the same run as another only when the two start within 5 s. Laps of almost one time, a minute apart, are separate runs.
+
+## D64. Stages named by hand and by the save (2026-12-18)
+
+A stage typed on the page has no code. When the save later named that stage, its name was taken, so the panel added a second row under the name and code. A row without a code now takes the code where its name is the one the code reads as.
+

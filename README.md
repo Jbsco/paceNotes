@@ -99,7 +99,7 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 
 `GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
 
-For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. Car and stage come from the game's saved record of that run.
+For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. On a circuit, each lap is a run of its own. Car and stage come from the game's saved record of that run.
 
 Without a save record, the stage comes from the place that the game's shared memory names, where confirmed runs at that place were all on one stage. A confirmed run is one that a save record joined or a person entered. Next come earlier runs whose traces start and end at the same places, then the last stage named in the save, unless confirmed runs put that stage at other places only. The car comes from the game's shared memory, else the last car named in the save.
 
