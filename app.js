@@ -932,7 +932,7 @@ function renderLookback() {
     doc.runs.map((run) => {
       const t = run.trace;
       return [h("tr", {}, cell("t", fmtWhen(run.at)), cell("", run.car_name), cell("", run.stage_name),
-        cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"), gap(run),
+        cell("n", runTime(run)), gap(run),
         cell("n", t ? fmtFast(t.top_kmh) : ""), cell("n", t ? share(t.median_throttle) : ""),
         cell("n", t ? share(t.full_throttle) : ""), cell("n", t ? t.brake_applications : ""),
         cell("n", t && t.sliding != null ? share(t.sliding) : ""), cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), cell("n", t ? t.reversing : ""), h("td", { class: "act" }, t ? traceButton(run, run.against && run.against.run) : null)),
@@ -1310,7 +1310,7 @@ function renderRuns() {
       return [h("tr", { class: note ? "more" : null },
       cell("t", fmtWhen(run.at)), cell("", cars.get(run.car).name),
       cell("", (ui.game === "all" ? run.game + ": " : "") + stages.get(run.stage).name),
-      cell("n", run.finished ? fmtMs(run.time_ms) : "did not finish"),
+      cell("n", runTime(run)),
       cell("n", run.finished && run.ref_ms ? gapText(run) : ""),
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
@@ -1455,6 +1455,9 @@ function renderChanges() {
         h("td", { class: "act" }, delButton("changes", row.id))),
       row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7, text: row.why })) : null];
     }));
+}
+function runTime(run) {
+  return run.finished ? fmtMs(run.time_ms) + (run.penalty_ms ? " + " + (run.penalty_ms / 1000).toFixed(1) + " s" : "") : "did not finish";
 }
 function tyresText(text) {
   let tyres = null;

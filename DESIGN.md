@@ -545,3 +545,9 @@ A run left after 33 s went to "Unknown stage at Wales Fedw Fain", since no confi
 
 After each logged run and each changed save, every placeholder still under its own name is checked. Where confirmed runs put its place on one stage, its runs and notes move to that stage and the empty placeholder is deleted. A placeholder a person renamed stays, since that name is a choice, and so does one whose place confirmed runs put on two stages.
 
+## D66. Penalties of AC Rally runs (2026-12-21)
+
+AC Rally's stage clock counts driven time only and never jumps for a penalty. Each stage record in the save keeps a float right after its split marks, the same place the weekend standings keep a penalty. On three runs it matched the penalties the driver saw: 4.0 s, 43.0 s, and 34.0 s on a Wales stage reported two days before.
+
+That float is now read with each record as the run's penalty, apart from the driven time. A run the import adds or joins takes it, and a run joined before gets it on the next read. A value that is not a finite number of seconds under 10 hours reads as no penalty and keeps its record. Run tables show the penalty beside the time.
+
