@@ -15,12 +15,12 @@ def fstring(text):
     return struct.pack("<i", len(raw)) + raw
 
 
-def record(stage, car, totals, when, event=None, bad_zero=False):
+def record(stage, car, totals, when, event=None, bad_zero=False, penalty=0.0):
     rows = [(0, 0.0, 0.0)] + [(k + 1, t, t - ([0.0] + totals)[k]) for k, t in enumerate(totals)]
     body = fstring(stage) + struct.pack("<ii", 1, 0) + fstring(car) + struct.pack("<i", len(rows))
     body += b"".join(struct.pack("<iff", *row) for row in rows)
     ticks = int(when * 1e7) + imports.TICKS_1970
-    body += struct.pack("<fiiq", 48.0, 1 if bad_zero else 0, 0, ticks)
+    body += struct.pack("<fiiq", penalty, 1 if bad_zero else 0, 0, ticks)
     head = (fstring(event) + struct.pack("<i", 1)) if event else b""
     return head + body
 
@@ -71,6 +71,15 @@ class Saves(unittest.TestCase):
         self.assertEqual(found[0]["splits_ms"], [176333, 448994])
         self.assertAlmostEqual(found[0]["at"], when, places=3)
         self.assertEqual([r["event"] for r in found], [None, None, "FWD_Event_0"])
+        self.assertEqual([r["penalty_ms"] for r in found], [0, 0, 0])
+
+    def test_record_keeps_its_penalty(self):
+        when = 1797400000.0
+        found = imports.acr_records(record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 339.82], when, penalty=43.0)
+                                    + record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 329.588], when + 600,
+                                             penalty=float("nan")))
+        self.assertEqual([(r["time_ms"], r["penalty_ms"]) for r in found], [(339820, 43000), (329588, 0)],
+                         "a penalty the save cannot give reads as none and keeps its record")
 
 
 class SteamLog(unittest.TestCase):
@@ -126,6 +135,25 @@ class Importer(unittest.TestCase):
         with open(self.save, "wb") as fh:
             fh.write(record("WelesS3HafrenNorthFullForward", "Fiat131Abarth", [176.333, 786.646], 1797400000.0))
         self.panel.add_car({"game": "acr", "name": "Fiat 131 Abarth"}, "test")
+
+    def test_penalty_on_save_runs_joined_runs_and_runs_logged_before(self):
+        when = 1797400000.0
+        stage = self.importer.named("stages", "acr", "AlsaceS4SaverneFullForward", "Saverne (full, forward)", {})
+        car = self.importer.named("cars", "acr", "Peugeot208Rally4", "Peugeot 208 Rally4", {})
+        joined = self.panel.store.insert("runs", {"at": when + 3001, "game": "acr", "car": car, "stage": stage, "time_ms": 329588,
+                                                  "finished": 1, "source": "telemetry", "who": "telemetry", "created": 1.0})
+        with open(self.save, "wb") as fh:
+            fh.write(record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 339.82], when, penalty=43.0)
+                     + record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 329.588], when + 3000, penalty=4.0))
+        self.importer.tick(time.time())
+        runs = {run["time_ms"]: run for run in self.panel.listing("runs", {})}
+        self.assertEqual((runs[339820]["source"], runs[339820]["penalty_ms"]), ("save", 43000))
+        self.assertEqual((runs[329588]["id"], runs[329588]["penalty_ms"]), (joined, 4000), "a telemetry run joined by its record")
+        self.panel.store.write("UPDATE runs SET penalty_ms = NULL")
+        self.importer.save_stamp.clear()
+        self.importer.tick(time.time())
+        self.assertEqual(sorted(run["penalty_ms"] for run in self.panel.listing("runs", {}) if run["time_ms"] in runs),
+                         [4000, 43000], "runs logged before the panel read penalties get them")
 
     def test_imports_once_and_keeps_deletes(self):
         day2 = time.mktime(time.strptime("2026-01-02 10:00:00", "%Y-%m-%d %H:%M:%S"))

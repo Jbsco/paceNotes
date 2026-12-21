@@ -155,7 +155,7 @@ def read_text(data, off, allowed=CODE, longest=128):
 
 
 def acr_records(data):
-    """Stage records of an Assetto Corsa Rally save, each checked field by field."""
+    """Stage records of an Assetto Corsa Rally save, each checked field by field, with the penalty the game added."""
     found, size, at = [], len(data), 0
 
     while at < size - 8:
@@ -177,11 +177,14 @@ def acr_records(data):
                 index, total, step = struct.unpack_from("<iff", data, off)
                 off += 12
                 rows.append((index, total, step))
+            penalty = struct.unpack_from("<f", data, off)[0]
             off += 4
             zero_a, zero_b, ticks = struct.unpack_from("<iiq", data, off)
             off += 16
             if not sound_marks(rows):
                 raise ValueError
+            if not (math.isfinite(penalty) and 0 <= penalty < LONGEST_S):
+                penalty = 0.0
             totals = [row[1] for row in rows]
             when = (ticks - TICKS_1970) / 1e7
             if (zero_a, zero_b) != (0, 0) or not 1577836800 <= when <= 4102444800:
@@ -191,7 +194,7 @@ def acr_records(data):
             continue
         before = re.findall(rb"([A-Za-z0-9]+_Event_[0-9]+)\x00", data[max(0, at - 48):at])
         found.append({"stage": stage, "car": car, "at": when, "time_ms": int(round(totals[-1] * 1000)),
-                      "splits_ms": [int(round(t * 1000)) for t in totals[1:-1]],
+                      "splits_ms": [int(round(t * 1000)) for t in totals[1:-1]], "penalty_ms": int(round(penalty * 1000)),
                       "event": before[-1].decode("ascii") if before else None})
         at = off
     return found
@@ -455,8 +458,12 @@ class Importer:
                 "SELECT ext FROM dropped WHERE ext LIKE ?", ("run:%s:%%" % game["id"],))]
             for record in records:
                 ext = "save:%s:%s:%d" % (record["stage"], record["car"], round(record["at"]))
-                if store.one("SELECT id FROM runs WHERE ext = ?", (ext,)) or \
-                        store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", (ext,)):
+                penalty = record["penalty_ms"] or None
+                if store.one("SELECT id FROM runs WHERE ext = ?", (ext,)):
+                    if penalty:
+                        store.write("UPDATE runs SET penalty_ms = ? WHERE ext = ? AND penalty_ms IS NULL", (penalty, ext))
+                    continue
+                if store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", (ext,)):
                     continue
                 if any(abs(int(one[-2]) - record["time_ms"]) <= 2 and abs(int(one[-1]) - record["at"]) < 43200
                        for one in gone):
@@ -473,12 +480,12 @@ class Importer:
                                          (game["id"], record["time_ms"], record["at"], record["at"]))
                 if twin:
                     if twin["source"] == "telemetry":
-                        store.write("UPDATE runs SET car = ?, stage = ?, splits = ?, ext = ? WHERE id = ?",
-                                    (car, stage, json.dumps(record["splits_ms"]), ext, twin["id"]))
+                        store.write("UPDATE runs SET car = ?, stage = ?, splits = ?, ext = ?, penalty_ms = coalesce(penalty_ms, ?) "
+                                    "WHERE id = ?", (car, stage, json.dumps(record["splits_ms"]), ext, penalty, twin["id"]))
                     continue
                 store.insert("runs", {"at": record["at"], "game": game["id"], "car": car, "stage": stage,
                                       "time_ms": record["time_ms"], "finished": 1,
-                                      "splits": json.dumps(record["splits_ms"]), "source": "save", "ext": ext,
+                                      "splits": json.dumps(record["splits_ms"]), "source": "save", "ext": ext, "penalty_ms": penalty,
                                       "note": "From the save, event %s." % record["event"] if record["event"] else None,
                                       "who": "import", "created": now})
                 added += 1
