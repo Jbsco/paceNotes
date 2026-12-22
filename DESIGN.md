@@ -585,3 +585,15 @@ D12 keeps no row for a stage left before 30 s, so that restarts at the start lin
 A stage left before 30 s now keeps its row when the follower counted an off, a spin or a roll in it. An attempt with none of them still leaves no row.
 
 This entry extends D12.
+
+## D71. Hard hits (2026-12-22)
+
+D39 left out offs that the car drives back from, since they "leave no mark in either game". AC Rally marks the hard ones: its physics page has the car's acceleration in g. In the kept captures, five runs that the log showed with no incident had a jolt of 17 to 41 g, and each lost 4 to 11 s there.
+
+The follower keeps the largest acceleration of the physics pages between two readings. A hit is over 10 g from 15 km/h or more, with half of that speed gone half a second later. It is marked at its jolt. It counts once for a crash, as D68 decides: a hit that ends in a spin or a roll counts as that.
+
+A reset under 50 m on from a hit is an off alone, since the car did not drive on. In the captures the car drove 2 to 13 m between such a hit and its reset, and over 500 m after each other hit.
+
+Hits are a fourth count beside offs, spins and rolls, kept in `runs.hits`, and a clean run has none. A replay of the captures counts 9 of them. DiRT Rally 2.0 runs get no count of hits.
+
+This entry replaces the last paragraph of D39 for AC Rally.

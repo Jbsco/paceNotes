@@ -15,13 +15,13 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   stage cars ID                           runs of one stage by car, fastest car first
   stage splits ID [--car CAR]             sector times of a stage's runs, the best of each, and what they add up to
   run add GAME CAR STAGE TIME [--at TIME] [--pos N] [--field N] [--ref TIME] [--offs N] [--spins N]
-          [--rolls N] [--abs TEXT] [--tcs TEXT] [--gears auto|sequential|h-pattern|paddles]
+          [--rolls N] [--hits N] [--abs TEXT] [--tcs TEXT] [--gears auto|sequential|h-pattern|paddles]
           [--conditions TEXT] [--difficulty TEXT] [--focus TEXT] [--rally ID] [--leg N]
           [--penalty TIME] [--note TEXT] [--step ID|none] [--again]
                                           record one stage run; TIME is the stage time, or dnf; it names the
                                           plan's first active step that fits unless --step says otherwise
-  run counts ID [--offs N] [--spins N] [--rolls N] [--note TEXT]
-                                          set a logged run's offs, spins and rolls as counted; the note is added
+  run counts ID [--offs N] [--spins N] [--rolls N] [--hits N] [--note TEXT]
+                                          set a logged run's offs, spins, rolls and hits as counted; the note is added
   run incidents ID                        seconds each incident that telemetry marked cost the run
   run step ID STEP|none                   name the plan step a logged run was driven for, or none
   run rally ID RALLY|none [--leg N] [--penalty TIME]
@@ -285,7 +285,7 @@ def cmd_stage_splits(args):
 
 
 def cmd_run_add(args):
-    body = given(args, "game", "car", "stage", "time", "at", "field", "ref", "offs", "spins", "rolls", "abs", "tcs",
+    body = given(args, "game", "car", "stage", "time", "at", "field", "ref", "offs", "spins", "rolls", "hits", "abs", "tcs",
                  "gears", "conditions", "difficulty", "focus", "rally", "leg", "penalty", "note", "again", "step",
                  pos="position")
     show(args, call("/api/runs", body), said("run"))
@@ -302,7 +302,7 @@ def cmd_runs(args):
             ("CAR", lambda r: cars.get(r["car"], r["car"])), ("STAGE", lambda r: stages.get(r["stage"], r["stage"])),
             ("TIME", lambda r: pace_notes.format_ms(r["time_ms"]) if r["finished"] else "dnf"),
             ("POS", lambda r: r["position"] or "-"),
-            ("OFF/SPIN/ROLL", lambda r: "/".join("-" if r[k] is None else str(r[k]) for k in ("offs", "spins", "rolls"))),
+            ("OFF/SPIN/ROLL/HIT", lambda r: "/".join("-" if r.get(k) is None else str(r[k]) for k in pace_notes.COUNTS)),
             ("BY", lambda r: r["who"] or "-")])
     show(args, doc, text)
 
@@ -512,10 +512,10 @@ def cmd_run_rally(args):
 
 
 def cmd_run_counts(args):
-    body = given(args, "offs", "spins", "rolls", "note")
+    body = given(args, "offs", "spins", "rolls", "hits", "note")
     show(args, call("/api/runs/%d/counts" % args.id, body), lambda row: print(
-        "run %d: offs %s, spins %s, rolls %s" % tuple([row["id"]] + ["-" if row[key] is None else row[key]
-                                                         for key in ("offs", "spins", "rolls")])))
+        "run %d: offs %s, spins %s, rolls %s, hits %s" % tuple([row["id"]] + ["-" if row.get(key) is None else row[key]
+                                                                   for key in pace_notes.COUNTS])))
 
 
 def cmd_run_step(args):
@@ -804,10 +804,10 @@ def build():
     leaf(stage, "splits", cmd_stage_splits, (whole,), ("car",))
     run = branch("run")
     leaf(run, "add", cmd_run_add, ("game", "car", "stage", "time"),
-         ("at", "pos", "field", "ref", "offs", "spins", "rolls", "abs", "tcs", "gears", "conditions", "difficulty",
+         ("at", "pos", "field", "ref", "offs", "spins", "rolls", "hits", "abs", "tcs", "gears", "conditions", "difficulty",
           "focus", "rally", "leg", "penalty", "note", "step"), ("again",))
     leaf(run, "rally", cmd_run_rally, (whole, "rally"), ("leg", "penalty"))
-    leaf(run, "counts", cmd_run_counts, (whole,), ("offs", "spins", "rolls", "note"))
+    leaf(run, "counts", cmd_run_counts, (whole,), ("offs", "spins", "rolls", "hits", "note"))
     leaf(run, "incidents", cmd_run_incidents, (whole,))
     leaf(run, "step", cmd_run_step, (whole, "step"))
     leaf(branch("seat", cmd_seat, ("game", "limit")), "add", cmd_seat_add, ("game", "minutes"),

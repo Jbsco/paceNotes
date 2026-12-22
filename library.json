@@ -22,7 +22,7 @@
      "criterion": "Each pedal reads 0 to 100 % in the game, and the steering on screen turns with your hands."},
     {"id": "first-stage-seventy", "which": {"runs": "clean"}, "kind": "drill", "path": ["Driving", "Starting out"], "level": 1, "title": "Finish at seventy percent",
      "text": "Drive one short stage at a pace that feels well inside your limit. Brake early, turn in late, and only look for the finish. Repeat the same stage and car.",
-     "criterion": "Three finished runs in a row with no offs, spins or rolls."},
+     "criterion": "Three finished runs in a row with no offs, spins, rolls or hits."},
     {"id": "eyes-up", "kind": "drill", "path": ["Driving", "Starting out"], "level": 1, "title": "Eyes far up the road",
      "text": "Look at the furthest point of road you can see, not at the bonnet. In each corner, move your eyes to the exit before you turn in. Say aloud where the road goes next.",
      "criterion": "A clean run where you never felt surprised by a corner."},

@@ -145,10 +145,11 @@ class Followers(unittest.TestCase):
 
 
 class Incidents(unittest.TestCase):
-    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0, gear="3", heading=0.0):
+    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0, gear="3", heading=0.0, jolt=None):
         for i in range(int(seconds * 20)):
             now, clock, x = now + 0.05, clock + 0.05, x + speed / 3.6 * 0.05 + (jump if i == 0 else 0.0)
-            ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip, gear=gear, heading=heading))
+            ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip, gear=gear, heading=heading,
+                                     **({} if jolt is None else {"jolt": jolt if i == 0 else 1.0})))
         return now, clock, x, ended
 
     def test_rolls_spins_and_recoveries_are_counted(self):
@@ -233,11 +234,42 @@ class Incidents(unittest.TestCase):
         now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=50.0, slip=120.0)
         self.assertEqual((f.run["offs"], f.run["spins"], f.run["rolls"]), (1, 0, 2), "a reset ends the crash")
 
+    def test_hard_hit_the_car_drives_on_from(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5, jolt=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=20.0, jolt=39.0)
+        self.assertEqual(f.run["hits"], 1, "39 g with speed from 60 to 20 km/h half a second later")
+        self.assertAlmostEqual(f.run["incidents"][0][0], 5.05, places=2, msg="marked at its jolt")
+        now, clock, x, _ = self.feed(f, now, clock, x, 5, jolt=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=55.0, jolt=14.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 5, jolt=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=10.0, jolt=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=4.0, jolt=30.0)
+        self.assertEqual(f.run["hits"], 1, "a kerb at speed, and a bump at walking pace, are no hits")
+        now, clock, x, _ = self.feed(f, now, clock, x, 5, jolt=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 0.5, speed=20.0, jolt=25.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=30.0, tilt=150.0, jolt=1.0)
+        self.assertEqual((f.run["hits"], f.run["rolls"]), (1, 1), "a hit that ends in a roll is that roll")
+        self.assertEqual([kind for _, kind, _ in f.run["incidents"]], ["hit", "roll"])
+        now, clock, x, _ = self.feed(f, now, clock, x, 5, jolt=1.0)
+        _, _, _, ended = drive(f, now, clock, 3, x=x, running=False)
+        self.assertEqual(ended[0]["hits"], 1)
+
+    def test_hit_before_a_reset_is_that_off(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5, jolt=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=10.0, jolt=40.0)
+        self.assertEqual(f.run["hits"], 1)
+        now, clock, x, _ = self.feed(f, now, clock, x, 5, speed=0.0, jolt=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, gear="N", jump=6.0, jolt=1.0)
+        self.assertEqual((f.run["hits"], f.run["offs"]), (0, 1), "the car drove 3 m on and was put back")
+        self.assertEqual([kind for _, kind, _ in f.run["incidents"]], ["off"])
+
     def test_no_attitude_counts_nothing(self):
         f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
         now, clock, x, ended = drive(f, now, clock, 10)
         now, clock, x, ended = drive(f, now, clock, 3, x=x, running=False)
-        self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"]), (None, None, None))
+        self.assertEqual((ended[0]["offs"], ended[0]["spins"], ended[0]["rolls"], ended[0]["hits"]), (None, None, None, None))
         self.assertIsNone(ended[0]["incidents"])
 
 
@@ -554,8 +586,8 @@ class Records(unittest.TestCase):
         self.assertNotEqual(unfinished["stage"], south, "a run not finished ends where it was left")
 
     def test_counts_of_telemetry_leave_a_person_s_counts(self):
-        run = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), offs=1, spins=0, rolls=1)))
-        self.assertEqual((run["offs"], run["spins"], run["rolls"]), (1, 0, 1))
+        run = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), offs=1, spins=0, rolls=1, hits=2)))
+        self.assertEqual((run["offs"], run["spins"], run["rolls"], run["hits"]), (1, 0, 1, 2))
         unseen = self.panel.row("runs", self.panel.record("acr", dict(self.ended(time_ms=300000, start=self.start + 4000),
                                                                        offs=None, spins=None, rolls=None)))
         self.assertEqual((unseen["offs"], unseen["spins"], unseen["rolls"]), (None, None, None), "no attitude, no counts")
@@ -661,6 +693,8 @@ class Records(unittest.TestCase):
         short = self.panel.row("runs", self.panel.record("acr", crashed))
         self.assertEqual((short["finished"], short["offs"], short["rolls"]), (0, 1, 1), "a short try that ended in a crash is kept")
         self.assertIn("Left the stage at 0:24.230", short["note"])
+        bumped = dict(self.ended(finished=False, time_ms=9000, start=self.start - 1200), offs=0, spins=0, rolls=0, hits=1)
+        self.assertEqual(self.panel.row("runs", self.panel.record("acr", bumped))["hits"], 1, "and one with a hit")
         ident = self.panel.record("acr", self.ended(finished=False, time_ms=134017))
         run = self.panel.row("runs", ident)
         self.assertEqual((run["finished"], run["time_ms"]), (0, None))

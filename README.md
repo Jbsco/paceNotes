@@ -43,7 +43,7 @@ The page shows an "Update to" button when a newer version waits. From a checkout
 
 ## Use
 
-On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins and rolls when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same.
+On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins, rolls and hits when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same.
 
 Each plan step that names a game or a car shows a small calendar of its runs by day. A step can fill its calendar from seat time, from setup or rig changes, or from notes instead, and library items name the one that suits them: seat time for Regular seat time, rig changes for Wheel rotation.
 
@@ -110,6 +110,8 @@ DiRT Rally 2.0 reports each finish with its time, and the service logs that run 
 Its telemetry names no car and no stage. `names_dr2.py` lists the game's stages by length and its cars by engine speeds and gear count, and a run gets its names from that list. A car or stage that is not listed gets a placeholder name. `pace-notes car rename` and `pace-notes stage rename` give it its name once, and later runs find it.
 
 Each run that telemetry logs also gets its offs, spins and rolls. A roll is a tilt past 70 degrees from upright. A spin is the car pointing over 90 degrees from its direction of travel above 30 km/h. An off is a recovery, when the game puts a stopped car back on the road. A crash counts once: a car that tumbles is one roll, and a spin that ends in a roll is that roll. An off that the car drives back from is not counted.
+
+In Assetto Corsa Rally a run also gets its hits. A hit is a jolt of over 10 g that takes half of the car's speed within half a second, and that the car drives on from. A hit that ends in a spin, a roll or a reset counts as that alone.
 
 A run's Counts button, or `pace-notes run counts`, sets counts by hand, and telemetry never changes counts that a person gave.
 
