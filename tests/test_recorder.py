@@ -102,6 +102,23 @@ class Followers(unittest.TestCase):
         now, clock, x, ended = drive(f, now, 0.0, 2)
         self.assertIsNotNone(f.run, "the run starts once the clock moves")
 
+    def test_zero_clock_of_paused_game_ends_no_run(self):
+        f = recorder.Follower()
+        now, clock, x, _ = drive(f, 0.0, 0.0, 40)
+        blank = dict(reading(0.0, speed=0.0, rpm=0, x=-500.0), blank=True)
+        for _ in range(30):
+            now += 0.05
+            self.assertIsNone(f.feed(now, blank), "a zero on a blank page, with the car shown at the start")
+        self.assertIsNone(f.feed(now + 0.05, dict(reading(clock + 0.01, speed=0.0, rpm=0, x=x), blank=True)))
+        now, clock, x, ended = drive(f, now + 0.05, clock + 0.01, 5, x=x)
+        self.assertEqual(ended, [])
+        self.assertAlmostEqual(f.run["metres"], 45 * 60 / 3.6, delta=2.0, msg="one run, with no distance for the zero")
+        for _ in range(int(recorder.BLANK_S * 20) - 1):
+            now += 0.05
+            self.assertIsNone(f.feed(now, blank))
+        out = f.feed(now + 0.5, blank)
+        self.assertEqual((out["finished"], out["time_ms"], f.run), (False, 45010, None), "left where the zero stays")
+
     def test_laps_of_a_circuit(self):
         f = recorder.Follower()
         now, clock, x, _ = drive(f, 0.0, 0.0, 60)
@@ -128,10 +145,10 @@ class Followers(unittest.TestCase):
 
 
 class Incidents(unittest.TestCase):
-    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0):
+    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0, gear="3", heading=0.0):
         for i in range(int(seconds * 20)):
             now, clock, x = now + 0.05, clock + 0.05, x + speed / 3.6 * 0.05 + (jump if i == 0 else 0.0)
-            ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip))
+            ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip, gear=gear, heading=heading))
         return now, clock, x, ended
 
     def test_rolls_spins_and_recoveries_are_counted(self):
@@ -171,6 +188,50 @@ class Incidents(unittest.TestCase):
         now, clock, x, _ = self.feed(f, now, clock, x, 3, speed=40.0, tilt=150.0)
         now, clock, x, _ = self.feed(f, now, clock, x, 10)
         self.assertEqual((f.run["rolls"], f.run["offs"]), (2, 1), "a roll the car drives on from is a roll only")
+
+    def test_every_reset_is_an_off(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 3, speed=40.0, tilt=150.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=150.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=2.0, gear="N", jump=4.0)
+        self.assertEqual((f.run["rolls"], f.run["offs"]), (1, 1), "put back from its roof, 4 m away")
+        self.assertEqual(f.run["incidents"][-1][1], "off")
+        now, clock, x, _ = self.feed(f, now, clock, x, 5)
+        before = f.run["metres"]
+        now, clock, x, _ = self.feed(f, now, clock, x, 2, speed=0.0, heading=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, heading=0.0, gear="N")
+        self.assertEqual(f.run["offs"], 2, "turned by 57 degrees where it stood")
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, gear="N", jump=3.0)
+        self.assertEqual(f.run["offs"], 3, "put back again a second later")
+        self.assertEqual(f.run["metres"], before, "and none of it is distance driven")
+
+    def test_standing_or_turning_car_is_no_reset(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 3, speed=0.0, gear="N")
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=40.0, heading=0.5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=40.0, heading=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, heading=1.5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=40.0, heading=1.5, gear="N")
+        self.assertEqual(f.run["offs"], 0, "in neutral where it stopped, tilted further, or turned while in gear")
+
+    def test_crash_is_marked_once(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 0.5, speed=50.0, slip=120.0)
+        self.assertEqual((f.run["spins"], f.run["rolls"]), (1, 0))
+        for tilt in (150.0, 20.0, 150.0, 20.0, 150.0):
+            now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=40.0, tilt=tilt)
+        self.assertEqual((f.run["spins"], f.run["rolls"]), (0, 1), "a spin into a tumble of three turns is one roll")
+        self.assertEqual([kind for _, kind, _ in f.run["incidents"]], ["roll"])
+        self.assertAlmostEqual(f.run["incidents"][0][0], 5.05, places=2, msg="marked where the crash began")
+        now, clock, x, _ = self.feed(f, now, clock, x, 4)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=40.0, tilt=150.0)
+        self.assertEqual(f.run["rolls"], 2, "a roll 3 s after the car was upright again is another crash")
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=2.0, gear="N", jump=4.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=50.0, slip=120.0)
+        self.assertEqual((f.run["offs"], f.run["spins"], f.run["rolls"]), (1, 0, 2), "a reset ends the crash")
 
     def test_no_attitude_counts_nothing(self):
         f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
@@ -593,6 +654,13 @@ class Records(unittest.TestCase):
 
     def test_left_stage(self):
         self.assertIsNone(self.panel.record("acr", self.ended(finished=False, time_ms=12000)), "a short try is not kept")
+        calm = dict(self.ended(finished=False, time_ms=12000), offs=0, spins=0, rolls=0, incidents=[])
+        self.assertIsNone(self.panel.record("acr", calm), "nor one that telemetry watched and found calm")
+        crashed = dict(self.ended(finished=False, time_ms=24230, start=self.start - 600), offs=1, spins=0, rolls=1,
+                       incidents=[[16.498, "roll", 610.0], [21.816, "off", 640.0]])
+        short = self.panel.row("runs", self.panel.record("acr", crashed))
+        self.assertEqual((short["finished"], short["offs"], short["rolls"]), (0, 1, 1), "a short try that ended in a crash is kept")
+        self.assertIn("Left the stage at 0:24.230", short["note"])
         ident = self.panel.record("acr", self.ended(finished=False, time_ms=134017))
         run = self.panel.row("runs", ident)
         self.assertEqual((run["finished"], run["time_ms"]), (0, None))

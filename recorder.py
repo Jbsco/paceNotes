@@ -14,10 +14,16 @@ LAP_KMH = 20.0
 ROLL_DEG, UPRIGHT_DEG = 70.0, 30.0
 SPIN_DEG, SPUN_DEG, SPIN_KMH = 90.0, 45.0, 30.0
 RECOVERY_M, RECOVERY_KMH, APART_S = 10.0, 5.0, 3.0
+RESET_KMH, RESET_M, RESET_DEG, RESET_S = 0.5, 2.0, 20.0, 1.0
+BLANK_S = 60.0
+WORSE = ("spin", "roll")
 
 
 class Follower:
-    """One game's stage clock, fed with decoded readings. Each call returns a finished or abandoned run, or None."""
+    """One game's stage clock, fed with decoded readings. Each call returns a finished or abandoned run, or None.
+
+    A clock at zero on a blank page, as a paused game sends, ends no run in its first 60 s.
+    """
 
     by_distance = False
 
@@ -34,7 +40,8 @@ class Follower:
                     "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
                     "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0,
                     "offs": 0, "spins": 0, "rolls": 0, "watched": False, "tilted": False,
-                    "spinning": False, "last_incident": -APART_S, "incidents": [], "names": reading.get("names")}
+                    "spinning": False, "last_incident": -APART_S, "incidents": [], "crash": None, "before": None,
+                    "names": reading.get("names")}
 
     def close(self, finished):
         run, self.run = self.run, None
@@ -68,6 +75,8 @@ class Follower:
         if clock is None:
             return self.close(False)
         if clock < run["clock"] - 1.0:
+            if reading.get("blank") and clock <= 0 and now - run.setdefault("blank_since", now) < BLANK_S:
+                return None
             position, last = reading.get("position"), run["last_xyz"]
             if clock < 1.0 and reading["speed_kmh"] > LAP_KMH and position and last and math.dist(position, last) < RECOVERY_M:
                 lap = run.get("lap") or 1
@@ -81,6 +90,7 @@ class Follower:
             if clock > 0:
                 self.begin(now, reading)
             return ended
+        run.pop("blank_since", None)
         alive = reading["rpm"] > 0
         if not alive:
             run["alive_since"] = None
@@ -103,39 +113,72 @@ class Follower:
                 run["pauses"] += 1
         return None
 
+    def put_back(self, now, reading, jump):
+        """True where the game put the car back between this reading and the one before.
+
+        Either the car stands over 10 m from where it was. Or it stands in neutral within a second of stage clock,
+        and it moved over 2 m more than its speed allows, turned over 20 degrees or lost over 20 degrees of tilt.
+        """
+        run, speed, before = self.run, reading["speed_kmh"], self.run["before"]
+        if jump is not None and jump > RECOVERY_M and speed < RECOVERY_KMH:
+            return True
+        if before is None or speed >= RESET_KMH or reading.get("gear") != "N":
+            return False
+        then, clock, kmh, heading, tilt = before
+        if not 0.0 <= run["clock"] - clock < RESET_S:
+            return False
+        if jump is not None and jump - max(kmh, speed) / 3.6 * max(now - then, 0.05) > RESET_M:
+            return True
+        if heading is not None and reading.get("heading") is not None and \
+                abs(math.degrees((reading["heading"] - heading + math.pi) % (2 * math.pi) - math.pi)) > RESET_DEG:
+            return True
+        return tilt is not None and reading.get("tilt") is not None and tilt - reading["tilt"] > RESET_DEG
+
+    def mark(self, now, kind, clock=None, metres=None):
+        """Counts a spin or a roll once for each crash, with its stage clock, its kind and the distance driven.
+
+        A crash goes on until 3 s have passed with the car upright, pointing where it travels and not put back.
+        A crash that has a spin and a roll is a roll.
+        """
+        run, crash = self.run, self.run["crash"]
+        if now - run["last_incident"] >= APART_S:
+            crash = run["crash"] = [round((run["clock"] if clock is None else clock) - run.get("penalty", 0.0), 3), kind,
+                                    round(run["metres"] if metres is None else metres, 1)]
+            run["incidents"].append(crash)
+            run[kind + "s"] += 1
+        elif crash is not None and WORSE.index(kind) > WORSE.index(crash[1]):
+            run[crash[1] + "s"] -= 1
+            run[kind + "s"] += 1
+            crash[1] = kind
+        run["last_incident"] = now
+
     def watch(self, now, reading, jump):
-        """Counts rolls past 70 degrees, spins past 90 degrees above 30 km/h, and recoveries: a jump of over 10 m
-        while stopped. Each counts once, and 3 s after the last of any of them. Each counted one is marked with its
-        stage clock, its kind and the distance driven.
+        """Counts rolls past 70 degrees, spins past 90 degrees above 30 km/h, and each time the game put the car back,
+        which is an off. Returns True where the car was put back.
         """
         run, tilt, slip, speed = self.run, reading.get("tilt"), reading.get("slip"), reading["speed_kmh"]
         if tilt is None and slip is None:
             return False
         run["watched"] = True
-        apart = now - run["last_incident"] >= APART_S
-        recovery = jump is not None and jump > RECOVERY_M and speed < RECOVERY_KMH
-
-        def count(kind, key):
-            run[key] += 1
-            run["incidents"].append([round(run["clock"] - run.get("penalty", 0.0), 3), kind, round(run["metres"], 1)])
-
-        if recovery and apart:
-            count("off", "offs")
         if tilt is not None and not run["tilted"] and tilt > ROLL_DEG:
             run["tilted"] = True
-            if apart or not recovery:
-                count("roll", "rolls")
+            self.mark(now, "roll")
         elif tilt is not None and run["tilted"] and tilt < UPRIGHT_DEG:
             run["tilted"] = False
         if slip is not None and not run["spinning"] and slip > SPIN_DEG and speed > SPIN_KMH and not run["tilted"]:
             run["spinning"] = True
-            if apart:
-                count("spin", "spins")
+            self.mark(now, "spin")
         elif slip is None or slip < SPUN_DEG:
             run["spinning"] = False
-        if recovery or run["tilted"] or run["spinning"]:
+        back = self.put_back(now, reading, jump)
+        if back:
+            run["offs"] += 1
+            run["incidents"].append([round(run["clock"] - run.get("penalty", 0.0), 3), "off", round(run["metres"], 1)])
+            run["crash"] = None
+        if back or run["tilted"] or run["spinning"]:
             run["last_incident"] = now
-        return recovery
+        run["before"] = (now, run["clock"], speed, reading.get("heading"), tilt)
+        return back
 
     def sample(self, now, reading):
         run = self.run

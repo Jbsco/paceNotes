@@ -551,3 +551,37 @@ AC Rally's stage clock counts driven time only and never jumps for a penalty. Ea
 
 That float is now read with each record as the run's penalty, apart from the driven time. A run the import adds or joins takes it, and a run joined before gets it on the next read. A value that is not a finite number of seconds under 10 hours reads as no penalty and keeps its record. Run tables show the penalty beside the time.
 
+
+## D67. Every reset is an off (2026-12-22)
+
+Kept captures of AC Rally show the game putting the car back 17 times. D39's rule counted 5 of them. It wanted a move of over 10 m, and 3 s since the last tilted or spinning reading. A car put back from its roof was tilted one reading earlier, so 6 of 7 resets after a roll went uncounted, against D61. Resets after a slide into a bank moved the car as little as 1.5 m.
+
+Each reset has one sign in those captures. From one reading to the next, within a second of stage clock, the car stands in neutral under 0.5 km/h. In that step it moved over 2 m more than its speed allows, turned over 20 degrees or lost over 20 degrees of tilt. This rule finds all 17 and nothing else. D39's jump of over 10 m under 5 km/h stays beside it, since no capture of DiRT Rally 2.0 has a recovery to measure.
+
+Each reset counts as an off, whatever came before it, and two in a row count as two. A reset in place counts too, such as one after a spin that left the car across the road. No reset's move is distance driven.
+
+This entry replaces the off rule of D39 and extends D61.
+
+## D68. One mark for each crash (2026-12-22)
+
+D39 says that incidents within 3 s of each other count once. The follower applied that to spins and offs. A car that tumbled counted a roll each time it came back past 70 degrees, and a spin just before a roll counted beside it. A replay of the captures of D67 counted 22 rolls and 8 spins.
+
+A crash now gets one mark, where it begins. It begins with a spin or a roll, and it goes on until 3 s have passed with the car upright again, pointing along its travel and not put back. A crash with a spin and a roll counts as a roll. A reset ends the crash and counts as an off of its own, as in D67. The same replay counts 13 rolls and 7 spins.
+
+This entry replaces the counting rule of D39.
+
+## D69. Blank pages of a paused game (2026-12-22)
+
+While AC Rally is paused in its menu, its physics page is all zeros after its packet count. In one kept capture the graphics page then showed a stage clock of 0:00.000 and the start line for 1.6 s, and went back to the clock and place of the paused run. The follower took that zero for a restart, closed the run and opened another at 33.6 s. The log kept one row only because both starts lay within 5 s of each other.
+
+Every restart and every change of stage in the kept captures shows its zero clock on a live physics page. A zero clock on a blank page now ends no run in its first 60 s. The run goes on when its clock comes back, and it ends as left where the zero stays. A blank page also gives no heading, slip or tilt, so a car paused on its roof does not read as upright.
+
+This entry extends D12.
+
+## D70. Short attempts that had an incident (2026-12-22)
+
+D12 keeps no row for a stage left before 30 s, so that restarts at the start line leave the log alone. Two such attempts in the kept captures ended in a crash. One was a roll and a reset 16 s into the first drive after a setup change, and the panel had no sign of it.
+
+A stage left before 30 s now keeps its row when the follower counted an off, a spin or a roll in it. An attempt with none of them still leaves no row.
+
+This entry extends D12.

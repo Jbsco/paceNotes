@@ -99,7 +99,7 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 
 `GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
 
-For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. On a circuit, each lap is a run of its own. Car and stage come from the game's saved record of that run.
+For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. A stage left sooner is a run only when it had an off, a spin or a roll. On a circuit, each lap is a run of its own. Car and stage come from the game's saved record of that run.
 
 Without a save record, the stage comes from the place that the game's shared memory names, where confirmed runs at that place were all on one stage. A confirmed run is one that a save record joined or a person entered. Next come earlier runs whose traces start and end at the same places, then the last stage named in the save, unless confirmed runs put that stage at other places only. The car comes from the game's shared memory, else the last car named in the save.
 
@@ -109,7 +109,9 @@ DiRT Rally 2.0 reports each finish with its time, and the service logs that run 
 
 Its telemetry names no car and no stage. `names_dr2.py` lists the game's stages by length and its cars by engine speeds and gear count, and a run gets its names from that list. A car or stage that is not listed gets a placeholder name. `pace-notes car rename` and `pace-notes stage rename` give it its name once, and later runs find it.
 
-Each run that telemetry logs also gets its offs, spins and rolls. A roll is a tilt past 70 degrees from upright. A spin is the car pointing over 90 degrees from its direction of travel above 30 km/h. An off is a recovery, when the game puts a stopped car back on the road. An off that the car drives back from is not counted. A run's Counts button, or `pace-notes run counts`, sets counts by hand, and telemetry never changes counts that a person gave.
+Each run that telemetry logs also gets its offs, spins and rolls. A roll is a tilt past 70 degrees from upright. A spin is the car pointing over 90 degrees from its direction of travel above 30 km/h. An off is a recovery, when the game puts a stopped car back on the road. A crash counts once: a car that tumbles is one roll, and a spin that ends in a roll is that roll. An off that the car drives back from is not counted.
+
+A run's Counts button, or `pace-notes run counts`, sets counts by hand, and telemetry never changes counts that a person gave.
 
 Telemetry also marks where each of them happened, and the trace gives the seconds each one cost. That is the time the run took from where it slowed for an incident to where it was back at speed, less the time the fastest other run of that stage in that car took over the same stretch. Without such a run, the estimate uses the speed before the incident, which is rougher. The trace shades and labels each stretch, the stage chart marks each run's time without its incidents, and `pace-notes run incidents` prints the costs.
 
