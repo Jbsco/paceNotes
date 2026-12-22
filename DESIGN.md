@@ -577,3 +577,11 @@ While AC Rally is paused in its menu, its physics page is all zeros after its pa
 Every restart and every change of stage in the kept captures shows its zero clock on a live physics page. A zero clock on a blank page now ends no run in its first 60 s. The run goes on when its clock comes back, and it ends as left where the zero stays. A blank page also gives no heading, slip or tilt, so a car paused on its roof does not read as upright.
 
 This entry extends D12.
+
+## D70. Short attempts that had an incident (2026-12-22)
+
+D12 keeps no row for a stage left before 30 s, so that restarts at the start line leave the log alone. Two such attempts in the kept captures ended in a crash. One was a roll and a reset 16 s into the first drive after a setup change, and the panel had no sign of it.
+
+A stage left before 30 s now keeps its row when the follower counted an off, a spin or a roll in it. An attempt with none of them still leaves no row.
+
+This entry extends D12.

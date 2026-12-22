@@ -654,6 +654,13 @@ class Records(unittest.TestCase):
 
     def test_left_stage(self):
         self.assertIsNone(self.panel.record("acr", self.ended(finished=False, time_ms=12000)), "a short try is not kept")
+        calm = dict(self.ended(finished=False, time_ms=12000), offs=0, spins=0, rolls=0, incidents=[])
+        self.assertIsNone(self.panel.record("acr", calm), "nor one that telemetry watched and found calm")
+        crashed = dict(self.ended(finished=False, time_ms=24230, start=self.start - 600), offs=1, spins=0, rolls=1,
+                       incidents=[[16.498, "roll", 610.0], [21.816, "off", 640.0]])
+        short = self.panel.row("runs", self.panel.record("acr", crashed))
+        self.assertEqual((short["finished"], short["offs"], short["rolls"]), (0, 1, 1), "a short try that ended in a crash is kept")
+        self.assertIn("Left the stage at 0:24.230", short["note"])
         ident = self.panel.record("acr", self.ended(finished=False, time_ms=134017))
         run = self.panel.row("runs", ident)
         self.assertEqual((run["finished"], run["time_ms"]), (0, None))

@@ -1064,11 +1064,13 @@ class Panel:
     def record(self, game, ended, capture=None):
         """Stores a run that telemetry saw end: its trace on a matching run, or a new run.
 
+        A stage left before 30 s is no run, unless it had an off, a spin or a roll.
+
         A run read back from a kept capture names that capture. Its car and stage then come from the names the
         capture has and from its course.
         """
         store, now = self.store, time.time()
-        if not ended["finished"] and ended["time_ms"] < 30000:
+        if not ended["finished"] and ended["time_ms"] < 30000 and not any(ended.get(key) for key in ("offs", "spins", "rolls")):
             return None
         if ended["finished"]:
             twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 AND "
