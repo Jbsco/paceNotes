@@ -84,6 +84,9 @@ def acr_jolt(physics):
     return size if math.isfinite(size) else None
 
 
+AIR_K = (200.0, 340.0)
+
+
 def acr(physics, graphics):
     """Live values from Assetto Corsa shared memory pages as the bridge sends them, or None."""
     if not physics or len(physics) < 12 + 32:
@@ -95,7 +98,7 @@ def acr(physics, graphics):
     reading = {"throttle": gas, "brake": brake, "gear": {0: "R", 1: "N"}.get(gear, str(gear - 1)), "rpm": rpm,
                "steer": steer, "speed_kmh": speed, "stage_time": None, "status": None, "progress": None,
                "length": None, "distance": None, "max_rpm": None, "clutch": None, "position": None, "packet": None,
-               "slip": None, "tilt": None, "heading": None, "blank": not any(p[4:220])}
+               "slip": None, "tilt": None, "heading": None, "blank": not any(p[4:220]), "air_c": None}
     if len(p) >= 220 and not reading["blank"]:
         vx, _, vz = struct.unpack_from("<fff", p, 32)
         heading, pitch, roll = struct.unpack_from("<fff", p, 208)
@@ -103,6 +106,10 @@ def acr(physics, graphics):
             reading["heading"] = heading
             reading["slip"] = slip_of(heading, math.atan2(-vx, vz), vx, vz)
             reading["tilt"] = tilt_of(math.cos(roll) * math.cos(pitch))
+    if len(p) >= 292 and not reading["blank"]:
+        air, = struct.unpack_from("<f", p, 288)
+        if AIR_K[0] <= air <= AIR_K[1]:
+            reading["air_c"] = air - 273.15
     if graphics and len(graphics) >= 12 + 160:
         g = graphics[12:]
         reading["packet"], status = struct.unpack_from("<ii", g, 0)

@@ -42,6 +42,8 @@ try {
   check("stage chart has its runs", seen.chart > 5, seen.chart);
   check("seat time counter has a value", /hours and minutes/.test(seen.total || ""), seen.total);
   check("nothing is wider than the window", seen.wide, seen.wide);
+  const air = await read(`[...document.querySelectorAll("#runs tr:not(.under) td")].map((el) => el.textContent).filter((text) => text.startsWith("air "))`);
+  check("runs show air temperature at their start", air.length > 3 && air.every((text) => /^air \u2212?\d+\.\d \u00b0C$/.test(text)), air.slice(0, 3));
   const fills = await read(`(() => {
     const step = (title) => [...document.querySelectorAll("#plan li")].find((el) => (el.querySelector("h3") || {}).textContent?.startsWith(title));
     const look = (li) => li && { which: li.querySelector("p.which").textContent,

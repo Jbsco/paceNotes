@@ -621,3 +621,13 @@ AC Rally's physics page has three values for them, at the places Assetto Corsa's
 The follower collects these from every physics page of a run. A run's gears are automatic where the pages said so and never said otherwise. An aid is on where it acted in the run. An aid that never acted leaves its field empty: the pages do not separate an aid that is off from one that was not needed. Gears that the pages give as not automatic also leave the field empty, since they do not say which kind.
 
 These values fill empty fields only, so a person's entry stays. DiRT Rally 2.0 gives none of them.
+
+## D75. Air temperature at the start of a run (2026-12-22)
+
+A run had no record of its weather unless a person typed one. AC Rally's pages give no weather, no time of day and no value that runs like a clock.
+
+Its physics page has the air temperature, in kelvin, where Assetto Corsa's shared memory has it. A run keeps the first one read after its clock starts, in degrees Celsius. In the kept captures that value is within 0.14 K of the one read as the stage loads. The panel knows a load by a new place name, and a second run at one place brings none, so a value read at load would miss that run.
+
+Air temperature changes with height along a stage, by up to 6.6 K in those captures. The value at the start is read at one place for every run of a stage, so those runs can be compared. One run driven in snow started at -4.8 degrees. Two earlier runs of that stage on that day started at 10.5 and 10.4.
+
+The page shows it with a run's conditions, in the units of its Settings dialog. It fills an empty field only, so a capture read again gives it to runs logged before this. DiRT Rally 2.0 gives none.
