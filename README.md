@@ -99,11 +99,13 @@ On Linux, the service starts the bridge when such a game runs under Wine or Prot
 
 `GET /api/telemetry` and the page's Telemetry line give each game's datagram count, rate and bridge state.
 
-For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. A stage left sooner is a run only when it had an off, a spin or a roll. On a circuit, each lap is a run of its own. Car and stage come from the game's saved record of that run.
+For Assetto Corsa Rally, the service follows the stage clock and logs each run: its time at a finish, or a run that did not finish when a stage is left after 30 s or more. A stage left sooner is a run only when it had an off, a spin, a roll or a hit. On a circuit, each lap is a run of its own. Car and stage come from the game's saved record of that run.
 
 Without a save record, the stage comes from the place that the game's shared memory names, where confirmed runs at that place were all on one stage. A confirmed run is one that a save record joined or a person entered. Next come earlier runs whose traces start and end at the same places, then the last stage named in the save, unless confirmed runs put that stage at other places only. The car comes from the game's shared memory, else the last car named in the save.
 
-Where no save is found, a stage that no earlier run matches is named for the place shared memory gives, such as "Unknown stage at Wales Banc Gwyn". Once renamed, it keeps that place's later runs. Until then, its runs move to the stage that confirmed runs put that place on, once there is one. `POST /api/replay` reads a kept capture again. A run it adds names that capture and takes car and place from it. A run it finds logged already gets its place where it had none.
+Where no save is found, a stage that no earlier run matches is named for the place shared memory gives, such as "Unknown stage at Wales Banc Gwyn". Once renamed, it keeps that place's later runs, and it takes the code of a save record that joins one of them. Until then, its runs move to the stage that confirmed runs put that place on, once there is one.
+
+`POST /api/replay` reads a kept capture again. A run it adds names that capture and takes car and place from it. A run it finds logged already gets its place where it had none.
 
 DiRT Rally 2.0 reports each finish with its time, and the service logs that run with its trace. Time that the game adds on the way, such as 10 s for a jump start, is kept as a penalty apart from the driven time. The game also counts the sectors a car has passed, and a run keeps the driven time at each new sector as its splits.
 
@@ -148,7 +150,8 @@ Every 60 s by default, the service reads two kinds of file and adds new rows. Ea
 It finds these files in every Steam library that Steam's `libraryfolders.vdf` names, under native, Flatpak and Snap Steam. Settings lists each one under Game files, with a check mark and what it read, or a cross and why not. A path can be checked and set there, and that path is used in place of the config's.
 
 - Steam's process log (`steam_logs` in config) records a start and an end for each game session. Each session that no seat row of its game overlaps becomes a dated sitting. One undated row per game keeps play time that Steam counts and no dated row covers, so totals match Steam's.
-- Assetto Corsa Rally's save (`save` of game `acr`) keeps stage records with split times and a date. Its layout was read from version 0.7, Steam build 26756580, and a save that no longer matches gives no rows. Each new record becomes a run, and its car and stage are added when new. A record also keeps the penalty the game added, which the run shows beside its driven time. Records from a challenge event name that event in their note.
+- Assetto Corsa Rally's save (`save` of game `acr`) keeps stage records with split times and a date. Its layout was read from version 0.7, Steam build 26756580, and a save that no longer matches gives no rows. Each new record becomes a run, and its car and stage are added when new. A record also keeps the penalty the game added, which the run shows beside its driven time. Records from an event of the game's list name that event in their note.
+- Circuit records in that save have each lap with its splits, and each lap is a run. A lap joins the run that telemetry logged where their times are within 20 ms.
 - That save also keeps every driver's stage times while a rally weekend is under way. The player's stages go in one rally as its legs, each with its place on that stage, and the rally shows its place after its latest leg. A weekend's last stage joins without a place, since the save keeps no standings for it. Each leg also shows the tyres the car ran on it, as the save after that stage keeps them.
 
 ## Config and data

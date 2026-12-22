@@ -1,3 +1,4 @@
+import json
 import os
 import struct
 import sys
@@ -23,6 +24,20 @@ def record(stage, car, totals, when, event=None, bad_zero=False, penalty=0.0):
     body += struct.pack("<fiiq", penalty, 1 if bad_zero else 0, 0, ticks)
     head = (fstring(event) + struct.pack("<i", 1)) if event else b""
     return head + body
+
+
+def circuit(stage, car, laps, when, event=None):
+    """An entry of several laps: each lap is (split and lap totals, penalty)."""
+    body = fstring(stage) + struct.pack("<i", len(laps))
+    for index, (totals, penalty) in enumerate(laps):
+        rows = [(0, 0.0, 0.0)] + [(k + 1, t, t - ([0.0] + totals)[k]) for k, t in enumerate(totals)]
+        body += struct.pack("<i", index) + fstring(car) + struct.pack("<i", len(rows))
+        body += b"".join(struct.pack("<iff", *row) for row in rows) + struct.pack("<fii", penalty, 0, 0)
+    body += struct.pack("<q", int(when * 1e7) + imports.TICKS_1970)
+    return ((fstring(event) + struct.pack("<i", 1)) if event else b"") + body
+
+
+LAPS = [([23.283, 44.251, 60.898], 0.0), ([27.893, 48.085, 64.711], 12.932), ([22.464, 42.085, 58.715], 0.0)]
 
 
 class Texts(unittest.TestCase):
@@ -52,6 +67,7 @@ class Names(unittest.TestCase):
         self.assertEqual(imports.stage_name("WelesS3HafrenNorthFullForward"), ("Hafren North (full, forward)", "Wales"))
         self.assertEqual(imports.stage_name("AlsaceS2MunsterShort1Forward"), ("Munster (short 1, forward)", "Alsace"))
         self.assertEqual(imports.stage_name("MonteCarloS2SisteronCut2Reverse"), ("Sisteron (cut 2, reverse)", "Monte Carlo"))
+        self.assertEqual(imports.stage_name("LivignoTestTrack01FullReverse"), ("Test Track 01 (full, reverse)", "Livigno"))
         self.assertIsNone(imports.stage_name("DefaultFreePractice"))
 
 
@@ -72,6 +88,31 @@ class Saves(unittest.TestCase):
         self.assertAlmostEqual(found[0]["at"], when, places=3)
         self.assertEqual([r["event"] for r in found], [None, None, "FWD_Event_0"])
         self.assertEqual([r["penalty_ms"] for r in found], [0, 0, 0])
+
+    def test_circuit_entry_gives_a_record_for_each_lap(self):
+        when = 1797400000.0
+        found = imports.acr_records(b"junk" + circuit("LivignoTestTrack01FullReverse", "MiniCooperS1275", LAPS, when, "FWD_Event_5")
+                                    + record("AlsaceS2MunsterShort1Forward", "MiniCooperS1275", [113.065, 305.0], when + 900))
+        self.assertEqual([(r["stage"], r["lap"], r["time_ms"], r["penalty_ms"], r["event"]) for r in found],
+                         [("LivignoTestTrack01FullReverse", 1, 60898, 0, "FWD_Event_5"),
+                          ("LivignoTestTrack01FullReverse", 2, 64711, 12932, "FWD_Event_5"),
+                          ("LivignoTestTrack01FullReverse", 3, 58715, 0, "FWD_Event_5"),
+                          ("AlsaceS2MunsterShort1Forward", None, 305000, 0, None)])
+        self.assertEqual(found[1]["splits_ms"], [27893, 48085])
+        for one, after in zip(found, (0.0, 60.898, 125.609)):
+            self.assertAlmostEqual(one["at"], when + after, places=2, msg="a lap starts where the laps before it end")
+        cut = circuit("LivignoTestTrack01FullReverse", "MiniCooperS1275", LAPS, when)
+        self.assertEqual(imports.acr_records(cut[:-30] + b"\0" * 30), [], "an entry cut short gives no lap")
+
+    def test_result_after_another_has_its_event_s_name(self):
+        when = 1797400000.0
+        first = record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 339.82], when)
+        second = record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 329.588], when + 600)
+        third = record("WelesS4HafrenSouthFullForward", "MiniCooperS1275", [100.0, 254.4], when + 900)
+        blob = (fstring("Saverne_Full_F") + struct.pack("<i", 2) + first + second + third + b"gap" + second
+                + fstring("DefaultRally") + struct.pack("<i", 1) + third)
+        self.assertEqual([r["event"] for r in imports.acr_records(blob)], ["Saverne_Full_F", "Saverne_Full_F", None, None, None],
+                         "an event names as many results as it counts, and a mode of the game names none")
 
     def test_record_keeps_its_penalty(self):
         when = 1797400000.0
@@ -154,6 +195,72 @@ class Importer(unittest.TestCase):
         self.importer.tick(time.time())
         self.assertEqual(sorted(run["penalty_ms"] for run in self.panel.listing("runs", {}) if run["time_ms"] in runs),
                          [4000, 43000], "runs logged before the panel read penalties get them")
+
+    def laps_driven(self, stage, times, when):
+        car = self.importer.named("cars", "acr", "MiniCooperS1275", "Mini Cooper S 1275", {})
+        runs, at = [], when + 85.0
+        for time_ms in times:
+            runs.append(self.panel.store.insert("runs", {"at": at, "game": "acr", "car": car, "stage": stage, "time_ms": time_ms,
+                                                         "finished": 1, "source": "telemetry", "who": "telemetry", "created": 1.0,
+                                                         "place": "Livigno Circuit Main Reverse"}))
+            at += time_ms / 1000
+        return runs
+
+    def test_laps_of_a_circuit_join_their_telemetry_runs(self):
+        when = 1797400000.0
+        stage = self.importer.named("stages", "acr", "place-Livigno Circuit Main Reverse", "Livigno Circuit Main Reverse", {})
+        runs = self.laps_driven(stage, [60899, 64712, 58718], when)
+        with open(self.save, "wb") as fh:
+            fh.write(circuit("LivignoTestTrack01FullReverse", "MiniCooperS1275", LAPS, when, "FWD_Event_5"))
+        self.importer.tick(time.time())
+        rows = [self.panel.row("runs", run) for run in runs]
+        self.assertEqual([(row["time_ms"], json.loads(row["splits"]), row["penalty_ms"], row["ext"][-2:]) for row in rows],
+                         [(60899, [23283, 44251], None, ":1"), (64712, [27893, 48085], 12932, ":2"), (58718, [22464, 42085], None, ":3")],
+                         "a lap keeps the time telemetry gave and takes the save's splits, penalty and key")
+        row = self.panel.row("stages", stage)
+        self.assertEqual((row["name"], row["code"]), ("Livigno Circuit Main Reverse", "LivignoTestTrack01FullReverse"),
+                         "a placeholder a person renamed takes the code and keeps its name")
+        self.assertEqual({one["stage"] for one in rows}, {stage})
+        count = len(self.panel.listing("runs", {}))
+        self.importer.save_stamp.clear()
+        self.importer.tick(time.time())
+        self.assertEqual(len(self.panel.listing("runs", {})), count, "a second read adds nothing")
+
+    def test_placeholder_under_its_own_name_takes_no_code(self):
+        when = 1797400000.0
+        place = self.importer.named("stages", "acr", "place-Livigno Circuit Main Reverse",
+                                    "Unknown stage at Livigno Circuit Main Reverse", {})
+        runs = self.laps_driven(place, [60899], when)
+        with open(self.save, "wb") as fh:
+            fh.write(circuit("LivignoTestTrack01FullReverse", "MiniCooperS1275", LAPS[:1] + [([30.0, 70.0], 0.0)], when))
+        self.importer.tick(time.time())
+        stage = self.panel.row("stages", self.panel.row("runs", runs[0])["stage"])
+        self.assertEqual((stage["name"], stage["code"]), ("Test Track 01 (full, reverse)", "LivignoTestTrack01FullReverse"))
+        self.assertNotEqual(stage["id"], place)
+
+    def test_laps_of_almost_one_time_join_in_order(self):
+        when = 1797400000.0
+        stage = self.importer.named("stages", "acr", "LivignoTestTrack01FullReverse", "Test Track 01 (full, reverse)", {})
+        runs = self.laps_driven(stage, [58718, 58712, 58721], when)
+        with open(self.save, "wb") as fh:
+            fh.write(circuit("LivignoTestTrack01FullReverse", "MiniCooperS1275",
+                             [([22.4, 58.715], 0.0), ([22.5, 58.71], 4.0), ([22.6, 58.72], 0.0)], when))
+        self.importer.tick(time.time())
+        self.assertEqual([(self.panel.row("runs", run)["ext"][-2:], self.panel.row("runs", run)["penalty_ms"]) for run in runs],
+                         [(":1", None), (":2", 4000), (":3", None)])
+
+    def test_laps_only_the_save_has(self):
+        when = 1797400000.0
+        with open(self.save, "wb") as fh:
+            fh.write(circuit("LivignoTestTrack01FullReverse", "MiniCooperS1275", LAPS, when, "FWD_Event_5"))
+        self.importer.tick(time.time())
+        rows = sorted((run for run in self.panel.listing("runs", {}) if run["source"] == "save"), key=lambda run: run["at"])
+        self.assertEqual([(run["time_ms"], run["note"]) for run in rows],
+                         [(60898, "From the save, event FWD_Event_5. Lap 1."), (64711, "From the save, event FWD_Event_5. Lap 2."),
+                          (58715, "From the save, event FWD_Event_5. Lap 3.")])
+        self.assertAlmostEqual(rows[2]["at"] - rows[0]["at"], 125.609, places=2)
+        stage = self.panel.row("stages", rows[0]["stage"])
+        self.assertEqual((stage["name"], stage["location"]), ("Test Track 01 (full, reverse)", "Livigno"))
 
     def test_imports_once_and_keeps_deletes(self):
         day2 = time.mktime(time.strptime("2026-01-02 10:00:00", "%Y-%m-%d %H:%M:%S"))
