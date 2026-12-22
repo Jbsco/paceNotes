@@ -96,6 +96,14 @@ class Acr(unittest.TestCase):
         struct.pack_into("<ifffii", body, 0, 78, 0.0, 0.0, 30.0, 1, 900)
         self.assertFalse(decode.acr(page(b"p", bytes(body)), None)["blank"])
 
+    def test_jolt(self):
+        body = bytearray(96)
+        struct.pack_into("<fff", body, 44, 3.0, -4.0, 12.0)
+        self.assertAlmostEqual(decode.acr_jolt(page(b"p", bytes(body))), 13.0, places=4)
+        self.assertIsNone(decode.acr_jolt(page(b"p", bytes(body[:50]))), "a page that ends before it")
+        struct.pack_into("<f", body, 44, float("nan"))
+        self.assertIsNone(decode.acr_jolt(page(b"p", bytes(body))))
+
     def test_clock_text(self):
         physics = struct.pack("<ifffiiff", 10, 0.5, 0.0, 30.0, 4, 5200, -0.2, 101.5) + b"\0" * 64
         graphics = bytearray(400)

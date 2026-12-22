@@ -69,6 +69,7 @@ TIMING = [
 DRIVES = ("fwd", "rwd", "awd")
 GEARS = ("auto", "sequential", "h-pattern", "paddles")
 RUN_KINDS = ("all", "finished", "clean")
+COUNTS = ("offs", "spins", "rolls", "hits")
 FILLS = ("runs", "seat", "changes", "notes")
 SINCE = ("any", "added")
 VERDICTS = ("better", "worse", "same")
@@ -346,7 +347,7 @@ class Store:
                                     ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
                                     ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("runs", "place", "TEXT"),
-                                    ("runs", "tyres", "TEXT")):
+                                    ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -580,7 +581,8 @@ class Panel:
             "field": count(body, "field", 1, 999),
             "ref_ms": parse_time_ms(body["ref"], "ref") if body.get("ref") not in (None, "") else None,
             "offs": count(body, "offs", 0, 999), "spins": count(body, "spins", 0, 999),
-            "rolls": count(body, "rolls", 0, 999), "abs": clean(body, "abs", 20), "tcs": clean(body, "tcs", 20),
+            "rolls": count(body, "rolls", 0, 999), "hits": count(body, "hits", 0, 999),
+            "abs": clean(body, "abs", 20), "tcs": clean(body, "tcs", 20),
             "gears": choice(body, "gears", GEARS), "conditions": clean(body, "conditions", 80),
             "difficulty": clean(body, "difficulty", 80), "focus": clean(body, "focus", 200),
             "rally": rally["id"] if rally else None, "leg": count(body, "leg", 1, 999),
@@ -732,11 +734,11 @@ class Panel:
         return self.row("runs", run["id"])
 
     def set_counts(self, ident, body):
-        """Sets a run's offs, spins and rolls as a person counted them, and adds a note to its own."""
+        """Sets a run's offs, spins, rolls and hits as a person counted them, and adds a note to its own."""
         row = self.row("runs", ident)
-        values = {key: count(body, key, 0, 999) for key in ("offs", "spins", "rolls") if body.get(key) not in (None, "")}
+        values = {key: count(body, key, 0, 999) for key in COUNTS if body.get(key) not in (None, "")}
         if not values:
-            raise Problem("no count given", "send one or more of offs, spins and rolls")
+            raise Problem("no count given", "send one or more of offs, spins, rolls and hits")
         note = clean(body, "note", 600)
         if note:
             values["note"] = (row["note"] + " " + note if row["note"] else note)[:1200]
@@ -1064,13 +1066,13 @@ class Panel:
     def record(self, game, ended, capture=None):
         """Stores a run that telemetry saw end: its trace on a matching run, or a new run.
 
-        A stage left before 30 s is no run, unless it had an off, a spin or a roll.
+        A stage left before 30 s is no run, unless it had an off, a spin, a roll or a hit.
 
         A run read back from a kept capture names that capture. Its car and stage then come from the names the
         capture has and from its course.
         """
         store, now = self.store, time.time()
-        if not ended["finished"] and ended["time_ms"] < 30000 and not any(ended.get(key) for key in ("offs", "spins", "rolls")):
+        if not ended["finished"] and ended["time_ms"] < 30000 and not any(ended.get(key) for key in COUNTS):
             return None
         if ended["finished"]:
             twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 1 AND abs(time_ms - ?) <= 2 AND "
@@ -1087,8 +1089,9 @@ class Panel:
             if ended.get("splits_ms"):
                 store.write("UPDATE runs SET splits = ? WHERE id = ? AND splits IS NULL", (json.dumps(ended["splits_ms"]), run))
             if ended.get("offs") is not None:
-                store.write("UPDATE runs SET offs = ?, spins = ?, rolls = ? WHERE id = ? AND offs IS NULL AND spins IS NULL "
-                            "AND rolls IS NULL", (ended["offs"], ended["spins"], ended["rolls"], run))
+                store.write("UPDATE runs SET offs = ?, spins = ?, rolls = ?, hits = ? WHERE id = ? AND offs IS NULL AND "
+                            "spins IS NULL AND rolls IS NULL AND hits IS NULL",
+                            (ended["offs"], ended["spins"], ended["rolls"], ended.get("hits"), run))
         else:
             chosen = None
             if self.importer and not capture:
@@ -1130,7 +1133,7 @@ class Panel:
                 "at": ended["start"], "game": game, "car": car, "stage": stage,
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
                 "penalty_ms": ended.get("penalty_ms") or None,
-                "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"),
+                "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"), "hits": ended.get("hits"),
                 "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry",
                 "place": names[1],
                 "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
@@ -2064,12 +2067,12 @@ class Panel:
                 "/api/cars": "game, name; optional drive (%s), class, note" % "/".join(DRIVES),
                 "/api/stages": "game, name; optional location, km, surface, note",
                 "/api/runs": "game, car, stage, time (text, or 'dnf'); optional at, position, field, ref, offs, spins, "
-                             "rolls, abs, tcs, gears (%s), conditions, difficulty, focus, rally, leg, penalty, note, "
+                             "rolls, hits, abs, tcs, gears (%s), conditions, difficulty, focus, rally, leg, penalty, note, "
                              "again, step (a plan step's id, or none; left out, the plan's first active step that fits)" % "/".join(GEARS),
                 "/api/seat": "game, minutes; optional at (start), undated (true for a total with no days), source "
                              "(%s), note" % "/".join(SEAT_SOURCES),
                 "/api/changes": "kind (%s), area, now; optional was, game, car, why, at" % "/".join(CHANGE_KINDS),
-                "/api/runs/ID/counts": "offs, spins and rolls as a person counted them, one or more; optional note, added "
+                "/api/runs/ID/counts": "offs, spins, rolls and hits as a person counted them, one or more; optional note, added "
                                        "to the run's own",
                 "/api/runs/ID/step": "step: the plan step the run was driven for, by its id, or none",
                 "/api/changes/ID/verdict": "verdict (%s, or none to clear); optional note" % "/".join(VERDICTS),

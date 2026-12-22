@@ -62,6 +62,14 @@ def acr_names(static):
     return (car, place) if car or place else None
 
 
+def acr_jolt(physics):
+    """Size of the acceleration on an Assetto Corsa physics page as the bridge sends it, in g, or None."""
+    if not physics or len(physics) < 12 + 56:
+        return None
+    size = math.hypot(*struct.unpack_from("<fff", physics, 12 + 44))
+    return size if math.isfinite(size) else None
+
+
 def acr(physics, graphics):
     """Live values from Assetto Corsa shared memory pages as the bridge sends them, or None."""
     if not physics or len(physics) < 12 + 32:

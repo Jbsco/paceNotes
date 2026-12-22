@@ -379,6 +379,34 @@ class Replays(unittest.TestCase):
             self.assertEqual(live, [], "a run read back never reaches the live sink by itself")
             self.assertIsNone(tel.replay("acr", "no-such-file.pncap.gz"))
 
+    def test_largest_jolt_between_two_readings_rides_with_the_later_one(self):
+        with tempfile.TemporaryDirectory() as state:
+            config = {"games": [{"id": "acr", "name": "A", "processes": [], "telemetry": {"kind": "ac-shm", "port": 0}}],
+                      "telemetry": {"capture": False}}
+            tel = telemetry.Telemetry(config, state, state)
+            self.addCleanup(lambda: [listener.sock.close() for listener in tel.listeners.values()])
+            seen = []
+
+            class Keeps:
+                def feed(self, now, reading):
+                    seen.append(round(reading["jolt"], 1))
+
+            def page(letter, body):
+                return b"PNSM" + letter + b"\x01" + struct.pack("<HI", len(body), 1) + body
+
+            def physics(g):
+                body = bytearray(96)
+                struct.pack_into("<ifffiiff", body, 0, 1, 0.5, 0.0, 30.0, 4, 5200, 0.0, 90.0)
+                struct.pack_into("<fff", body, 44, 0.0, g * 0.6, g * 0.8)
+                return bytes(body)
+
+            followers, pages = {"acr": Keeps()}, {}
+            for jolts in ((1.0, 39.0, 2.0), (1.5,)):
+                for g in jolts:
+                    tel.heard("acr", 10.0, page(b"p", physics(g)), followers, pages)
+                tel.heard("acr", 10.0, page(b"g", bytes(400)), followers, pages)
+            self.assertEqual(seen, [39.0, 1.5])
+
 
 def reading(**values):
     found = {"speed_kmh": 88.26, "rpm": 5210.4, "throttle": 0.5004, "brake": 0.0, "gear": "3", "stage_time": 61.2345,

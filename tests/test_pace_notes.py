@@ -837,6 +837,8 @@ class Http(unittest.TestCase):
                          (200, 1, None, 1, "A tree near the end."))
         status, counted = self.ask("/api/runs/%d/counts" % run["id"], {"spins": 0, "note": "No spin."})
         self.assertEqual((counted["offs"], counted["spins"], counted["note"]), (1, 0, "A tree near the end. No spin."))
+        status, counted = self.ask("/api/runs/%d/counts" % run["id"], {"hits": 2})
+        self.assertEqual((status, counted["hits"], counted["offs"]), (200, 2, 1), "a hit count beside the others")
         for body in ({}, {"note": "only words"}, {"offs": -1}, {"rolls": 1.5}):
             self.assertEqual(self.ask("/api/runs/%d/counts" % run["id"], body)[0], 400, body)
         self.assertEqual(self.ask("/api/runs/999/counts", {"offs": 1})[0], 404)

@@ -26,7 +26,7 @@ Move on when: Each pedal reads 0 to 100 % in the game, and the steering on scree
 
 Drive one short stage at a pace that feels well inside your limit. Brake early, turn in late, and only look for the finish. Repeat the same stage and car.
 
-Move on when: Three finished runs in a row with no offs, spins or rolls.
+Move on when: Three finished runs in a row with no offs, spins, rolls or hits.
 
 **Eyes far up the road**, drill, level 1, id `eyes-up`
 

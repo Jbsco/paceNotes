@@ -16,7 +16,8 @@ SPIN_DEG, SPUN_DEG, SPIN_KMH = 90.0, 45.0, 30.0
 RECOVERY_M, RECOVERY_KMH, APART_S = 10.0, 5.0, 3.0
 RESET_KMH, RESET_M, RESET_DEG, RESET_S = 0.5, 2.0, 20.0, 1.0
 BLANK_S = 60.0
-WORSE = ("spin", "roll")
+HIT_G, HIT_KMH, HIT_S, HIT_BEFORE_S, DRIVEN_ON_M = 10.0, 15.0, 0.5, 0.1, 50.0
+WORSE = ("hit", "spin", "roll")
 
 
 class Follower:
@@ -39,7 +40,8 @@ class Follower:
                     "pauses": 0, "paused_s": 0.0, "stops": 0, "stopped_since": None, "top_kmh": 0.0,
                     "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
                     "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0,
-                    "offs": 0, "spins": 0, "rolls": 0, "watched": False, "tilted": False,
+                    "offs": 0, "spins": 0, "rolls": 0, "hits": 0, "watched": False, "tilted": False,
+                    "jolted": False, "jolts": [], "recent": [],
                     "spinning": False, "last_incident": -APART_S, "incidents": [], "crash": None, "before": None,
                     "names": reading.get("names")}
 
@@ -48,6 +50,7 @@ class Follower:
         self.done = finished
         length = run["metres"]
         counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls", "incidents")}
+        counts["hits"] = run["hits"] if run["watched"] and run["jolted"] else None
         return {"finished": finished, "start": run["start"], "time_ms": int(round(run["clock"] * 1000)),
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
                 "trace": run["trace"], "names": run.get("names"), "lap": run.get("lap"), **counts}
@@ -135,10 +138,10 @@ class Follower:
         return tilt is not None and reading.get("tilt") is not None and tilt - reading["tilt"] > RESET_DEG
 
     def mark(self, now, kind, clock=None, metres=None):
-        """Counts a spin or a roll once for each crash, with its stage clock, its kind and the distance driven.
+        """Counts a hit, a spin or a roll once for each crash, with its stage clock, its kind and the distance driven.
 
         A crash goes on until 3 s have passed with the car upright, pointing where it travels and not put back.
-        A crash that has a spin and a roll is a roll.
+        It counts as the worst of what it had: a roll before a spin, and a spin before a hit.
         """
         run, crash = self.run, self.run["crash"]
         if now - run["last_incident"] >= APART_S:
@@ -154,12 +157,24 @@ class Follower:
 
     def watch(self, now, reading, jump):
         """Counts rolls past 70 degrees, spins past 90 degrees above 30 km/h, and each time the game put the car back,
-        which is an off. Returns True where the car was put back.
+        which is an off. Where a game gives its jolts, counts a hit: over 10 g from 15 km/h or more, with half of
+        that speed gone half a second later. A hit that the car drove under 50 m on from before it was put back is
+        that off alone. Returns True where the car was put back.
         """
         run, tilt, slip, speed = self.run, reading.get("tilt"), reading.get("slip"), reading["speed_kmh"]
         if tilt is None and slip is None:
             return False
         run["watched"] = True
+        run["recent"] = [(at, kmh) for at, kmh in run["recent"] if now - at <= HIT_BEFORE_S] + [(now, speed)]
+        if reading.get("jolt") is not None:
+            run["jolted"] = True
+            fastest = max(kmh for _, kmh in run["recent"])
+            if reading["jolt"] > HIT_G and fastest >= HIT_KMH:
+                run["jolts"].append((now, fastest, run["clock"], run["metres"]))
+        while run["jolts"] and now - run["jolts"][0][0] >= HIT_S:
+            at, fastest, clock, metres = run["jolts"].pop(0)
+            if now - at < 2 * HIT_S and speed <= fastest / 2:
+                self.mark(now, "hit", clock, metres)
         if tilt is not None and not run["tilted"] and tilt > ROLL_DEG:
             run["tilted"] = True
             self.mark(now, "roll")
@@ -172,6 +187,10 @@ class Follower:
             run["spinning"] = False
         back = self.put_back(now, reading, jump)
         if back:
+            last = run["incidents"][-1] if run["incidents"] else None
+            if last and last[1] == "hit" and run["metres"] - last[2] < DRIVEN_ON_M:
+                run["incidents"].pop()
+                run["hits"] -= 1
             run["offs"] += 1
             run["incidents"].append([round(run["clock"] - run.get("penalty", 0.0), 3), "off", round(run["metres"], 1)])
             run["crash"] = None

@@ -72,8 +72,8 @@ function seatSeconds(row) {
   return row.seconds + Math.max(0, Math.min(serverNow() - row.last_seen, limit));
 }
 function incidents(run) {
-  if (run.offs == null && run.spins == null && run.rolls == null) return null;
-  return (run.offs || 0) + (run.spins || 0) + (run.rolls || 0);
+  if (run.offs == null && run.spins == null && run.rolls == null && run.hits == null) return null;
+  return (run.offs || 0) + (run.spins || 0) + (run.rolls || 0) + (run.hits || 0);
 }
 function seatByDay(rows) {
   const days = new Map();
@@ -163,11 +163,12 @@ function tip(nodes, x, y) {
   el.style.top = Math.max(6, y + 16 + box.height > innerHeight ? y - box.height - 10 : y + 16) + "px";
 }
 function countsButton(run) {
-  return h("button", { class: "quiet write", type: "button", text: "Counts", title: "Offs, spins and rolls of this run",
-    onclick: () => openForm("Offs, spins and rolls", [
+  return h("button", { class: "quiet write", type: "button", text: "Counts", title: "Offs, spins, rolls and hits of this run",
+    onclick: () => openForm("Offs, spins, rolls and hits", [
       { key: "offs", label: "Offs", type: "number", value: run.offs == null ? "" : String(run.offs) },
       { key: "spins", label: "Spins", type: "number", value: run.spins == null ? "" : String(run.spins) },
       { key: "rolls", label: "Rolls", type: "number", value: run.rolls == null ? "" : String(run.rolls) },
+      { key: "hits", label: "Hits", type: "number", value: run.hits == null ? "" : String(run.hits) },
       { key: "note", label: "Note", type: "area", help: "Added to the run's own note." },
     ], (v) => call("/api/runs/" + run.id + "/counts", trimmed(v)), "Save counts") });
 }
@@ -746,7 +747,7 @@ function renderProgress() {
       h("div", { text: fmtWhen(run.at) }),
       run.finished && run.time_ms > best ? h("div", { text: "+" + ((run.time_ms - best) / 1000).toFixed(3) + " s to best" }) : null,
       run.finished && run.ref_ms ? h("div", { text: gapText(run) + " to reference" }) : null,
-      h("div", { text: hit == null ? "Offs not counted" : (run.offs || 0) + " offs, " + (run.spins || 0) + " spins, " + (run.rolls || 0) + " rolls" }),
+      h("div", { text: hit == null ? "Offs not counted" : (run.offs || 0) + " offs, " + (run.spins || 0) + " spins, " + (run.rolls || 0) + " rolls, " + (run.hits || 0) + " hits" }),
       lostMs(run) ? h("div", { text: "About " + (lostMs(run) / 1000).toFixed(1) + " s lost to them, " + fmtMs(run.time_ms - lostMs(run)) + " without" }) : null,
       run.focus ? h("div", { text: "Focus: " + run.focus }) : null,
       run.splits && JSON.parse(run.splits).length ? h("div", { text: "Splits " + JSON.parse(run.splits).map(fmtMs).join(", ") }) : null,
@@ -755,7 +756,7 @@ function renderProgress() {
   });
   svg.addEventListener("mouseleave", () => { ring.setAttribute("visibility", "hidden"); tip(null); });
   put(box, head, svg, h("div", { class: "heat-legend" },
-    h("span", {}, dot(true), "no offs, or not counted"), h("span", {}, dot(false), "with offs, spins or rolls"),
+    h("span", {}, dot(true), "no offs, or not counted"), h("span", {}, dot(false), "with offs, spins, rolls or hits"),
     set.some(lostMs) ? h("span", {}, withoutMark(), "time without them, estimated") : null,
     set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null,
     open ? h("span", {}, ringed(true), "trace shown below") : null,
@@ -1303,7 +1304,7 @@ function renderRuns() {
   put(table, 
     h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })), h("th", { class: "n", text: "Time" }),
       h("th", { class: "n", text: "To reference" }), h("th", { class: "n", text: "Place" }),
-      h("th", { class: "n", title: "Offs, spins, rolls", text: "Off / spin / roll" }),
+      h("th", { class: "n", title: "Offs, spins, rolls, hits", text: "Off / spin / roll / hit" }),
       h("th", { text: "Assists and gears" }), h("th", {})),
     rows.map((run) => {
       const note = [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ");
@@ -1313,7 +1314,7 @@ function renderRuns() {
       cell("n", runTime(run)),
       cell("n", run.finished && run.ref_ms ? gapText(run) : ""),
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
-      cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls].map((n) => n == null ? "\u2013" : n).join(" / ")),
+      cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls, run.hits].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
       h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, countsButton(run), stepButton(run), delButton("runs", run.id))),
       note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 8, text: note })) : null];
@@ -1387,7 +1388,7 @@ function runsButton(item) {
     { key: "stage", label: "Stage", type: "select", value: which.stage || "", show: (v) => runsOnly(v) && v.game !== "",
       options: (v) => [["", "Any stage"]].concat(ui.doc.stages.filter((one) => one.game === v.game).map((one) => [one.id, one.name])) },
     { key: "runs", label: "Runs", type: "select", value: which.runs || "all", show: runsOnly,
-      options: [["all", "Every run"], ["finished", "Finished runs"], ["clean", "Clean runs: finished, no offs, spins or rolls"]] },
+      options: [["all", "Every run"], ["finished", "Finished runs"], ["clean", "Clean runs: finished, no offs, spins, rolls or hits"]] },
     { key: "under", label: "Faster than", help: "A stage time such as 4:10.000. Empty means any time.", value: which.under_ms ? fmtMs(which.under_ms) : "", show: runsOnly },
     { key: "since", label: "Since", type: "select", value: which.since || "any", options: [["any", "Any time"], ["added", "This step was added"]] },
   ], (v) => call("/api/plan/" + item.id, { game: v.game, car: v.game ? v.car : "", which: { fill: v.fill, kind: v.fill === "changes" ? v.kind : "",
@@ -1608,6 +1609,7 @@ function formRun(rally) {
     { key: "offs", label: "Offs", type: "number", help: "Times you left the road. Empty means not counted." },
     { key: "spins", label: "Spins", type: "number", help: "Empty means not counted." },
     { key: "rolls", label: "Rolls", type: "number", help: "Empty means not counted." },
+    { key: "hits", label: "Hits", type: "number", help: "Hard hits you drove on from. Empty means not counted." },
     { key: "focus", label: "Focus", help: "What you worked on in this run. Empty means none." },
     { key: "note", label: "Note", type: "area" },
     { key: "position", label: "Place", type: "number", more: true, help: "Your place on the stage. Empty means not recorded." },
@@ -1637,7 +1639,7 @@ function formRun(rally) {
       stage = made["s" + v.stage_name];
     }
     const run = await call("/api/runs", trimmed({ game: v.game, car, stage, time: v.time, at: v.at, offs: v.offs, spins: v.spins,
-      rolls: v.rolls, focus: v.focus, note: v.note, position: v.position, field: v.field, ref: v.ref, abs: v.abs, tcs: v.tcs,
+      rolls: v.rolls, hits: v.hits, focus: v.focus, note: v.note, position: v.position, field: v.field, ref: v.ref, abs: v.abs, tcs: v.tcs,
       gears: v.gears, conditions: v.conditions, difficulty: v.difficulty, rally: rally ? rally.id : "", leg: rally ? v.leg : "",
       penalty: rally ? v.penalty : "", step: v.step }));
     ui.stage = run.stage;
