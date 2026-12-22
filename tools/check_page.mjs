@@ -222,7 +222,7 @@ try {
     await press("#library button.write", "Clear done marks");
     await page.until("document.querySelector('#form').open && /marked done/.test(document.querySelector('#form').textContent)");
     await page.evaluate("document.querySelector('#form button.primary').click()");
-    await page.until("document.querySelector('#library').open && !ui.library.items.some((one) => one.done)");
+    await page.until("document.querySelector('#library').open && ui.library && !ui.library.items.some((one) => one.done)");
     await search("");
     await page.until(`${text("#library .lib-item.done")}.length === 0 && !/done/.test(document.querySelector("#library .lib-count").textContent)`);
     check("done marks clear all at once after a confirmation", true, null);
@@ -233,11 +233,11 @@ try {
     const before = await read(`(() => { const box = document.querySelector('#library'); box.scrollTop = 120;
       return { scroll: box.scrollTop, title: ${item}.querySelector('b').textContent }; })()`);
     await page.evaluate(`[...${item}.querySelectorAll('button')].find((el) => el.textContent === 'Done').click()`);
-    await page.until(`ui.library.items.some((one) => one.title === ${JSON.stringify(before.title)} && one.done)`);
+    await page.until(`ui.library && ui.library.items.some((one) => one.title === ${JSON.stringify(before.title)} && one.done)`);
     const after = await read(`{ open: document.querySelector('#library details.lib-top details.lib-sub').open,
       scroll: document.querySelector('#library').scrollTop }`);
     await page.evaluate(`[...${item}.querySelectorAll('button')].find((el) => el.textContent === 'Not done').click()`);
-    await page.until(`!ui.library.items.some((one) => one.title === ${JSON.stringify(before.title)} && one.done)`);
+    await page.until(`ui.library && !ui.library.items.some((one) => one.title === ${JSON.stringify(before.title)} && one.done)`);
     check("library keeps its open categories and place after a change", after.open && Math.abs(after.scroll - before.scroll) < 2, { before, after });
     await page.evaluate("document.querySelector('#library').close()");
   }
