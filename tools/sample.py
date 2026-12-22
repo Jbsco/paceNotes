@@ -223,6 +223,8 @@ def build(path, now=None, seed=1977):
         for run in sitting["runs"]:
             clock += (run["time_ms"] or 150000) / 1000 + rng.randrange(120, 420)
             run["at"] = clock
+            if run["game"] == "acr":
+                run["air_c"] = round(4.0 + 9.0 * math.sin(sitting["day"].toordinal() * 0.7), 1)
             run["id"] = insert("runs", **run)
         seconds = max(sitting["minutes"] * 60, clock - sitting["start"] + 300) if sitting["runs"] else sitting["minutes"] * 60
         if sitting is tonight:

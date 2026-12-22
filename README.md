@@ -117,7 +117,7 @@ In Assetto Corsa Rally a run also gets its hits. A hit is a jolt of over 10 g th
 
 Such a run also gets its driving aids. Its gears are automatic where the game's pages say so for the whole run. ABS and traction control are on where that aid acted in the run. An aid that never acted leaves its field empty, since the pages do not say whether it was switched off. What a person entered stays.
 
-Such a run also gets the air temperature at its start. The game's pages give no weather and no time of day. Air temperature is the nearest value they have.
+Such a run also gets the air temperature at its start, shown with its conditions. The game's pages give no weather and no time of day. Air temperature is the nearest value they have.
 
 A run's Counts button, or `pace-notes run counts`, sets counts by hand, and telemetry never changes counts that a person gave.
 

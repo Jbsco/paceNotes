@@ -145,6 +145,7 @@ const UNITS = { metric: { per: 1, far: "km", fast: "km/h", step: 50 }, imperial:
 const unit = () => UNITS[ui.units];
 const far = (metres, digits) => (metres / 1000 * unit().per).toFixed(digits);
 const fmtFar = (metres, digits) => far(metres, digits) + " " + unit().far;
+const fmtAir = (c) => (ui.units === "imperial" ? Math.round(c * 1.8 + 32) + " \u00b0F" : c.toFixed(1) + " \u00b0C").replace("-", "\u2212");
 const fmtShort = (metres) => (ui.units === "imperial" ? Math.round(metres * 3.281) + " ft" : Math.round(metres) + " m");
 const fmtFast = (kmh) => Math.round(kmh * unit().per) + " " + unit().fast;
 function seg(el, options, value, pick, small) {
@@ -1305,7 +1306,8 @@ function renderRuns() {
     h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })), h("th", { class: "n", text: "Time" }),
       h("th", { class: "n", text: "To reference" }), h("th", { class: "n", text: "Place" }),
       h("th", { class: "n", title: "Offs, spins, rolls, hits", text: "Off / spin / roll / hit" }),
-      h("th", { text: "Assists and gears" }), h("th", {})),
+      h("th", { text: "Assists and gears" }),
+      h("th", { title: "Conditions as entered, and air temperature at the start from telemetry", text: "Conditions" }), h("th", {})),
     rows.map((run) => {
       const note = [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ");
       return [h("tr", { class: note ? "more" : null },
@@ -1316,10 +1318,11 @@ function renderRuns() {
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls, run.hits].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
+      cell("", [run.conditions, run.air_c == null ? null : "air " + fmtAir(run.air_c)].filter(Boolean).join(", ")),
       h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, countsButton(run), stepButton(run), delButton("runs", run.id))),
-      note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 8, text: note })) : null];
+      note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 9, text: note })) : null];
     }),
-    all.length > rows.length ? h("tr", {}, h("td", { colspan: 9 }, h("button", { type: "button",
+    all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
 }
 
@@ -2130,7 +2133,7 @@ async function openSettings() {
       sample,
       h("p", { class: "thelp", text: "Colour vision changes the colours of gains and losses, throttle and brake, and run lines." }),
       h("div", { class: "tgroup", text: "Units" }),
-      choice("Distances and speeds", [["metric", "Metric"], ["imperial", "Imperial"]], ui.units, (key) => {
+      choice("Distances, speeds and temperatures", [["metric", "Metric"], ["imperial", "Imperial"]], ui.units, (key) => {
         ui.units = key;
         localStorage.setItem("pn-units", key);
         if (live.el) buildLive();

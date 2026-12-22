@@ -630,4 +630,4 @@ Its physics page has the air temperature, in kelvin, where Assetto Corsa's share
 
 Air temperature changes with height along a stage, by up to 6.6 K in those captures. The value at the start is read at one place for every run of a stage, so those runs can be compared. One run driven in snow started at -4.8 degrees. Two earlier runs of that stage on that day started at 10.5 and 10.4.
 
-It fills an empty field only, so a capture read again gives it to runs logged before this. DiRT Rally 2.0 gives none.
+The page shows it with a run's conditions, in the units of its Settings dialog. It fills an empty field only, so a capture read again gives it to runs logged before this. DiRT Rally 2.0 gives none.
