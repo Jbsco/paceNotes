@@ -607,3 +607,7 @@ A code such as `LivignoTestTrack01FullReverse` is now a stage code. An entry tha
 Telemetry estimates a lap's time from the readings on each side of the lap line, and the four laps differ from the save by 1 to 3 ms. A lap record joins a telemetry run within 20 ms, where a stage record needs 2 ms. A run that a save record joined is not offered to another record, so laps of almost one time join in order. The run keeps the time that telemetry gave, since a capture read again finds its run by that time.
 
 A circuit's code names no layout a person would know, and the game shows another name. A placeholder that a person renamed now takes the code of a save record that joins one of its runs, and keeps its name. A placeholder under its own name is still settled as D65 decides.
+
+## D73. Event names of the save (2026-12-22)
+
+An event's name is a text in front of its results, with their count. The reader looked for that name in the bytes before each result, and only for names with `_Event_` in them. It now reads the text and its count, so each result of an event has that name. The game's own modes, whose names start with `Default`, give none.

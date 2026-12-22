@@ -104,6 +104,16 @@ class Saves(unittest.TestCase):
         cut = circuit("LivignoTestTrack01FullReverse", "MiniCooperS1275", LAPS, when)
         self.assertEqual(imports.acr_records(cut[:-30] + b"\0" * 30), [], "an entry cut short gives no lap")
 
+    def test_result_after_another_has_its_event_s_name(self):
+        when = 1797400000.0
+        first = record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 339.82], when)
+        second = record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 329.588], when + 600)
+        third = record("WelesS4HafrenSouthFullForward", "MiniCooperS1275", [100.0, 254.4], when + 900)
+        blob = (fstring("Saverne_Full_F") + struct.pack("<i", 2) + first + second + third + b"gap" + second
+                + fstring("DefaultRally") + struct.pack("<i", 1) + third)
+        self.assertEqual([r["event"] for r in imports.acr_records(blob)], ["Saverne_Full_F", "Saverne_Full_F", None, None, None],
+                         "an event names as many results as it counts, and a mode of the game names none")
+
     def test_record_keeps_its_penalty(self):
         when = 1797400000.0
         found = imports.acr_records(record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 339.82], when, penalty=43.0)

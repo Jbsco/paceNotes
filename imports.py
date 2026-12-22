@@ -164,13 +164,29 @@ def read_text(data, off, allowed=CODE, longest=128):
     return word[:-1], end
 
 
+def event_before(data, at):
+    """Name of the event whose results start at an offset of a save and how many it has, or None.
+
+    An event's name is a text, and a count of its results comes after it. The game's own modes have no event name.
+    """
+    end = at - 4
+    for size in range(2, 66):
+        name, after = read_text(data, end - 4 - size)
+        if name is not None and after == end:
+            count = struct.unpack_from("<i", data, end)[0]
+            return (None if name.startswith("Default") else name, count) if 1 <= count <= 64 else None
+    return None
+
+
 def acr_records(data):
     """Stage records of an Assetto Corsa Rally save, each checked field by field, with the penalty the game added.
 
     An entry of a circuit has one record for each lap, in order, with its lap number. Its laps share one date, so
-    each lap's time is that date plus the time of the laps before it.
+    each lap's time is that date plus the time of the laps before it. A result that follows another one of its event
+    has that event's name.
     """
     found, size, at = [], len(data), 0
+    event, left, follows = None, 0, None
 
     while at < size - 8:
         stage, off = read_text(data, at)
@@ -210,8 +226,12 @@ def acr_records(data):
         except (ValueError, struct.error):
             at += 1
             continue
-        named = re.findall(rb"([A-Za-z0-9]+_Event_[0-9]+)\x00", data[max(0, at - 48):at])
-        event, before = named[-1].decode("ascii") if named else None, 0.0
+        head = event_before(data, at)
+        if head:
+            event, left = head
+        elif at != follows or left < 1:
+            event, left = None, 0
+        left, follows, before = left - 1, off, 0.0
         for lap, (car, totals, penalty) in enumerate(entry):
             found.append({"stage": stage, "car": car, "at": when + before, "time_ms": int(round(totals[-1] * 1000)),
                           "splits_ms": [int(round(t * 1000)) for t in totals[1:-1]], "penalty_ms": int(round(penalty * 1000)),
