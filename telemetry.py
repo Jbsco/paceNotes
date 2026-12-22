@@ -494,6 +494,7 @@ class Telemetry:
             latest["names"] = decode.acr_names(data)
         if data[4:5] == b"p":
             latest["jolt"] = max(latest.get("jolt") or 0.0, decode.acr_jolt(data) or 0.0)
+            latest["aids"] = latest.get("aids", set()) | decode.acr_aids(data)
         if feed and data[4:5] == b"p":
             feed.put(game, now, decode.acr(data, None), slow=False)
         if data[4:5] != b"g" or b"p" not in latest:
@@ -501,6 +502,7 @@ class Telemetry:
         reading = decode.acr(latest[b"p"], data)
         if reading:
             reading["names"], reading["jolt"] = latest.get("names"), latest.pop("jolt", None)
+            reading["aids"] = latest.pop("aids", None)
         if feed:
             feed.put(game, now, reading, fast=False)
         ended = followers[game].feed(now, reading) if reading else None

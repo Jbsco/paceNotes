@@ -70,6 +70,7 @@ DRIVES = ("fwd", "rwd", "awd")
 GEARS = ("auto", "sequential", "h-pattern", "paddles")
 RUN_KINDS = ("all", "finished", "clean")
 COUNTS = ("offs", "spins", "rolls", "hits")
+AIDS = ("abs", "tcs", "gears")
 FILLS = ("runs", "seat", "changes", "notes")
 SINCE = ("any", "added")
 VERDICTS = ("better", "worse", "same")
@@ -1092,6 +1093,9 @@ class Panel:
                 store.write("UPDATE runs SET offs = ?, spins = ?, rolls = ?, hits = ? WHERE id = ? AND offs IS NULL AND "
                             "spins IS NULL AND rolls IS NULL AND hits IS NULL",
                             (ended["offs"], ended["spins"], ended["rolls"], ended.get("hits"), run))
+            for key in AIDS:
+                if ended.get(key):
+                    store.write("UPDATE runs SET %s = ? WHERE id = ? AND %s IS NULL" % (key, key), (ended[key], run))
         else:
             chosen = None
             if self.importer and not capture:
@@ -1134,6 +1138,7 @@ class Panel:
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
                 "penalty_ms": ended.get("penalty_ms") or None,
                 "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"), "hits": ended.get("hits"),
+                "abs": ended.get("abs"), "tcs": ended.get("tcs"), "gears": ended.get("gears"),
                 "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry",
                 "place": names[1],
                 "note": " ".join(note for note in notes if note) or None, "who": "telemetry",

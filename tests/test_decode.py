@@ -104,6 +104,18 @@ class Acr(unittest.TestCase):
         struct.pack_into("<f", body, 44, float("nan"))
         self.assertIsNone(decode.acr_jolt(page(b"p", bytes(body))))
 
+    def test_aids(self):
+        body = bytearray(300)
+        struct.pack_into("<ifffiiff", body, 0, 10, 0.5, 0.0, 30.0, 4, 5200, 0.0, 90.0)
+        struct.pack_into("<i", body, 264, 1)
+        self.assertEqual(decode.acr_aids(page(b"p", bytes(body))), {"auto"})
+        struct.pack_into("<f", body, 204, 1.0)
+        struct.pack_into("<f", body, 252, 1.0)
+        struct.pack_into("<i", body, 264, 0)
+        self.assertEqual(decode.acr_aids(page(b"p", bytes(body))), {"tcs", "abs", "manual"})
+        self.assertEqual(decode.acr_aids(page(b"p", bytes(300))), set(), "a blank page of a paused game says nothing")
+        self.assertEqual(decode.acr_aids(page(b"p", bytes(body[:260]))), set(), "a page that ends before them")
+
     def test_clock_text(self):
         physics = struct.pack("<ifffiiff", 10, 0.5, 0.0, 30.0, 4, 5200, -0.2, 101.5) + b"\0" * 64
         graphics = bytearray(400)

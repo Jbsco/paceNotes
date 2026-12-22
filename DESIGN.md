@@ -611,3 +611,13 @@ A circuit's code names no layout a person would know, and the game shows another
 ## D73. Event names of the save (2026-12-22)
 
 An event's name is a text in front of its results, with their count. The reader looked for that name in the bytes before each result, and only for names with `_Event_` in them. It now reads the text and its count, so each result of an event has that name. The game's own modes, whose names start with `Default`, give none.
+
+## D74. Aids and gears from telemetry (2026-12-22)
+
+ABS, traction control and gears of a run were fields that only a person filled, and logged runs had them empty.
+
+AC Rally's physics page has three values for them, at the places Assetto Corsa's shared memory documents: whether automatic gears are on, and whether traction control and ABS act. In the kept captures the gear value is 1 on every live page, and all of those runs had automatic gears. Each of the other two is 0 or 1. Traction control was 1 on 1 to 8 % of pages with throttle above 20 km/h, and ABS on 16 to 73 % of pages with brake.
+
+The follower collects these from every physics page of a run. A run's gears are automatic where the pages said so and never said otherwise. An aid is on where it acted in the run. An aid that never acted leaves its field empty: the pages do not separate an aid that is off from one that was not needed. Gears that the pages give as not automatic also leave the field empty, since they do not say which kind.
+
+These values fill empty fields only, so a person's entry stays. DiRT Rally 2.0 gives none of them.

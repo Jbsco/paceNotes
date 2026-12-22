@@ -115,6 +115,8 @@ Each run that telemetry logs also gets its offs, spins and rolls. A roll is a ti
 
 In Assetto Corsa Rally a run also gets its hits. A hit is a jolt of over 10 g that takes half of the car's speed within half a second, and that the car drives on from. A hit that ends in a spin, a roll or a reset counts as that alone.
 
+Such a run also gets its driving aids. Its gears are automatic where the game's pages say so for the whole run. ABS and traction control are on where that aid acted in the run. An aid that never acted leaves its field empty, since the pages do not say whether it was switched off. What a person entered stays.
+
 A run's Counts button, or `pace-notes run counts`, sets counts by hand, and telemetry never changes counts that a person gave.
 
 Telemetry also marks where each of them happened, and the trace gives the seconds each one cost. That is the time the run took from where it slowed for an incident to where it was back at speed, less the time the fastest other run of that stage in that car took over the same stretch. Without such a run, the estimate uses the speed before the incident, which is rougher. The trace shades and labels each stretch, the stage chart marks each run's time without its incidents, and `pace-notes run incidents` prints the costs.

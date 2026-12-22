@@ -62,6 +62,20 @@ def acr_names(static):
     return (car, place) if car or place else None
 
 
+def acr_aids(physics):
+    """What an Assetto Corsa physics page as the bridge sends it says of the driving aids, as a set of words.
+
+    "tcs" and "abs" where that aid acts on the page, and "auto" or "manual" for its gears. A blank page says nothing.
+    """
+    page = physics[12:] if physics else b""
+    if len(page) < 268 or not any(page[4:220]):
+        return set()
+    traction, brakes, auto = struct.unpack_from("<f", page, 204)[0], struct.unpack_from("<f", page, 252)[0], \
+        struct.unpack_from("<i", page, 264)[0]
+    return ({"tcs"} if traction > 0 else set()) | ({"abs"} if brakes > 0 else set()) | \
+        ({"auto"} if auto == 1 else {"manual"} if auto == 0 else set())
+
+
 def acr_jolt(physics):
     """Size of the acceleration on an Assetto Corsa physics page as the bridge sends it, in g, or None."""
     if not physics or len(physics) < 12 + 56:
