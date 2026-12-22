@@ -102,6 +102,23 @@ class Followers(unittest.TestCase):
         now, clock, x, ended = drive(f, now, 0.0, 2)
         self.assertIsNotNone(f.run, "the run starts once the clock moves")
 
+    def test_zero_clock_of_paused_game_ends_no_run(self):
+        f = recorder.Follower()
+        now, clock, x, _ = drive(f, 0.0, 0.0, 40)
+        blank = dict(reading(0.0, speed=0.0, rpm=0, x=-500.0), blank=True)
+        for _ in range(30):
+            now += 0.05
+            self.assertIsNone(f.feed(now, blank), "a zero on a blank page, with the car shown at the start")
+        self.assertIsNone(f.feed(now + 0.05, dict(reading(clock + 0.01, speed=0.0, rpm=0, x=x), blank=True)))
+        now, clock, x, ended = drive(f, now + 0.05, clock + 0.01, 5, x=x)
+        self.assertEqual(ended, [])
+        self.assertAlmostEqual(f.run["metres"], 45 * 60 / 3.6, delta=2.0, msg="one run, with no distance for the zero")
+        for _ in range(int(recorder.BLANK_S * 20) - 1):
+            now += 0.05
+            self.assertIsNone(f.feed(now, blank))
+        out = f.feed(now + 0.5, blank)
+        self.assertEqual((out["finished"], out["time_ms"], f.run), (False, 45010, None), "left where the zero stays")
+
     def test_laps_of_a_circuit(self):
         f = recorder.Follower()
         now, clock, x, _ = drive(f, 0.0, 0.0, 60)

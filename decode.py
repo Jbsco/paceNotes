@@ -73,8 +73,8 @@ def acr(physics, graphics):
     reading = {"throttle": gas, "brake": brake, "gear": {0: "R", 1: "N"}.get(gear, str(gear - 1)), "rpm": rpm,
                "steer": steer, "speed_kmh": speed, "stage_time": None, "status": None, "progress": None,
                "length": None, "distance": None, "max_rpm": None, "clutch": None, "position": None, "packet": None,
-               "slip": None, "tilt": None, "heading": None}
-    if len(p) >= 220:
+               "slip": None, "tilt": None, "heading": None, "blank": not any(p[4:220])}
+    if len(p) >= 220 and not reading["blank"]:
         vx, _, vz = struct.unpack_from("<fff", p, 32)
         heading, pitch, roll = struct.unpack_from("<fff", p, 208)
         if all(abs(v) <= 7.0 for v in (heading, pitch, roll)):

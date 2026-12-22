@@ -15,11 +15,15 @@ ROLL_DEG, UPRIGHT_DEG = 70.0, 30.0
 SPIN_DEG, SPUN_DEG, SPIN_KMH = 90.0, 45.0, 30.0
 RECOVERY_M, RECOVERY_KMH, APART_S = 10.0, 5.0, 3.0
 RESET_KMH, RESET_M, RESET_DEG, RESET_S = 0.5, 2.0, 20.0, 1.0
+BLANK_S = 60.0
 WORSE = ("spin", "roll")
 
 
 class Follower:
-    """One game's stage clock, fed with decoded readings. Each call returns a finished or abandoned run, or None."""
+    """One game's stage clock, fed with decoded readings. Each call returns a finished or abandoned run, or None.
+
+    A clock at zero on a blank page, as a paused game sends, ends no run in its first 60 s.
+    """
 
     by_distance = False
 
@@ -71,6 +75,8 @@ class Follower:
         if clock is None:
             return self.close(False)
         if clock < run["clock"] - 1.0:
+            if reading.get("blank") and clock <= 0 and now - run.setdefault("blank_since", now) < BLANK_S:
+                return None
             position, last = reading.get("position"), run["last_xyz"]
             if clock < 1.0 and reading["speed_kmh"] > LAP_KMH and position and last and math.dist(position, last) < RECOVERY_M:
                 lap = run.get("lap") or 1
@@ -84,6 +90,7 @@ class Follower:
             if clock > 0:
                 self.begin(now, reading)
             return ended
+        run.pop("blank_since", None)
         alive = reading["rpm"] > 0
         if not alive:
             run["alive_since"] = None

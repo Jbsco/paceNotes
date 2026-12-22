@@ -569,3 +569,11 @@ D39 says that incidents within 3 s of each other count once. The follower applie
 A crash now gets one mark, where it begins. It begins with a spin or a roll, and it goes on until 3 s have passed with the car upright again, pointing along its travel and not put back. A crash with a spin and a roll counts as a roll. A reset ends the crash and counts as an off of its own, as in D67. The same replay counts 13 rolls and 7 spins.
 
 This entry replaces the counting rule of D39.
+
+## D69. Blank pages of a paused game (2026-12-22)
+
+While AC Rally is paused in its menu, its physics page is all zeros after its packet count. In one kept capture the graphics page then showed a stage clock of 0:00.000 and the start line for 1.6 s, and went back to the clock and place of the paused run. The follower took that zero for a restart, closed the run and opened another at 33.6 s. The log kept one row only because both starts lay within 5 s of each other.
+
+Every restart and every change of stage in the kept captures shows its zero clock on a live physics page. A zero clock on a blank page now ends no run in its first 60 s. The run goes on when its clock comes back, and it ends as left where the zero stays. A blank page also gives no heading, slip or tilt, so a car paused on its roof does not read as upright.
+
+This entry extends D12.
