@@ -15,6 +15,7 @@ ROLL_DEG, UPRIGHT_DEG = 70.0, 30.0
 SPIN_DEG, SPUN_DEG, SPIN_KMH = 90.0, 45.0, 30.0
 RECOVERY_M, RECOVERY_KMH, APART_S = 10.0, 5.0, 3.0
 RESET_KMH, RESET_M, RESET_DEG, RESET_S = 0.5, 2.0, 20.0, 1.0
+WORSE = ("spin", "roll")
 
 
 class Follower:
@@ -35,7 +36,7 @@ class Follower:
                     "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
                     "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0,
                     "offs": 0, "spins": 0, "rolls": 0, "watched": False, "tilted": False,
-                    "spinning": False, "last_incident": -APART_S, "incidents": [], "before": None,
+                    "spinning": False, "last_incident": -APART_S, "incidents": [], "crash": None, "before": None,
                     "names": reading.get("names")}
 
     def close(self, finished):
@@ -126,36 +127,47 @@ class Follower:
             return True
         return tilt is not None and reading.get("tilt") is not None and tilt - reading["tilt"] > RESET_DEG
 
+    def mark(self, now, kind, clock=None, metres=None):
+        """Counts a spin or a roll once for each crash, with its stage clock, its kind and the distance driven.
+
+        A crash goes on until 3 s have passed with the car upright, pointing where it travels and not put back.
+        A crash that has a spin and a roll is a roll.
+        """
+        run, crash = self.run, self.run["crash"]
+        if now - run["last_incident"] >= APART_S:
+            crash = run["crash"] = [round((run["clock"] if clock is None else clock) - run.get("penalty", 0.0), 3), kind,
+                                    round(run["metres"] if metres is None else metres, 1)]
+            run["incidents"].append(crash)
+            run[kind + "s"] += 1
+        elif crash is not None and WORSE.index(kind) > WORSE.index(crash[1]):
+            run[crash[1] + "s"] -= 1
+            run[kind + "s"] += 1
+            crash[1] = kind
+        run["last_incident"] = now
+
     def watch(self, now, reading, jump):
         """Counts rolls past 70 degrees, spins past 90 degrees above 30 km/h, and each time the game put the car back,
-        which is an off. A roll or a spin counts 3 s after the last of any of them. Each counted one is marked with
-        its stage clock, its kind and the distance driven. Returns True where the car was put back.
+        which is an off. Returns True where the car was put back.
         """
         run, tilt, slip, speed = self.run, reading.get("tilt"), reading.get("slip"), reading["speed_kmh"]
         if tilt is None and slip is None:
             return False
         run["watched"] = True
-        apart = now - run["last_incident"] >= APART_S
-        back = self.put_back(now, reading, jump)
-
-        def count(kind, key):
-            run[key] += 1
-            run["incidents"].append([round(run["clock"] - run.get("penalty", 0.0), 3), kind, round(run["metres"], 1)])
-
-        if back:
-            count("off", "offs")
         if tilt is not None and not run["tilted"] and tilt > ROLL_DEG:
             run["tilted"] = True
-            if apart or not back:
-                count("roll", "rolls")
+            self.mark(now, "roll")
         elif tilt is not None and run["tilted"] and tilt < UPRIGHT_DEG:
             run["tilted"] = False
         if slip is not None and not run["spinning"] and slip > SPIN_DEG and speed > SPIN_KMH and not run["tilted"]:
             run["spinning"] = True
-            if apart:
-                count("spin", "spins")
+            self.mark(now, "spin")
         elif slip is None or slip < SPUN_DEG:
             run["spinning"] = False
+        back = self.put_back(now, reading, jump)
+        if back:
+            run["offs"] += 1
+            run["incidents"].append([round(run["clock"] - run.get("penalty", 0.0), 3), "off", round(run["metres"], 1)])
+            run["crash"] = None
         if back or run["tilted"] or run["spinning"]:
             run["last_incident"] = now
         run["before"] = (now, run["clock"], speed, reading.get("heading"), tilt)

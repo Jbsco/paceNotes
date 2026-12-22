@@ -199,6 +199,23 @@ class Incidents(unittest.TestCase):
         now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=40.0, heading=1.5, gear="N")
         self.assertEqual(f.run["offs"], 0, "in neutral where it stopped, tilted further, or turned while in gear")
 
+    def test_crash_is_marked_once(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 0.5, speed=50.0, slip=120.0)
+        self.assertEqual((f.run["spins"], f.run["rolls"]), (1, 0))
+        for tilt in (150.0, 20.0, 150.0, 20.0, 150.0):
+            now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=40.0, tilt=tilt)
+        self.assertEqual((f.run["spins"], f.run["rolls"]), (0, 1), "a spin into a tumble of three turns is one roll")
+        self.assertEqual([kind for _, kind, _ in f.run["incidents"]], ["roll"])
+        self.assertAlmostEqual(f.run["incidents"][0][0], 5.05, places=2, msg="marked where the crash began")
+        now, clock, x, _ = self.feed(f, now, clock, x, 4)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=40.0, tilt=150.0)
+        self.assertEqual(f.run["rolls"], 2, "a roll 3 s after the car was upright again is another crash")
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=2.0, gear="N", jump=4.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=50.0, slip=120.0)
+        self.assertEqual((f.run["offs"], f.run["spins"], f.run["rolls"]), (1, 0, 2), "a reset ends the crash")
+
     def test_no_attitude_counts_nothing(self):
         f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0
         now, clock, x, ended = drive(f, now, clock, 10)

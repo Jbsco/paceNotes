@@ -561,3 +561,11 @@ Each reset has one sign in those captures. From one reading to the next, within 
 Each reset counts as an off, whatever came before it, and two in a row count as two. A reset in place counts too, such as one after a spin that left the car across the road. No reset's move is distance driven.
 
 This entry replaces the off rule of D39 and extends D61.
+
+## D68. One mark for each crash (2026-12-22)
+
+D39 says that incidents within 3 s of each other count once. The follower applied that to spins and offs. A car that tumbled counted a roll each time it came back past 70 degrees, and a spin just before a roll counted beside it. A replay of the captures of D67 counted 22 rolls and 8 spins.
+
+A crash now gets one mark, where it begins. It begins with a spin or a roll, and it goes on until 3 s have passed with the car upright again, pointing along its travel and not put back. A crash with a spin and a roll counts as a roll. A reset ends the crash and counts as an off of its own, as in D67. The same replay counts 13 rolls and 7 spins.
+
+This entry replaces the counting rule of D39.
