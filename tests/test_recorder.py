@@ -128,10 +128,10 @@ class Followers(unittest.TestCase):
 
 
 class Incidents(unittest.TestCase):
-    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0):
+    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0, gear="3", heading=0.0):
         for i in range(int(seconds * 20)):
             now, clock, x = now + 0.05, clock + 0.05, x + speed / 3.6 * 0.05 + (jump if i == 0 else 0.0)
-            ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip))
+            ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip, gear=gear, heading=heading))
         return now, clock, x, ended
 
     def test_rolls_spins_and_recoveries_are_counted(self):
@@ -171,6 +171,33 @@ class Incidents(unittest.TestCase):
         now, clock, x, _ = self.feed(f, now, clock, x, 3, speed=40.0, tilt=150.0)
         now, clock, x, _ = self.feed(f, now, clock, x, 10)
         self.assertEqual((f.run["rolls"], f.run["offs"]), (2, 1), "a roll the car drives on from is a roll only")
+
+    def test_every_reset_is_an_off(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 3, speed=40.0, tilt=150.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=150.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=2.0, gear="N", jump=4.0)
+        self.assertEqual((f.run["rolls"], f.run["offs"]), (1, 1), "put back from its roof, 4 m away")
+        self.assertEqual(f.run["incidents"][-1][1], "off")
+        now, clock, x, _ = self.feed(f, now, clock, x, 5)
+        before = f.run["metres"]
+        now, clock, x, _ = self.feed(f, now, clock, x, 2, speed=0.0, heading=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, heading=0.0, gear="N")
+        self.assertEqual(f.run["offs"], 2, "turned by 57 degrees where it stood")
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, gear="N", jump=3.0)
+        self.assertEqual(f.run["offs"], 3, "put back again a second later")
+        self.assertEqual(f.run["metres"], before, "and none of it is distance driven")
+
+    def test_standing_or_turning_car_is_no_reset(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 3, speed=0.0, gear="N")
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=40.0, heading=0.5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=40.0, heading=1.0)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, heading=1.5)
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, speed=0.0, tilt=40.0, heading=1.5, gear="N")
+        self.assertEqual(f.run["offs"], 0, "in neutral where it stopped, tilted further, or turned while in gear")
 
     def test_no_attitude_counts_nothing(self):
         f, now, clock, x = recorder.Follower(), 100.0, 0.0, 0.0

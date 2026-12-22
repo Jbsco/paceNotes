@@ -551,3 +551,13 @@ AC Rally's stage clock counts driven time only and never jumps for a penalty. Ea
 
 That float is now read with each record as the run's penalty, apart from the driven time. A run the import adds or joins takes it, and a run joined before gets it on the next read. A value that is not a finite number of seconds under 10 hours reads as no penalty and keeps its record. Run tables show the penalty beside the time.
 
+
+## D67. Every reset is an off (2026-12-22)
+
+Kept captures of AC Rally show the game putting the car back 17 times. D39's rule counted 5 of them. It wanted a move of over 10 m, and 3 s since the last tilted or spinning reading. A car put back from its roof was tilted one reading earlier, so 6 of 7 resets after a roll went uncounted, against D61. Resets after a slide into a bank moved the car as little as 1.5 m.
+
+Each reset has one sign in those captures. From one reading to the next, within a second of stage clock, the car stands in neutral under 0.5 km/h. In that step it moved over 2 m more than its speed allows, turned over 20 degrees or lost over 20 degrees of tilt. This rule finds all 17 and nothing else. D39's jump of over 10 m under 5 km/h stays beside it, since no capture of DiRT Rally 2.0 has a recovery to measure.
+
+Each reset counts as an off, whatever came before it, and two in a row count as two. A reset in place counts too, such as one after a spin that left the car across the road. No reset's move is distance driven.
+
+This entry replaces the off rule of D39 and extends D61.
