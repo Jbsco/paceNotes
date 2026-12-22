@@ -61,7 +61,7 @@ The library's Regimens view has sets of steps: included regimens, from a first w
 
 The page fills its window, with sections in one to three columns by its width. A Settings dialog at the bottom of the page sets its look and units: light or dark scheme, four sets of colours, colours for red-green and blue-yellow colour vision, and metric or imperial distances and speeds. It also sets the order of the page's sections, and shows, collapses or hides each one. A button beside each section's title collapses it too.
 
-![Settings: scheme, colours, colour vision, units and section order](docs/settings.png)
+![Settings: scheme, colours, colour vision and units](docs/settings.png)
 
 ![Practice plan, with a calendar of runs in each step's car](docs/practice-plan.png)
 
