@@ -21,11 +21,16 @@ def sound_marks(rows):
 
 
 STAGE_ID = re.compile(r"([A-Z][A-Za-z]+?)S(\d+)([A-Z][A-Za-z]*?)(Full|Short\d*|Cut\d*)(Forward|Reverse)")
+CIRCUIT_ID = re.compile(r"([A-Z][A-Za-z]+?)(TestTrack\d*)(Full|Short\d*|Cut\d*)(Forward|Reverse)")
 PLACES = {"Weles": "Wales", "MonteCarlo": "Monte Carlo"}
 TICKS_1970 = 621355968000000000
+LAP_MS = 20
 
 
 SESSION_GAP_S = 24 * 3600
+TELEMETRY_TWIN = ("SELECT %s FROM runs r LEFT JOIN stages s ON s.id = r.stage WHERE r.game = ? AND r.source = 'telemetry' AND "
+                  "r.ext IS NULL AND r.finished = 1 AND abs(r.time_ms - ?) <= ? AND abs(r.at - ?) < 1800 %s ORDER BY abs(r.at - ?)")
+RENAMED_PLACEHOLDER = "AND s.code LIKE 'place-%' AND s.name != 'Unknown stage at ' || substr(s.code, 7)"
 STEAM_ROOTS = (".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam",
                "snap/steam/common/.local/share/Steam")
 ACR_SAVE = "steamapps/compatdata/%s/pfx/drive_c/users/steamuser/AppData/Local/acr/Saved/SaveGames/PlayerDataSaveSlot.sav"
@@ -118,12 +123,17 @@ def words(code):
     return re.sub(r"(?<=[a-z]{2})(?=\d)", " ", text)
 
 
+def stage_code(text):
+    """Whether a save's text is the code of a rally stage or of a circuit."""
+    return bool(text and (STAGE_ID.fullmatch(text) or CIRCUIT_ID.fullmatch(text)))
+
+
 def stage_name(code):
     """Display name and place of a stage code such as WelesS3HafrenNorthFullForward, or None."""
-    m = STAGE_ID.fullmatch(code)
-    if not m:
+    m, circuit = STAGE_ID.fullmatch(code), CIRCUIT_ID.fullmatch(code)
+    if not m and not circuit:
         return None
-    place, _, name, length, way = m.groups()
+    place, _, name, length, way = m.groups() if m else (circuit.group(1), None) + circuit.groups()[1:]
     length = re.sub(r"(\D+)(\d+)", r"\1 \2", length).lower()
     return "%s (%s, %s)" % (words(name), length, way.lower()), PLACES.get(place, words(place))
 
@@ -155,47 +165,58 @@ def read_text(data, off, allowed=CODE, longest=128):
 
 
 def acr_records(data):
-    """Stage records of an Assetto Corsa Rally save, each checked field by field, with the penalty the game added."""
+    """Stage records of an Assetto Corsa Rally save, each checked field by field, with the penalty the game added.
+
+    An entry of a circuit has one record for each lap, in order, with its lap number. Its laps share one date, so
+    each lap's time is that date plus the time of the laps before it.
+    """
     found, size, at = [], len(data), 0
 
     while at < size - 8:
         stage, off = read_text(data, at)
-        if stage is None or not STAGE_ID.fullmatch(stage):
+        if not stage_code(stage):
             at += 1
             continue
         try:
-            off += 8
-            car, off = read_text(data, off)
-            if car is None:
-                raise ValueError
-            n = struct.unpack_from("<i", data, off)[0]
+            count = struct.unpack_from("<i", data, off)[0]
+            laps = count if 2 <= count <= 64 else 1
             off += 4
-            if not 2 <= n <= 64:
-                raise ValueError
-            rows = []
-            for k in range(n):
-                index, total, step = struct.unpack_from("<iff", data, off)
+            entry = []
+            for lap in range(laps):
+                off += 4
+                car, off = read_text(data, off)
+                if car is None:
+                    raise ValueError
+                n = struct.unpack_from("<i", data, off)[0]
+                off += 4
+                if not 2 <= n <= 64:
+                    raise ValueError
+                rows = []
+                for k in range(n):
+                    rows.append(struct.unpack_from("<iff", data, off))
+                    off += 12
+                penalty, zero_a, zero_b = struct.unpack_from("<fii", data, off)
                 off += 12
-                rows.append((index, total, step))
-            penalty = struct.unpack_from("<f", data, off)[0]
-            off += 4
-            zero_a, zero_b, ticks = struct.unpack_from("<iiq", data, off)
-            off += 16
-            if not sound_marks(rows):
-                raise ValueError
-            if not (math.isfinite(penalty) and 0 <= penalty < LONGEST_S):
-                penalty = 0.0
-            totals = [row[1] for row in rows]
+                if not sound_marks(rows) or (zero_a, zero_b) != (0, 0):
+                    raise ValueError
+                if not (math.isfinite(penalty) and 0 <= penalty < LONGEST_S):
+                    penalty = 0.0
+                entry.append((car, [row[1] for row in rows], penalty))
+            ticks = struct.unpack_from("<q", data, off)[0]
+            off += 8
             when = (ticks - TICKS_1970) / 1e7
-            if (zero_a, zero_b) != (0, 0) or not 1577836800 <= when <= 4102444800:
+            if not 1577836800 <= when <= 4102444800:
                 raise ValueError
         except (ValueError, struct.error):
             at += 1
             continue
-        before = re.findall(rb"([A-Za-z0-9]+_Event_[0-9]+)\x00", data[max(0, at - 48):at])
-        found.append({"stage": stage, "car": car, "at": when, "time_ms": int(round(totals[-1] * 1000)),
-                      "splits_ms": [int(round(t * 1000)) for t in totals[1:-1]], "penalty_ms": int(round(penalty * 1000)),
-                      "event": before[-1].decode("ascii") if before else None})
+        named = re.findall(rb"([A-Za-z0-9]+_Event_[0-9]+)\x00", data[max(0, at - 48):at])
+        event, before = named[-1].decode("ascii") if named else None, 0.0
+        for lap, (car, totals, penalty) in enumerate(entry):
+            found.append({"stage": stage, "car": car, "at": when + before, "time_ms": int(round(totals[-1] * 1000)),
+                          "splits_ms": [int(round(t * 1000)) for t in totals[1:-1]], "penalty_ms": int(round(penalty * 1000)),
+                          "event": event, "lap": lap + 1 if laps > 1 else None})
+            before += totals[-1]
         at = off
     return found
 
@@ -206,11 +227,11 @@ def acr_selection(data):
 
     while at < size - 8:
         stage, off = read_text(data, at)
-        if stage is None or not STAGE_ID.fullmatch(stage):
+        if not stage_code(stage):
             at += 1
             continue
         car, _ = read_text(data, off)
-        if car is not None and not STAGE_ID.fullmatch(car):
+        if car is not None and not stage_code(car):
             found = (stage, car)
         at = off
     return found
@@ -433,6 +454,19 @@ class Importer:
         values.update(extra)
         return store.insert(table, values)
 
+    def code_placeholder(self, game, record, near):
+        """Gives a save record's stage code to the placeholder a person renamed, where the record's run is on it.
+
+        The placeholder keeps its name. A code that a stage row has already is left with that row.
+        """
+        store = self.panel.store
+        if store.one("SELECT 1 AS x FROM stages WHERE game = ? AND code = ?", (game, record["stage"])):
+            return
+        row = store.one(TELEMETRY_TWIN % ("s.id", RENAMED_PLACEHOLDER),
+                        (game, record["time_ms"], near, record["at"], record["at"]))
+        if row:
+            store.write("UPDATE stages SET code = ? WHERE id = ?", (record["stage"], row["id"]))
+
     def saves(self, now):
         """Adds each saved stage record not yet imported. Returns how many were added."""
         store, added = self.panel.store, 0
@@ -457,7 +491,9 @@ class Importer:
             gone = [row["ext"].split(":") for row in store.rows(
                 "SELECT ext FROM dropped WHERE ext LIKE ?", ("run:%s:%%" % game["id"],))]
             for record in records:
-                ext = "save:%s:%s:%d" % (record["stage"], record["car"], round(record["at"]))
+                lap = record["lap"]
+                near = LAP_MS if lap else 2
+                ext = "save:%s:%s:%d" % (record["stage"], record["car"], round(record["at"])) + (":%d" % lap if lap else "")
                 penalty = record["penalty_ms"] or None
                 if store.one("SELECT id FROM runs WHERE ext = ?", (ext,)):
                     if penalty:
@@ -465,19 +501,20 @@ class Importer:
                     continue
                 if store.one("SELECT 1 AS x FROM dropped WHERE ext = ?", (ext,)):
                     continue
-                if any(abs(int(one[-2]) - record["time_ms"]) <= 2 and abs(int(one[-1]) - record["at"]) < 43200
+                if any(abs(int(one[-2]) - record["time_ms"]) <= near and abs(int(one[-1]) - record["at"]) < 43200
                        for one in gone):
                     continue
+                self.code_placeholder(game["id"], record, near)
                 named = stage_name(record["stage"])
                 stage = self.named("stages", game["id"], record["stage"], named[0],
                                    {"location": named[1]} if named else {})
                 car = self.named("cars", game["id"], record["car"], words(record["car"]), {})
                 twin = store.one("SELECT id, source FROM runs WHERE game = ? AND car = ? AND stage = ? AND "
-                                 "abs(time_ms - ?) <= 2 AND abs(at - ?) < 43200",
-                                 (game["id"], car, stage, record["time_ms"], record["at"]))
-                twin = twin or store.one("SELECT id, source FROM runs WHERE game = ? AND source = 'telemetry' AND ext IS NULL "
-                                         "AND finished = 1 AND abs(time_ms - ?) <= 2 AND abs(at - ?) < 1800 ORDER BY abs(at - ?)",
-                                         (game["id"], record["time_ms"], record["at"], record["at"]))
+                                 "abs(time_ms - ?) <= ? AND abs(at - ?) < 43200 AND (ext IS NULL OR ext NOT LIKE 'save:%') "
+                                 "ORDER BY abs(at - ?)",
+                                 (game["id"], car, stage, record["time_ms"], near, record["at"], record["at"]))
+                twin = twin or store.one(TELEMETRY_TWIN % ("r.id, r.source", ""),
+                                         (game["id"], record["time_ms"], near, record["at"], record["at"]))
                 if twin:
                     if twin["source"] == "telemetry":
                         store.write("UPDATE runs SET car = ?, stage = ?, splits = ?, ext = ?, penalty_ms = coalesce(penalty_ms, ?) "
@@ -486,7 +523,8 @@ class Importer:
                 store.insert("runs", {"at": record["at"], "game": game["id"], "car": car, "stage": stage,
                                       "time_ms": record["time_ms"], "finished": 1,
                                       "splits": json.dumps(record["splits_ms"]), "source": "save", "ext": ext, "penalty_ms": penalty,
-                                      "note": "From the save, event %s." % record["event"] if record["event"] else None,
+                                      "note": " ".join(["From the save, event %s." % record["event"] if record["event"] else "",
+                                                        "Lap %d." % lap if lap else ""]).strip() or None,
                                       "who": "import", "created": now})
                 added += 1
             if weekend:
@@ -571,7 +609,7 @@ class Importer:
         try:
             with open(self.panel.source_path(game_id + ".save") or "", "rb") as fh:
                 found = [one for one in acr_records(fh.read())
-                         if abs(one["time_ms"] - time_ms) <= 2 and abs(one["at"] - at) < 1800]
+                         if abs(one["time_ms"] - time_ms) <= (LAP_MS if one["lap"] else 2) and abs(one["at"] - at) < 1800]
         except OSError:
             return None
         if not found:

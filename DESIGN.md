@@ -597,3 +597,13 @@ A reset under 50 m on from a hit is an off alone, since the car did not drive on
 Hits are a fourth count beside offs, spins and rolls, kept in `runs.hits`, and a clean run has none. A replay of the captures counts 9 of them. DiRT Rally 2.0 runs get no count of hits.
 
 This entry replaces the last paragraph of D39 for AC Rally.
+
+## D72. Laps of a circuit in the save (2026-12-22)
+
+D63 made each lap of a circuit a run. The save's entry for that drive was not read: its code has no stage number, and it has several results under one date. Four laps of the Livigno circuit stayed without splits, and a penalty of 12.9 s on one of them was not shown.
+
+A code such as `LivignoTestTrack01FullReverse` is now a stage code. An entry that counts several results gives a record for each lap, in order, with its lap number. Each lap's time of day is the entry's date plus the time of the laps before it.
+
+Telemetry estimates a lap's time from the readings on each side of the lap line, and the four laps differ from the save by 1 to 3 ms. A lap record joins a telemetry run within 20 ms, where a stage record needs 2 ms. A run that a save record joined is not offered to another record, so laps of almost one time join in order. The run keeps the time that telemetry gave, since a capture read again finds its run by that time.
+
+A circuit's code names no layout a person would know, and the game shows another name. A placeholder that a person renamed now takes the code of a save record that joins one of its runs, and keeps its name. A placeholder under its own name is still settled as D65 decides.
