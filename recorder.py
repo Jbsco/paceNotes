@@ -41,7 +41,7 @@ class Follower:
                     "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
                     "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0,
                     "offs": 0, "spins": 0, "rolls": 0, "hits": 0, "watched": False, "tilted": False,
-                    "jolted": False, "jolts": [], "recent": [],
+                    "jolted": False, "jolts": [], "recent": [], "aids": set(),
                     "spinning": False, "last_incident": -APART_S, "incidents": [], "crash": None, "before": None,
                     "names": reading.get("names")}
 
@@ -51,6 +51,9 @@ class Follower:
         length = run["metres"]
         counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls", "incidents")}
         counts["hits"] = run["hits"] if run["watched"] and run["jolted"] else None
+        aids = run["aids"]
+        counts.update(abs="on" if "abs" in aids else None, tcs="on" if "tcs" in aids else None,
+                      gears="auto" if "auto" in aids and "manual" not in aids else None)
         return {"finished": finished, "start": run["start"], "time_ms": int(round(run["clock"] * 1000)),
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
                 "trace": run["trace"], "names": run.get("names"), "lap": run.get("lap"), **counts}
@@ -165,6 +168,7 @@ class Follower:
         if tilt is None and slip is None:
             return False
         run["watched"] = True
+        run["aids"] |= reading.get("aids") or set()
         run["recent"] = [(at, kmh) for at, kmh in run["recent"] if now - at <= HIT_BEFORE_S] + [(now, speed)]
         if reading.get("jolt") is not None:
             run["jolted"] = True

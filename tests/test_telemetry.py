@@ -379,6 +379,36 @@ class Replays(unittest.TestCase):
             self.assertEqual(live, [], "a run read back never reaches the live sink by itself")
             self.assertIsNone(tel.replay("acr", "no-such-file.pncap.gz"))
 
+    def test_aids_between_two_readings_ride_with_the_later_one(self):
+        with tempfile.TemporaryDirectory() as state:
+            config = {"games": [{"id": "acr", "name": "A", "processes": [], "telemetry": {"kind": "ac-shm", "port": 0}}],
+                      "telemetry": {"capture": False}}
+            tel = telemetry.Telemetry(config, state, state)
+            self.addCleanup(lambda: [listener.sock.close() for listener in tel.listeners.values()])
+            seen = []
+
+            class Keeps:
+                def feed(self, now, reading):
+                    seen.append(sorted(reading["aids"]))
+
+            def page(letter, body):
+                return b"PNSM" + letter + b"\x01" + struct.pack("<HI", len(body), 1) + body
+
+            def physics(traction, brakes):
+                body = bytearray(300)
+                struct.pack_into("<ifffiiff", body, 0, 1, 0.5, 0.0, 30.0, 4, 5200, 0.0, 90.0)
+                struct.pack_into("<f", body, 204, traction)
+                struct.pack_into("<f", body, 252, brakes)
+                struct.pack_into("<i", body, 264, 1)
+                return bytes(body)
+
+            followers, pages = {"acr": Keeps()}, {}
+            for acts in (((0.0, 0.0), (1.0, 0.0), (0.0, 0.0)), ((0.0, 1.0),)):
+                for traction, brakes in acts:
+                    tel.heard("acr", 10.0, page(b"p", physics(traction, brakes)), followers, pages)
+                tel.heard("acr", 10.0, page(b"g", bytes(400)), followers, pages)
+            self.assertEqual(seen, [["auto", "tcs"], ["abs", "auto"]])
+
     def test_largest_jolt_between_two_readings_rides_with_the_later_one(self):
         with tempfile.TemporaryDirectory() as state:
             config = {"games": [{"id": "acr", "name": "A", "processes": [], "telemetry": {"kind": "ac-shm", "port": 0}}],

@@ -145,12 +145,29 @@ class Followers(unittest.TestCase):
 
 
 class Incidents(unittest.TestCase):
-    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0, gear="3", heading=0.0, jolt=None):
+    def feed(self, f, now, clock, x, seconds, speed=60.0, tilt=5.0, slip=3.0, jump=0.0, gear="3", heading=0.0, jolt=None,
+             aids=None):
         for i in range(int(seconds * 20)):
             now, clock, x = now + 0.05, clock + 0.05, x + speed / 3.6 * 0.05 + (jump if i == 0 else 0.0)
             ended = f.feed(now, dict(reading(clock, speed, 4000, x), tilt=tilt, slip=slip, gear=gear, heading=heading,
-                                     **({} if jolt is None else {"jolt": jolt if i == 0 else 1.0})))
+                                     aids=aids, **({} if jolt is None else {"jolt": jolt if i == 0 else 1.0})))
         return now, clock, x, ended
+
+    def test_aids_and_gears_of_a_run(self):
+        f = recorder.Follower()
+        now, clock, x, _ = self.feed(f, 100.0, 0.0, 0.0, 5, aids={"auto"})
+        now, clock, x, _ = self.feed(f, now, clock, x, 1, aids={"auto", "abs"})
+        now, clock, x, _ = self.feed(f, now, clock, x, 5, aids={"auto"})
+        ended = f.close(False)
+        self.assertEqual((ended["abs"], ended["tcs"], ended["gears"]), ("on", None, "auto"),
+                         "an aid that never acted says nothing of itself")
+        now, clock, x, _ = self.feed(f, now, 0.0, 0.0, 5, aids={"auto", "tcs"})
+        now, clock, x, _ = self.feed(f, now, clock, x, 5, aids={"manual"})
+        ended = f.close(False)
+        self.assertEqual((ended["abs"], ended["tcs"], ended["gears"]), (None, "on", None), "gears changed in the run")
+        now, clock, x, _ = self.feed(f, now, 0.0, 0.0, 5)
+        ended = f.close(False)
+        self.assertEqual((ended["abs"], ended["tcs"], ended["gears"]), (None, None, None), "a game that gives none")
 
     def test_rolls_spins_and_recoveries_are_counted(self):
         f = recorder.Follower()
@@ -600,6 +617,16 @@ class Records(unittest.TestCase):
                                    "time": "5:30.000", "at": str(self.start + 20000)}, "t")
         self.panel.record("acr", dict(self.ended(time_ms=330000, start=self.start + 20030), offs=0, spins=1, rolls=0))
         self.assertEqual(self.panel.row("runs", bare["id"])["spins"], 1, "a run with no counts takes telemetry's")
+
+    def test_aids_of_telemetry_leave_a_person_s_entry(self):
+        run = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), abs="on", tcs=None, gears="auto")))
+        self.assertEqual((run["abs"], run["tcs"], run["gears"]), ("on", None, "auto"))
+        typed = self.panel.add_run({"game": "acr", "car": run["car"], "stage": run["stage"], "time": "5:20.000",
+                                    "at": str(self.start + 9000), "tcs": "2", "gears": "paddles"}, "t")
+        joined = self.panel.row("runs", self.panel.record("acr", dict(self.ended(time_ms=320000, start=self.start + 9030),
+                                                                       abs="on", tcs="on", gears="auto")))
+        self.assertEqual((joined["id"], joined["abs"], joined["tcs"], joined["gears"]), (typed["id"], "on", "2", "paddles"),
+                         "telemetry fills what a person left empty")
 
     def test_trace_joins_run_from_save(self):
         self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))
