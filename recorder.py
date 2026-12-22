@@ -43,7 +43,7 @@ class Follower:
                     "offs": 0, "spins": 0, "rolls": 0, "hits": 0, "watched": False, "tilted": False,
                     "jolted": False, "jolts": [], "recent": [], "aids": set(),
                     "spinning": False, "last_incident": -APART_S, "incidents": [], "crash": None, "before": None,
-                    "names": reading.get("names")}
+                    "names": reading.get("names"), "air_c": reading.get("air_c")}
 
     def close(self, finished):
         run, self.run = self.run, None
@@ -56,7 +56,8 @@ class Follower:
                       gears="auto" if "auto" in aids and "manual" not in aids else None)
         return {"finished": finished, "start": run["start"], "time_ms": int(round(run["clock"] * 1000)),
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
-                "trace": run["trace"], "names": run.get("names"), "lap": run.get("lap"), **counts}
+                "trace": run["trace"], "names": run.get("names"), "lap": run.get("lap"),
+                "air_c": None if run["air_c"] is None else round(run["air_c"], 2), **counts}
 
     def expire(self, now, quiet_s):
         """Ends an open run as not finished when no reading came for quiet_s seconds."""
@@ -207,6 +208,8 @@ class Follower:
         run = self.run
         speed = reading["speed_kmh"]
         run["top_kmh"] = max(run["top_kmh"], speed)
+        if run["air_c"] is None:
+            run["air_c"] = reading.get("air_c")
         position = reading.get("position")
         jump = math.dist(position, run["last_xyz"]) if position and run["last_xyz"] else None
         recovery = self.watch(now, reading, jump)

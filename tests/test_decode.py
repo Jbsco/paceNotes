@@ -116,6 +116,16 @@ class Acr(unittest.TestCase):
         self.assertEqual(decode.acr_aids(page(b"p", bytes(300))), set(), "a blank page of a paused game says nothing")
         self.assertEqual(decode.acr_aids(page(b"p", bytes(body[:260]))), set(), "a page that ends before them")
 
+    def test_air_temperature(self):
+        body = bytearray(300)
+        struct.pack_into("<ifffiiff", body, 0, 10, 0.5, 0.0, 30.0, 4, 5200, 0.0, 90.0)
+        struct.pack_into("<f", body, 288, 268.37)
+        self.assertAlmostEqual(decode.acr(page(b"p", bytes(body)), None)["air_c"], -4.78, places=2)
+        self.assertIsNone(decode.acr(page(b"p", bytes(body[:290])), None)["air_c"], "a page that ends before it")
+        struct.pack_into("<f", body, 288, 0.0)
+        self.assertIsNone(decode.acr(page(b"p", bytes(body)), None)["air_c"], "a value that is no temperature")
+        self.assertIsNone(decode.acr(page(b"p", bytes(300)), None)["air_c"], "a blank page of a paused game")
+
     def test_clock_text(self):
         physics = struct.pack("<ifffiiff", 10, 0.5, 0.0, 30.0, 4, 5200, -0.2, 101.5) + b"\0" * 64
         graphics = bytearray(400)

@@ -132,6 +132,16 @@ class Followers(unittest.TestCase):
         self.assertEqual([(run["finished"], run["lap"]) for run in ended], [(False, 3)], "a restart at the start ends a lap unfinished")
         self.assertNotIn("lap", f.run)
 
+    def test_air_temperature_at_the_start_of_a_run(self):
+        f = recorder.Follower()
+        f.feed(100.0, reading(0.05))
+        self.assertIsNone(f.run["air_c"], "a first reading without one")
+        f.feed(100.05, dict(reading(0.1, x=1.0), air_c=10.4512))
+        f.feed(100.1, dict(reading(0.15, x=2.0), air_c=7.2))
+        self.assertEqual(f.close(False)["air_c"], 10.45, "the first one given stays as the run goes down the hill")
+        f.feed(200.0, reading(0.05))
+        self.assertIsNone(f.close(False)["air_c"], "a game that gives none")
+
     def test_stop_counted_once(self):
         f = recorder.Follower()
         now, clock, x, _ = drive(f, 0.0, 0.0, 10)
@@ -627,6 +637,16 @@ class Records(unittest.TestCase):
                                                                        abs="on", tcs="on", gears="auto")))
         self.assertEqual((joined["id"], joined["abs"], joined["tcs"], joined["gears"]), (typed["id"], "on", "2", "paddles"),
                          "telemetry fills what a person left empty")
+
+    def test_air_temperature_fills_a_run_that_has_none(self):
+        run = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), air_c=10.45)))
+        self.assertEqual(run["air_c"], 10.45)
+        self.panel.record("acr", dict(self.ended(), air_c=3.0))
+        self.assertEqual(self.panel.row("runs", run["id"])["air_c"], 10.45, "a run read again keeps what it has")
+        bare = self.panel.record("acr", self.ended(time_ms=330000, start=self.start + 20000))
+        self.assertIsNone(self.panel.row("runs", bare)["air_c"])
+        self.panel.record("acr", dict(self.ended(time_ms=330000, start=self.start + 20000), air_c=-4.77))
+        self.assertEqual(self.panel.row("runs", bare)["air_c"], -4.77, "a capture read back fills it")
 
     def test_trace_joins_run_from_save(self):
         self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))

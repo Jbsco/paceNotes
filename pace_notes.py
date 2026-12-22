@@ -348,7 +348,7 @@ class Store:
                                     ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
                                     ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("runs", "place", "TEXT"),
-                                    ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER")):
+                                    ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER"), ("runs", "air_c", "REAL")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -1096,6 +1096,8 @@ class Panel:
             for key in AIDS:
                 if ended.get(key):
                     store.write("UPDATE runs SET %s = ? WHERE id = ? AND %s IS NULL" % (key, key), (ended[key], run))
+            if ended.get("air_c") is not None:
+                store.write("UPDATE runs SET air_c = ? WHERE id = ? AND air_c IS NULL", (ended["air_c"], run))
         else:
             chosen = None
             if self.importer and not capture:
@@ -1138,7 +1140,7 @@ class Panel:
                 "time_ms": ended["time_ms"] if ended["finished"] else None, "finished": 1 if ended["finished"] else 0,
                 "penalty_ms": ended.get("penalty_ms") or None,
                 "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"), "hits": ended.get("hits"),
-                "abs": ended.get("abs"), "tcs": ended.get("tcs"), "gears": ended.get("gears"),
+                "abs": ended.get("abs"), "tcs": ended.get("tcs"), "gears": ended.get("gears"), "air_c": ended.get("air_c"),
                 "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry",
                 "place": names[1],
                 "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
