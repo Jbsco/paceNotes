@@ -1,9 +1,9 @@
 name: End to end
 
 # Runs the page in headless Firefox: on a service with the sample data of tools/sample.py, and on the static
-# demo site that tools/demo.py builds from it. That site is kept as an artifact of each run. On main, job pages
-# publishes that checked site to GitHub Pages when repository variable PAGES_DEPLOY is true and Pages builds from
-# GitHub Actions.
+# demo site that tools/demo.py builds from it. That site is kept as an artifact of each run. On main, job e2e
+# uploads that checked site for GitHub Pages and job pages publishes it, when repository variable PAGES_DEPLOY is
+# true and Pages builds from GitHub Actions.
 on:
   push:
     branches: [main]
@@ -45,6 +45,12 @@ jobs:
           path: site/demo
           if-no-files-found: error
 
+      - name: Upload the site for Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PAGES_DEPLOY == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/demo
+
   pages:
     needs: e2e
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PAGES_DEPLOY == 'true'
@@ -58,17 +64,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Fetch the checked site
-        uses: actions/download-artifact@v4
-        with:
-          name: demo-site
-          path: site
-
-      - name: Upload the site
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
       - name: Deploy to Pages
         id: deploy
         uses: actions/deploy-pages@v4
