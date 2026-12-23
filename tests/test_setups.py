@@ -121,6 +121,38 @@ class Setups(unittest.TestCase):
         self.panel.use_setup({"game": "acr", "car": self.car, "setup": soft, "at": START + 2 * DAY}, "t")
         self.assertEqual(len(self.panel.listing("fitted", {})), 1)
 
+    def test_runs_by_setup(self):
+        self.run_at(0, "5:40.000", offs=0)
+        self.setup("Soft", 1)
+        for day, time, more in ((1.5, "5:30.000", {"offs": 1}), (2, "5:36.000", {"offs": 0}), (2.5, "dnf", {}), (2.7, "5:33.000", {})):
+            self.run_at(day, time, **more)
+        self.panel.add_stage({"game": "acr", "name": "Other"}, "t")
+        self.panel.add_run({"game": "acr", "car": "Peugeot 208", "stage": "Other", "time": "3:00.000", "at": START + 2 * DAY}, "t")
+        self.run_at(3, car="Mini")
+        found = self.panel.by_setup()
+        self.assertEqual(len(found), 1)
+        bare, soft = found[0]["setups"]
+        self.assertEqual((bare["name"], bare["runs"], bare["clean"], bare["counted"], bare["median_ms"]), (None, 1, 1, 1, 340000))
+        self.assertEqual((soft["name"], soft["runs"], soft["finished"], soft["clean"], soft["counted"]), ("Soft", 4, 3, 1, 2))
+        self.assertEqual((soft["best_ms"], soft["median_ms"], soft["sliding"], soft["top_kmh"]), (330000, 333000, None, None))
+        self.assertEqual((soft["start"], soft["last"]), (START + 1.5 * DAY, START + 2.7 * DAY))
+        self.assertEqual(self.panel.by_setup({"game": "acr", "car": "208", "stage": "saverne"}), found)
+        self.assertEqual(self.panel.by_setup({"game": "acr", "car": "Mini"}), [])
+        with self.assertRaises(pace_notes.Problem):
+            self.panel.by_setup({"car": "208"})
+
+    def test_sliding_of_a_trace_is_read_once(self):
+        trace = [[5.0 * i, 0.3 * i, 60.0, 1.0, 0.0, 0.0, 2, 4000, 5.0 * i, 0.0, 20.0 if i < 30 else 0.0] for i in range(100)]
+        self.run_at(0)
+        self.setup("Soft", 1)
+        run = self.run_at(2)
+        self.panel.store.insert("traces", {"run": run, "data": pace_notes.recorder.pack(trace), "metres": 495.0, "pauses": 0, "stops": 0, "top_kmh": 60.0})
+        soft = self.panel.by_setup()[0]["setups"][1]
+        self.assertEqual((soft["sliding"], soft["top_kmh"]), (0.3, 60.0))
+        self.panel.traced.clear()
+        self.panel.trace_of = None
+        self.assertEqual(self.panel.by_setup()[0]["setups"][1]["sliding"], 0.3)
+
     def test_state_has_setups(self):
         self.setup("Soft", 1, values="Camber: -2 deg")
         self.run_at(2)
