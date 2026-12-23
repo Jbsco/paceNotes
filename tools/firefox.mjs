@@ -47,6 +47,7 @@ export async function openFirefox(width = 1600, height = 1000) {
   return {
     errors,
     evaluate,
+    resize: (wide, high = height) => send("browsingContext.setViewport", { context, viewport: { width: wide, height: high } }),
     open: (url) => send("browsingContext.navigate", { context, url, wait: "complete" }),
     until: async (expression, ms = 20000) => {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) {
