@@ -17,13 +17,14 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   run add GAME CAR STAGE TIME [--at TIME] [--pos N] [--field N] [--ref TIME] [--offs N] [--spins N]
           [--rolls N] [--hits N] [--abs TEXT] [--tcs TEXT] [--gears auto|sequential|h-pattern|paddles]
           [--conditions TEXT] [--difficulty TEXT] [--focus TEXT] [--rally ID] [--leg N]
-          [--penalty TIME] [--note TEXT] [--step ID|none] [--again]
+          [--penalty TIME] [--note TEXT] [--step ID|none] [--setup SETUP|none] [--again]
                                           record one stage run; TIME is the stage time, or dnf; it names the
                                           plan's first active step that fits unless --step says otherwise
   run counts ID [--offs N] [--spins N] [--rolls N] [--hits N] [--note TEXT]
                                           set a logged run's offs, spins, rolls and hits as counted; the note is added
   run incidents ID                        seconds each incident that telemetry marked cost the run
   run step ID STEP|none                   name the plan step a logged run was driven for, or none
+  run setup ID SETUP|none|auto            name the setup a logged run used; auto is the one in use at its time
   run rally ID RALLY|none [--leg N] [--penalty TIME]
                                           put a logged run in a rally as a leg, or take it out
   runs [--game G] [--limit N]
@@ -42,10 +43,20 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   seat add GAME MINUTES [--at TIME | --undated] [--source manual|steam] [--note TEXT]
                                           record seat time the watch did not see
   seat [--game G] [--limit N]
-  change add setup|rig AREA NOW [--was TEXT] [--game G] [--car CAR] [--why TEXT] [--at TIME]
-                                          record one setup or rig change
+  change add setup|rig AREA NOW [--was TEXT] [--game G] [--car CAR] [--why TEXT] [--at TIME] [--new-setup NAME]
+                                          record one setup or rig change; --new-setup keeps a setup change as a new
+                                          setup made from the one in use
   change verdict ID better|worse|same|none [--note TEXT]
   changes [--kind setup|rig] [--limit N]
+  setups [--game G]                       named setups by car, with their values and how many runs used each
+  setup add GAME CAR NAME [--surface TEXT] [--values LINES] [--from SETUP] [--note TEXT] [--at TIME] [--unused]
+                                          name a setup, in use from --at on unless --unused; LINES are such as
+                                          Rear springs: 30 N/mm
+  setup set ID [--name NAME] [--surface TEXT] [--values LINES] [--note TEXT]
+                                          change a setup; values given are how it stands now
+  setup use GAME CAR SETUP|none [--at TIME]
+                                          put a setup in use on its car; runs from then until its next setup have it
+  setup uses [--game G]                   when each setup went in use; delete fitted ID takes one back
   plan add TITLE [--game G] [--car CAR] [--drill TEXT] [--until TEXT] [--status todo|active|done]
   plan set ID todo|active|done | plan move ID POSITION | plan
   plan runs ID [--fill runs|seat|changes|notes] [--kind setup|rig] [--stage STAGE] [--runs all|finished|clean]
@@ -73,7 +84,7 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   rally add GAME NAME [--car CAR] [--at TIME] [--note TEXT] | rally show ID | rallies
   rally place ID POSITION [--field N] [--note TEXT]
                                           record a rally's place when no save keeps it
-  delete cars|stages|rallies|runs|seat|changes|plan|notes ID
+  delete cars|stages|rallies|runs|seat|changes|plan|notes|setups|fitted ID
                                           remove one row entered by mistake
   init                                    write a private config from config.example.json
 
@@ -82,6 +93,7 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   TIME       for --at: ISO 8601 such as 2026-01-31T18:30 (local time unless it has an offset), or
              seconds since 1970. For a stage time: 8:32.088, 1:02:03.5 or seconds
   CAR, STAGE an id, a full name, or text that only one name of that game contains
+  SETUP      an id, a full name, or text that only one setup of that car contains
 
 Exit codes
   0  success
@@ -287,7 +299,7 @@ def cmd_stage_splits(args):
 def cmd_run_add(args):
     body = given(args, "game", "car", "stage", "time", "at", "field", "ref", "offs", "spins", "rolls", "hits", "abs", "tcs",
                  "gears", "conditions", "difficulty", "focus", "rally", "leg", "penalty", "note", "again", "step",
-                 pos="position")
+                 "setup", pos="position")
     show(args, call("/api/runs", body), said("run"))
 
 
@@ -502,8 +514,51 @@ def cmd_seat(args):
 
 
 def cmd_change_add(args):
-    body = given(args, "kind", "area", "now", "was", "game", "car", "why", "at")
+    body = given(args, "kind", "area", "now", "was", "game", "car", "why", "at", "new_setup")
     show(args, call("/api/changes", body), said("change"))
+
+
+def cmd_setups(args):
+    doc = call("/api/setups" + ("?game=" + urllib.parse.quote(args.game) if args.game else ""))
+
+    def text(rows):
+        cars = names("cars")
+        table(rows, [
+            ("ID", lambda r: r["id"]), ("CAR", lambda r: cars.get(r["car"], "-")), ("NAME", lambda r: r["name"]),
+            ("SURFACE", lambda r: r["surface"] or "-"), ("IN USE SINCE", lambda r: when(r["since"]) if r["in_use"] else "-"),
+            ("RUNS", lambda r: r["runs"]), ("VALUES", lambda r: ", ".join("%s: %s" % tuple(pair) for pair in r["values"]) or "-")])
+    show(args, doc, text)
+
+
+def cmd_setup_add(args):
+    body = given(args, "game", "car", "name", "surface", "values", "from", "note", "at")
+    if args.unused:
+        body["use"] = False
+    show(args, call("/api/setups", body), said("setup"))
+
+
+def cmd_setup_set(args):
+    show(args, call("/api/setups/%d" % args.id, given(args, "name", "surface", "values", "note")), said("setup"))
+
+
+def cmd_setup_use(args):
+    show(args, call("/api/setups/use", given(args, "game", "car", "setup", "at")),
+         lambda row: print("car %d: %s from %s" % (row["car"], row["name"] or "no named setup", when(row["at"]))))
+
+
+def cmd_setup_uses(args):
+    doc = call("/api/fitted" + ("?game=" + urllib.parse.quote(args.game) if args.game else ""))
+
+    def text(rows):
+        cars, setups = names("cars"), names("setups")
+        table(rows, [("ID", lambda r: r["id"]), ("FROM", lambda r: when(r["at"])), ("CAR", lambda r: cars.get(r["car"], "-")),
+                     ("SETUP", lambda r: setups.get(r["setup"], "none"))])
+    show(args, doc, text)
+
+
+def cmd_run_setup(args):
+    show(args, call("/api/runs/%d/setup" % args.id, {"setup": args.setup}),
+         lambda row: print("run %d: %s" % (row["id"], "setup %d" % row["setup"] if row["setup"] else "no named setup")))
 
 
 def cmd_run_rally(args):
@@ -806,16 +861,23 @@ def build():
     run = branch("run")
     leaf(run, "add", cmd_run_add, ("game", "car", "stage", "time"),
          ("at", "pos", "field", "ref", "offs", "spins", "rolls", "hits", "abs", "tcs", "gears", "conditions", "difficulty",
-          "focus", "rally", "leg", "penalty", "note", "step"), ("again",))
+          "focus", "rally", "leg", "penalty", "note", "step", "setup"), ("again",))
     leaf(run, "rally", cmd_run_rally, (whole, "rally"), ("leg", "penalty"))
     leaf(run, "counts", cmd_run_counts, (whole,), ("offs", "spins", "rolls", "hits", "note"))
     leaf(run, "incidents", cmd_run_incidents, (whole,))
     leaf(run, "step", cmd_run_step, (whole, "step"))
+    leaf(run, "setup", cmd_run_setup, (whole, "setup"))
     leaf(branch("seat", cmd_seat, ("game", "limit")), "add", cmd_seat_add, ("game", "minutes"),
          ("at", "source", "note"), ("undated",))
     change = branch("change")
-    leaf(change, "add", cmd_change_add, ("kind", "area", "now"), ("was", "game", "car", "why", "at"))
+    leaf(change, "add", cmd_change_add, ("kind", "area", "now"), ("was", "game", "car", "why", "at", "new-setup"))
     leaf(change, "verdict", cmd_change_verdict, (whole, "verdict"), ("note",))
+    leaf(top, "setups", cmd_setups, options=("game",))
+    setup = branch("setup")
+    leaf(setup, "add", cmd_setup_add, ("game", "car", "name"), ("surface", "values", "from", "note", "at"), ("unused",))
+    leaf(setup, "set", cmd_setup_set, (whole,), ("name", "surface", "values", "note"))
+    leaf(setup, "use", cmd_setup_use, ("game", "car", "setup"), ("at",))
+    leaf(setup, "uses", cmd_setup_uses, (), ("game",))
     plan = branch("plan", cmd_plan)
     leaf(plan, "add", cmd_plan_add, ("title",), ("game", "car", "drill", "until", "status"))
     leaf(plan, "set", cmd_plan_set, (whole, "status"))
