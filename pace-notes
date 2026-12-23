@@ -56,6 +56,7 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
                                           change a setup; values given are how it stands now
   setup use GAME CAR SETUP|none [--at TIME]
                                           put a setup in use on its car; runs from then until its next setup have it
+  setup compare GAME CAR [--stage STAGE]  a car's runs by setup, on each stage it drove with two or more
   setup uses [--game G]                   when each setup went in use; delete fitted ID takes one back
   plan add TITLE [--game G] [--car CAR] [--drill TEXT] [--until TEXT] [--status todo|active|done]
   plan set ID todo|active|done | plan move ID POSITION | plan
@@ -546,6 +547,28 @@ def cmd_setup_use(args):
          lambda row: print("car %d: %s from %s" % (row["car"], row["name"] or "no named setup", when(row["at"]))))
 
 
+def cmd_setup_compare(args):
+    doc = call("/api/setups/compare?" + urllib.parse.urlencode({key: getattr(args, key) for key in ("game", "car", "stage") if getattr(args, key)}))
+
+    def timed(key):
+        return lambda row: "-" if row[key] is None else pace_notes.format_ms(row[key])
+
+    def text(rows):
+        stages = names("stages")
+        if not rows:
+            print("no stage that this car drove with two or more setups")
+        for item in rows:
+            print("stage %d: %s" % (item["stage"], stages.get(item["stage"], "-")))
+            table(item["setups"], [
+                ("SETUP", lambda r: r["name"] or "no named setup"), ("FROM", lambda r: when(r["start"])), ("TO", lambda r: when(r["last"])),
+                ("RUNS", lambda r: r["runs"]), ("FINISHED", lambda r: r["finished"]),
+                ("CLEAN", lambda r: "%d of %d" % (r["clean"], r["counted"]) if r["counted"] else "-"),
+                ("BEST", timed("best_ms")), ("MEDIAN", timed("median_ms")),
+                ("SLIDING", lambda r: "-" if r["sliding"] is None else "%.0f %%" % (100 * r["sliding"])),
+                ("TOP SPEED", lambda r: "-" if r["top_kmh"] is None else "%.0f km/h" % r["top_kmh"])])
+    show(args, doc, text)
+
+
 def cmd_setup_uses(args):
     doc = call("/api/fitted" + ("?game=" + urllib.parse.quote(args.game) if args.game else ""))
 
@@ -877,6 +900,7 @@ def build():
     leaf(setup, "add", cmd_setup_add, ("game", "car", "name"), ("surface", "values", "from", "note", "at"), ("unused",))
     leaf(setup, "set", cmd_setup_set, (whole,), ("name", "surface", "values", "note"))
     leaf(setup, "use", cmd_setup_use, ("game", "car", "setup"), ("at",))
+    leaf(setup, "compare", cmd_setup_compare, ("game", "car"), ("stage",))
     leaf(setup, "uses", cmd_setup_uses, (), ("game",))
     plan = branch("plan", cmd_plan)
     leaf(plan, "add", cmd_plan_add, ("title",), ("game", "car", "drill", "until", "status"))
