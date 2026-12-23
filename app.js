@@ -173,6 +173,17 @@ function countsButton(run) {
       { key: "note", label: "Note", type: "area", help: "Added to the run's own note." },
     ], (v) => call("/api/runs/" + run.id + "/counts", trimmed(v)), "Save counts") });
 }
+const setupsOf = (car) => ui.doc.setups.filter((setup) => setup.car === Number(car));
+const setupNamed = (id) => (id && ui.doc.setups.find((setup) => setup.id === id)) || null;
+function setupLine(run) {
+  const named = setupNamed(run.setup), found = setupsOf(run.car), text = named ? named.name : "No named setup";
+  if (!found.length) return null;
+  return ui.doc.read_only ? h("small", { class: "sub", text }) : h("button", { class: "sub", type: "button", text, title: "Setup of this run",
+    onclick: () => openForm("Setup of this run", [
+      { key: "setup", label: "Setup", type: "select", value: run.own_setup == null ? "auto" : run.own_setup || "none",
+        options: [["auto", "The one in use at its time"]].concat(found.map((setup) => [setup.id, setup.name]), [["none", "No named setup"]]) },
+    ], (v) => call("/api/runs/" + run.id + "/setup", { setup: v.setup }), "Save setup") });
+}
 const stepLabel = (step) => step.title + (step.status === "active" ? "" : step.status === "done" ? ", done" : ", to do");
 function stepButton(run) {
   const named = run.step ? ui.doc.plan.find((step) => step.id === run.step) : null;
@@ -750,6 +761,7 @@ function renderProgress() {
       run.finished && run.ref_ms ? h("div", { text: gapText(run) + " to reference" }) : null,
       h("div", { text: hit == null ? "Offs not counted" : (run.offs || 0) + " offs, " + (run.spins || 0) + " spins, " + (run.rolls || 0) + " rolls, " + (run.hits || 0) + " hits" }),
       lostMs(run) ? h("div", { text: "About " + (lostMs(run) / 1000).toFixed(1) + " s lost to them, " + fmtMs(run.time_ms - lostMs(run)) + " without" }) : null,
+      setupNamed(run.setup) ? h("div", { text: "Setup: " + setupNamed(run.setup).name }) : null,
       run.focus ? h("div", { text: "Focus: " + run.focus }) : null,
       run.splits && JSON.parse(run.splits).length ? h("div", { text: "Splits " + JSON.parse(run.splits).map(fmtMs).join(", ") }) : null,
       traced[run.id] ? h("div", { text: run.id === ui.trace && open ? "Its trace is shown below" : "Click to show its trace" }) : null,
@@ -1313,7 +1325,7 @@ function renderRuns() {
     rows.map((run) => {
       const note = [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ");
       return [h("tr", { class: note ? "more" : null },
-      cell("t", fmtWhen(run.at)), cell("", cars.get(run.car).name),
+      cell("t", fmtWhen(run.at)), h("td", {}, cars.get(run.car).name, setupLine(run)),
       cell("", (ui.game === "all" ? run.game + ": " : "") + stages.get(run.stage).name),
       cell("n", runTime(run)),
       cell("n", run.finished && run.ref_ms ? gapText(run) : ""),
@@ -1534,7 +1546,7 @@ function renderNotes() {
     h("time", { text: fmtWhen(row.at).replace(/ \d\d:\d\d$/, "") }), h("span", { text: row.text }), delButton("notes", row.id))));
 }
 
-function openForm(title, fields, submit, action) {
+function openForm(title, fields, submit, action, after) {
   const dialog = $("#form"), err = h("span", { class: "err" }), inputs = {}, wraps = {};
   const values = () => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value.trim()]));
   const filled = new Set();
@@ -1578,6 +1590,7 @@ function openForm(title, fields, submit, action) {
       await submit(values());
       dialog.close();
       await load(true);
+      if (after) after();
     } catch (error) { err.textContent = error.message; }
   });
   put(dialog, form);
@@ -1631,6 +1644,8 @@ function formRun(rally) {
       options: (v) => [["", "The active step that fits"]].concat(ui.doc.plan.filter((step) => !step.game || step.game === v.game)
         .map((step) => [step.id, stepLabel(step)]), [["none", "No step"]]),
       help: "Left as it is, the run names the plan's first active step for its game and car." },
+    { key: "setup", label: "Setup", type: "select", more: true, value: "", show: (v) => setupsOf(v.car).length > 0,
+      options: (v) => [["", "The one in use at its time"]].concat(setupsOf(v.car).map((setup) => [setup.id, setup.name]), [["none", "No named setup"]]) },
     { key: "leg", label: "Leg", type: "number", more: !rally, value: nextLeg, show: () => !!rally, help: "This stage's place in the rally's order." },
     { key: "penalty", label: "Penalty", more: !rally, show: () => !!rally, help: "Time added on this stage, such as 0:10. Empty means none." },
   ], async (v) => {
@@ -1646,7 +1661,7 @@ function formRun(rally) {
     const run = await call("/api/runs", trimmed({ game: v.game, car, stage, time: v.time, at: v.at, offs: v.offs, spins: v.spins,
       rolls: v.rolls, hits: v.hits, focus: v.focus, note: v.note, position: v.position, field: v.field, ref: v.ref, abs: v.abs, tcs: v.tcs,
       gears: v.gears, conditions: v.conditions, difficulty: v.difficulty, rally: rally ? rally.id : "", leg: rally ? v.leg : "",
-      penalty: rally ? v.penalty : "", step: v.step }));
+      penalty: rally ? v.penalty : "", step: v.step, setup: v.setup }));
     ui.stage = run.stage;
     ui.car = run.car;
   }, "Save run");
@@ -1667,9 +1682,12 @@ const FORMS = {
     { key: "now", label: "Now", help: "The new value." },
     { key: "game", label: "Game", type: "select", options: gameOptions(true), value: ui.game === "all" ? "" : ui.game },
     { key: "car", label: "Car", type: "select", options: carOptions([["", "No car"]]), show: (v) => v.game !== "" },
+    { key: "new_setup", label: "Keep as a new setup", show: (v) => v.kind === "setup" && v.game !== "" && v.car !== "",
+      help: "Its name. It has the values in use and this change, and is in use from then on. Empty means no new setup." },
     { key: "why", label: "Why", type: "area" },
     { key: "at", label: "When", type: "when", help: "Empty means now." },
-  ], (v) => call("/api/changes", trimmed({ kind: v.kind, area: v.area, was: v.was, now: v.now, game: v.game, car: v.game ? v.car : "", why: v.why, at: v.at })), "Save change"),
+  ], (v) => call("/api/changes", trimmed({ kind: v.kind, area: v.area, was: v.was, now: v.now, game: v.game, car: v.game ? v.car : "",
+    new_setup: v.kind === "setup" && v.game && v.car ? v.new_setup : "", why: v.why, at: v.at })), "Save change"),
   plan: (lesson) => openForm(lesson ? "Add a step from the library" : "Add a step", [
     { key: "title", label: "Step", help: "Such as a car to drive next, or one habit to build.", value: lesson ? lesson.title : null },
     { key: "game", label: "Game", type: "select", options: gameOptions(true), value: ui.game === "all" ? "" : ui.game },
@@ -1812,6 +1830,66 @@ async function openLibrary() {
     body,
     h("div", { class: "buttons" }, h("button", { type: "submit", text: "Close" }))));
   draw();
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = scroll;
+}
+// Setups: named setups by car, with their values, the one in use and the runs that used each.
+function openSetups() {
+  const dialog = $("#setups"), scroll = dialog.open ? dialog.scrollTop : 0, write = !ui.doc.read_only;
+  const cars = ui.doc.cars.filter((car) => inGame(car) && setupsOf(car.id).length), stages = byId("stages");
+  const form = (title, fields, submit) => { dialog.close(); openForm(title, fields, submit, "Save setup", openSetups); };
+  const surfaces = () => [...new Set(["Gravel", "Tarmac", "Snow"].concat(ui.doc.setups.map((setup) => setup.surface).filter(Boolean)))];
+  const lines = (setup) => setup.values.map((pair) => pair.join(": ")).join("\n");
+  const about = "One a line, such as Rear springs: 30 N/mm. Setup changes logged while it is in use add to them.";
+  const make = () => form("New setup", [
+    { key: "game", label: "Game", type: "select", options: gameOptions(), value: startGame() },
+    { key: "car", label: "Car", type: "select", options: carOptions([]), value: (ui.doc.runs.find((run) => run.game === startGame()) || {}).car },
+    { key: "name", label: "Name" },
+    { key: "surface", label: "Surface", list: surfaces, help: "Empty means not recorded." },
+    { key: "from", label: "Starts as", type: "select", show: (v) => setupsOf(v.car).length > 0,
+      options: (v) => [["", "Empty"]].concat(setupsOf(v.car).map((setup) => [setup.id, "A copy of " + setup.name])) },
+    { key: "values", label: "Values", type: "area", show: (v) => !v.from, help: about },
+    { key: "use", label: "In use", type: "select", options: [["yes", "Yes, runs of this car have it"], ["no", "Not yet"]] },
+    { key: "at", label: "In use from", type: "when", show: (v) => v.use === "yes",
+      help: "Empty means now. Runs from then until the car's next setup have it." },
+    { key: "note", label: "Note", type: "area" },
+  ], (v) => call("/api/setups", { ...trimmed({ game: v.game, car: v.car, name: v.name, surface: v.surface, from: v.from,
+    values: v.from ? "" : v.values, at: v.use === "yes" ? v.at : "", note: v.note }), use: v.use === "yes" }));
+  const edit = (setup) => form("Edit " + setup.name, [
+    { key: "name", label: "Name", value: setup.name },
+    { key: "surface", label: "Surface", list: surfaces, value: setup.surface || "", help: "Empty means not recorded." },
+    { key: "values", label: "Values", type: "area", value: lines(setup), help: about },
+    { key: "note", label: "Note", type: "area", value: setup.note || "" },
+  ], (v) => call("/api/setups/" + setup.id, { name: v.name, surface: v.surface, note: v.note, ...(v.values === lines(setup) ? {} : { values: v.values }) }));
+  const use = (car) => form("Setup in use on " + car.name, [
+    { key: "setup", label: "Setup", type: "select", value: (setupsOf(car.id).find((setup) => setup.in_use) || {}).id || "none",
+      options: setupsOf(car.id).map((setup) => [setup.id, setup.name]).concat([["none", "No named setup"]]) },
+    { key: "at", label: "From", type: "when", help: "Empty means now. Runs from then until the car's next setup have it." },
+  ], (v) => call("/api/setups/use", trimmed({ game: car.game, car: car.id, setup: v.setup, at: v.at })));
+  const again = () => { if (dialog.open) openSetups(); };
+  const card = (setup) => {
+    const runs = ui.doc.runs.filter((run) => run.setup === setup.id), last = runs[0];
+    return h("li", { class: "lib-item" }, h("div", { class: "lib-head" }, h("b", { text: setup.name }), h("span", { class: "lib-tags",
+      text: [setup.surface, setup.in_use ? "in use since " + fmtWhen(setup.since) : null, runs.length + (runs.length === 1 ? " run" : " runs"),
+        last ? "last on " + stages.get(last.stage).name + ", " + fmtWhen(last.at) : null].filter(Boolean).join(", ") })),
+    setup.values.length ? h("dl", { class: "values" }, setup.values.map(([area, value]) => h("div", {}, h("dt", { text: area }), h("dd", { text: value })))) : null,
+    setup.note ? h("p", { text: setup.note }) : null,
+    write ? h("div", { class: "buttons" }, delButton("setups", setup.id, again), h("button", { type: "button", text: "Edit", onclick: () => edit(setup) })) : null);
+  };
+  const uses = (car) => {
+    const rows = ui.doc.fitted.filter((row) => row.car === car.id);
+    return rows.length ? h("details", { open: ui.fits === car.id || null, ontoggle: (event) => { if (event.target.open) ui.fits = car.id; else if (ui.fits === car.id) ui.fits = null; } },
+      h("summary", { text: "When each was in use" }),
+      h("table", {}, rows.map((row) => h("tr", {}, h("td", { class: "t", text: "From " + fmtWhen(row.at) }),
+        h("td", { text: row.setup ? setupNamed(row.setup).name : "No named setup" }),
+        write ? h("td", { class: "act" }, delButton("fitted", row.id, again)) : null)))) : null;
+  };
+  put(dialog, h("form", { method: "dialog" }, h("h3", { text: "Setups" }),
+    cars.length ? cars.map((car) => h("section", { class: "fits" },
+      h("div", { class: "lib-head" }, h("h4", { text: car.name }), write ? h("button", { type: "button", text: "Setup in use", onclick: () => use(car) }) : null),
+      h("ul", {}, setupsOf(car.id).slice().sort((a, b) => b.in_use - a.in_use || a.name.localeCompare(b.name)).map(card)), uses(car)))
+      : empty("No setups yet. Name the setup a car has, and its runs from then on have it.", 'pace-notes setup add GAME CAR "Tarmac base"'),
+    h("div", { class: "buttons" }, write ? h("button", { type: "button", text: "New setup", onclick: make }) : null, h("button", { type: "submit", text: "Close" }))));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = scroll;
 }
@@ -2306,6 +2384,7 @@ document.addEventListener("click", (event) => {
 });
 $("#settings-open").addEventListener("click", openSettings);
 $("#storage-open").addEventListener("click", openStorage);
+$("#setups-open").addEventListener("click", () => { if (ui.doc) openSetups(); });
 $("#open-library").addEventListener("click", () => { if (ui.doc) openLibrary(); });
 $("#update").addEventListener("click", applyUpdate);
 document.addEventListener("visibilitychange", () => { if (document.hidden) liveClose(); else load(); });

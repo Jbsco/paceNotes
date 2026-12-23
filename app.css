@@ -179,6 +179,9 @@ button.quiet{padding:1px 8px;font-size:12px;margin-right:6px}
 .wrap.tighter :is(th,td){padding-left:4px;padding-right:4px;font-size:13px}
 .wrap.tighter th{font-size:12px}
 .wrap.tighter td.t,#lookback .wrap.tight td:is(.t,.turn){white-space:normal}
+#runs .sub{display:block;font:400 12.5px/1.3 var(--body);color:var(--text-secondary)}
+#runs button.sub{background:none;border:0;padding:0;text-align:left;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+#runs button.sub:hover{color:var(--text-primary)}
 .wrap.tight #runs .act{white-space:normal;text-align:left;min-width:126px}
 .wrap.tight #runs .act button{margin-bottom:3px}
 button.del{min-width:8ch;padding:1px 6px;font-size:12px;color:var(--text-muted);background:transparent;border-color:transparent}
@@ -275,7 +278,17 @@ dialog details .inner{display:grid;gap:12px}
 .store-keep{display:grid;gap:8px;margin:8px 0 12px}
 .store-keep input[type=number],.store-keep select{width:6em;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
 .store-limit input[type=number]{width:8em;background:var(--surface-2);border:1px solid var(--edge);border-radius:3px;padding:5px 8px;font-size:14px}
-#library{width:min(760px,calc(100vw - 24px))}
+#library,#setups{width:min(760px,calc(100vw - 24px))}
+.fits{display:grid;gap:8px}
+.fits h4{margin:0;font:600 15px/1.2 var(--display)}
+.fits .lib-head{justify-content:space-between}
+.fits ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.fits .lib-item .lib-head{justify-content:flex-start}
+.fits details{border-top:0;padding-top:0}
+.values{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 18px;margin:0;font-size:14px}
+.values div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--hair)}
+.values dt{color:var(--text-secondary)}
+.values dd{margin:0;text-align:right}
 .lib-check{flex:none;vertical-align:-2px;margin-right:6px}
 .lib-item.done > .lib-head b,.lib-steps li.done{color:var(--text-secondary)}
 .lib-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
