@@ -254,7 +254,7 @@ A fourth independent review read pull requests 48 to 64 and named ten faults. Ea
 
 - DiRT Rally 2.0: a run ends as not finished when stage or car changes, and a race of several laps is not followed. A run also ends 15 s after its game closes, or after 10 min with no datagram.
 - All runs view: runs are lined up by nearest point on the best run's path, so time spent going back stays in its own stretch. A trace counts only for stretches it covers from start to end, and the time to gain sums the best run's own time over best time stretch by stretch. Stretches run to the end of the longest trace, so a run left after 0.7 km does not cut the view of a finished 10 km run. Stretches one trace covers show the best run's speed and no heat.
-- Names: a car or stage first known by its figures takes the code of a list entry that later names it. A name a person gave stays.
+- Names: a car or stage first known by its figures takes the code of a list entry found for it later. A name a person gave stays.
 - Page files are read at start, so a page and its service are one version. A failed All runs view goes back to one run.
 - Updates: one that runs out of time in its compile check takes its move back. An error in a check no longer ends later checks.
 - Gates skip fork pull requests where a runner variable is set, as D32 says.
@@ -485,7 +485,7 @@ Saving shows how many captures go and how many traces are thinned now, with thei
 
 The AC Rally save, Steam's process logs and its play time file were read at fixed paths under `~/.local/share/Steam`. A game in a second library folder, often on another drive, or Steam installed from Flatpak or Snap, left them unread with no sign of why.
 
-The service now looks for each file in order: a path set on the page, then the config's path where it finds a file. After those come every Steam folder under the home folder (native, Flatpak and Snap) and every library that its `libraryfolders.vdf` names. The save comes from the library that has the game, the newest where several do.
+The service now looks for each file in order: a path set on the page, then the config's path where it finds a file. After those come every Steam folder under the home folder (native, Flatpak and Snap) and every library listed in its `libraryfolders.vdf`. The save comes from the library that has the game, the newest where several do.
 
 A path set on the page is used whether or not it reads, so a wrong one shows as wrong in place of being passed over. An empty `steam_logs` or `steam_localconfig` in config turns that file off, and the search with it.
 
@@ -667,3 +667,13 @@ The median stands beside the best, since one good run says little about a setup.
 A setup used later has more practice behind it. The page lists setups in the order they were first driven, says so under each comparison, and marks no setup as better. A person gives that verdict on the change.
 
 Comparing two setups shows only the values that differ between them. It lists each stage driven with both, since a median over different stages would compare the stages.
+
+## D79. Place in a rally after each leg (2026-12-23)
+
+A rally weekend's save has every driver's stage times with penalties while that weekend is under way. A place on one stage says little about a rally, where total time decides. The game drops those times from its save when the weekend ends.
+
+The rally row keeps them as the save gave them. From them the panel works out the place after each leg by total time with penalties, the gap to the leader, and the gaps to the cars ahead and behind. A driver counts after a leg once that driver has a time for every leg up to it. Equal totals share a place.
+
+The page shows the place after each leg in the legs table. Under it, a fold lists the leader and two cars on each side of the player's after the latest leg kept. The whole field is in the API and the command.
+
+The save has no times of the field after a weekend's last stage, so that leg gets no place of this kind. A place typed for the rally stays as typed.

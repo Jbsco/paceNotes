@@ -210,6 +210,9 @@ button.del.armed{color:var(--bad);border-color:var(--bad)}
 .rally{background:var(--surface-2);border:1px solid var(--edge);border-radius:4px;padding:10px 12px;margin-bottom:10px}
 .rally header{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
 .rally header span{color:var(--text-secondary)}
+.rally .around{margin-top:8px}
+.rally .around summary{cursor:pointer;color:var(--text-secondary)}
+.rally .around tr.me td{font-weight:600;color:var(--text-primary)}
 .rally header .total{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600}
 .notes{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .notes li{display:grid;grid-template-columns:7ch 11ch minmax(0,1fr) max-content;gap:10px;padding:6px 0;border-bottom:1px solid var(--hair)}

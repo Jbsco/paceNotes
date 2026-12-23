@@ -614,6 +614,19 @@ class Importer:
             totals = sorted(sum(whole(stage) for stage in driver["stages"][:done]) for driver in found["drivers"]
                             if len(driver["stages"]) >= done)
             place = totals.index(sum(whole(stage) for stage in me["stages"][:done])) + 1
+            mine = store.one("SELECT name FROM cars WHERE id = (SELECT car FROM rallies WHERE id = ?)", (rally,))
+
+            def car(driver):
+                code = driver["stages"][0]["car"]
+                known = store.one("SELECT name FROM cars WHERE game = ? AND code = ?", (game, code))
+                return mine["name"] if mine and driver is me else known["name"] if known else words(code)
+
+            kept = json.dumps({"drivers": [
+                {"name": driver["name"], "me": driver is me, "car": car(driver),
+                 "legs": [whole(stage) for stage in driver["stages"]]} for driver in found["drivers"] if driver["stages"]]})
+            row = store.one("SELECT standings FROM rallies WHERE id = ?", (rally,))
+            if row["standings"] != kept:
+                store.write("UPDATE rallies SET standings = ? WHERE id = ?", (kept, rally))
             row = store.one("SELECT position, field, legs, entered FROM rallies WHERE id = ?", (rally,))
             if not row["entered"] and (row["position"], row["field"], row["legs"]) != (place, len(totals), done):
                 store.write("UPDATE rallies SET position = ?, field = ?, legs = ? WHERE id = ?",

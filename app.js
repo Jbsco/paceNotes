@@ -1530,6 +1530,9 @@ function renderRallies() {
     };
     pick.onchange = () => { if (pick.value) move(pick.value, rally.id); };
     const done = legs.filter((run) => run.finished), tyred = legs.some((run) => tyresText(run.tyres));
+    const after = new Map(rally.running.map((row) => [row.leg, row])), me = rally.around.find((row) => row.me);
+    const gap = (ms) => ms ? (ms > 0 ? "+" : "\u2212") + (Math.abs(ms) / 1000).toFixed(3) : "";
+    const open = ui.standings = ui.standings || new Set();
     const total = done.reduce((t, run) => t + run.time_ms + (run.penalty_ms || 0), 0);
     return h("div", { class: "rally" },
       h("header", {}, h("h3", { text: rally.name }),
@@ -1542,6 +1545,7 @@ function renderRallies() {
       legs.length ? h("div", { class: "wrap" }, h("table", {},
         h("tr", {}, h("th", { class: "n", text: "Leg" }), h("th", { text: "Stage" }), tyred ? h("th", { text: "Tyres" }) : null, h("th", { class: "n", text: "Time" }),
           h("th", { class: "n", text: "Place on stage" }),
+          after.size ? h("th", { class: "n", text: "Rally place", title: "Place in the rally after this leg, by total time with penalties" }) : null,
           h("th", { class: "n", text: "Penalty" }), h("th", { class: "n", text: "Running total" }), h("th", { text: "Note" }), h("th", {})),
         legs.map((run) => {
           if (run.finished) sum += run.time_ms + (run.penalty_ms || 0);
@@ -1549,10 +1553,19 @@ function renderRallies() {
             tyred ? h("td", { text: tyresText(run.tyres) }) : null,
             h("td", { class: "n", text: run.finished ? fmtMs(run.time_ms) : "did not finish" }),
             h("td", { class: "n", text: run.position ? run.position + (run.field ? " of " + run.field : "") : "" }),
+            after.size ? h("td", { class: "n", text: after.has(run.leg) ? after.get(run.leg).place + " of " + after.get(run.leg).field : "" }) : null,
             h("td", { class: "n", text: fmtMs(run.penalty_ms) }), h("td", { class: "n", text: run.finished ? fmtMs(sum) : "" }),
             h("td", { class: "long", text: run.note || "" }),
             h("td", { class: "act" }, h("button", { class: "quiet", type: "button", text: "Take out", onclick: () => move(run.id, "none") })));
-        }))) : empty("No stage runs in this rally yet."));
+        }))) : empty("No stage runs in this rally yet."),
+      me ? h("details", { class: "around", open: open.has(rally.id), ontoggle: (event) => { open[event.target.open ? "add" : "delete"](rally.id); fitTables(box); } },
+        h("summary", { text: "Cars around after leg " + rally.around_leg }),
+        h("div", { class: "wrap" }, h("table", {},
+          h("tr", {}, h("th", { class: "n", text: "Place" }), h("th", { text: "Driver" }), h("th", { text: "Car" }), h("th", { class: "n", text: "Total" }),
+            h("th", { class: "n", text: "To leader" }), h("th", { class: "n", text: "To you" })),
+          rally.around.map((row) => h("tr", { class: row.me ? "me" : null }, h("td", { class: "n", text: row.place }),
+            h("td", { text: row.me ? "You" : row.name }), h("td", { text: row.car || "" }), h("td", { class: "n", text: fmtMs(row.total_ms) }),
+            h("td", { class: "n", text: gap(row.gap_ms) }), h("td", { class: "n", text: row.me ? "" : gap(row.total_ms - me.total_ms) })))))) : null);
   }));
 }
 function renderNotes() {

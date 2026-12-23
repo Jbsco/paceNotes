@@ -79,6 +79,7 @@ STATUSES = ("todo", "active", "done")
 CHANGE_KINDS = ("setup", "rig")
 NOTE_KINDS = ("lesson", "goal", "note")
 SEAT_SOURCES = ("manual", "steam")
+AROUND = 2  # cars shown on each side of the player's in a rally's standings
 TABLES = ("cars", "stages", "rallies", "runs", "seat", "changes", "plan", "notes", "regimens", "lessons", "setups", "fitted")
 
 SCHEMA = """
@@ -87,7 +88,8 @@ CREATE TABLE IF NOT EXISTS cars(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name
 CREATE TABLE IF NOT EXISTS stages(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, location TEXT,
   km REAL, surface TEXT, note TEXT, who TEXT, created REAL, UNIQUE(game, name));
 CREATE TABLE IF NOT EXISTS rallies(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, name TEXT NOT NULL,
-  car INTEGER, note TEXT, who TEXT, created REAL, position INTEGER, field INTEGER, legs INTEGER, entered INTEGER);
+  car INTEGER, note TEXT, who TEXT, created REAL, position INTEGER, field INTEGER, legs INTEGER, entered INTEGER,
+  standings TEXT);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, car INTEGER NOT NULL,
   stage INTEGER NOT NULL, time_ms INTEGER, finished INTEGER NOT NULL, position INTEGER, field INTEGER,
   ref_ms INTEGER, offs INTEGER, spins INTEGER, rolls INTEGER, abs TEXT, tcs TEXT, gears TEXT, conditions TEXT,
@@ -368,7 +370,7 @@ class Store:
         for table, column, kind in (("cars", "code", "TEXT"), ("stages", "code", "TEXT"), ("runs", "splits", "TEXT"),
                                     ("runs", "source", "TEXT"), ("runs", "ext", "TEXT"), ("seat", "ext", "TEXT"),
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
-                                    ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
+                                    ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("rallies", "standings", "TEXT"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
                                     ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("runs", "place", "TEXT"),
                                     ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER"), ("runs", "air_c", "REAL"),
@@ -585,7 +587,7 @@ class Panel:
             "at": parse_at(body.get("at")), "game": game, "name": clean(body, "name", 120, True),
             "car": car["id"] if car else None, "note": clean(body, "note", 600), "who": who,
             "created": time.time()})
-        return self.row("rallies", ident)
+        return self.with_running(self.row("rallies", ident))
 
     def add_run(self, body, who):
         game = self.game(body)
@@ -852,7 +854,7 @@ class Panel:
         return self.with_setups([self.row("runs", run["id"])])[0]
 
     def adopt(self, table, game, placeholder, code, name):
-        """Gives a car or stage row known by its figures alone the code of the list entry that now names it.
+        """Gives a car or stage row known by its figures alone the code of the list entry now found for it.
 
         A name a person gave stays. A placeholder name becomes the list's name, unless a row of that name exists.
         """
@@ -890,7 +892,7 @@ class Panel:
         note = clean(body, "note", 600)
         self.store.write("UPDATE rallies SET position = ?, field = ?, legs = ?, note = ?, entered = 1 WHERE id = ?",
                          (place, field, legs or None, note if note is not None else rally["note"], rally["id"]))
-        return self.row("rallies", rally["id"])
+        return self.with_running(self.row("rallies", rally["id"]))
 
     def set_run_rally(self, ident, body):
         """Puts a logged run in a rally as a leg, or takes it out with rally none."""
@@ -1354,7 +1356,7 @@ class Panel:
         return self.store.insert("cars", {"game": game, "name": name, "who": "telemetry", "created": time.time()})
 
     def place_stage(self, game, place):
-        """A game's stage row for runs at a place that telemetry names, kept under that place when renamed."""
+        """A game's stage row for runs at a place named in telemetry, kept under that place when renamed."""
         known = [row["location"] for row in self.store.rows("SELECT DISTINCT location FROM stages WHERE game = ? AND "
                                                             "location IS NOT NULL", (game,))]
         location = next((where for where in known if place.startswith(where + " ")), None)
@@ -2212,6 +2214,8 @@ class Panel:
         rows = self.store.rows(sql, args)
         if query.get("limit"):
             rows = rows[:count(query, "limit", 1, 100000)]
+        if table == "rallies":
+            return [self.with_running(row) for row in rows]
         return self.with_setups(rows) if table == "runs" else self.setup_rows(rows) if table == "setups" else rows
 
     def columns(self, table):
@@ -2256,8 +2260,62 @@ class Panel:
                 "runs": self.store.one("SELECT count(*) AS n FROM runs")["n"], "last_run": last,
                 "active_plan": self.store.rows("SELECT * FROM plan WHERE status = 'active' ORDER BY pos")}
 
-    def rally(self, ident):
+    def standings(self, rally, leg=None):
+        """Every driver of a rally's field after a leg, in order of total time, from the times its save kept.
+
+        The leg left out is the latest leg kept. A driver counts after a leg once it has a time for every leg up to it.
+        Answers the leg and a list, both None where no times are kept.
+        """
+        text = rally["standings"] if isinstance(rally, dict) else self.row("rallies", rally)["standings"]
+        try:
+            drivers = json.loads(text)["drivers"] if text else []
+        except (ValueError, KeyError, TypeError):
+            drivers = []
+        kept = max((len(driver["legs"]) for driver in drivers if driver.get("me")), default=0)
+        if leg is None:
+            leg = kept
+        if not 1 <= leg <= kept:
+            return None, None
+        rows = sorted(({"name": imports.words(driver["name"].split("(")[0]) if not driver.get("me") else None,
+                        "car": driver.get("car"), "me": bool(driver.get("me")), "total_ms": sum(driver["legs"][:leg])}
+                       for driver in drivers if len(driver["legs"]) >= leg), key=lambda row: (row["total_ms"], not row["me"]))
+        for i, row in enumerate(rows):
+            row["place"] = next(k for k, other in enumerate(rows) if other["total_ms"] == row["total_ms"]) + 1
+            row["gap_ms"] = row["total_ms"] - rows[0]["total_ms"]
+        return leg, rows
+
+    def with_running(self, rally):
+        """A rally row with its place after each leg kept, the gaps to the cars next to it, and the cars around it
+        after its latest leg, in place of the times those come from."""
+        rally = dict(rally)
+        rally["running"], rally["around"], rally["around_leg"] = [], [], None
+        text, leg = rally.pop("standings", None), 0
+        while text:
+            leg, rows = self.standings({"standings": text}, leg + 1)
+            if not rows:
+                break
+            at = next(i for i, row in enumerate(rows) if row["me"])
+            me = rows[at]
+            rally["running"].append({
+                "leg": leg, "place": me["place"], "field": len(rows), "total_ms": me["total_ms"], "gap_ms": me["gap_ms"],
+                "ahead_ms": me["total_ms"] - rows[at - 1]["total_ms"] if at else None,
+                "ahead_place": rows[at - 1]["place"] if at else None,
+                "behind_ms": rows[at + 1]["total_ms"] - me["total_ms"] if at + 1 < len(rows) else None,
+                "behind_place": rows[at + 1]["place"] if at + 1 < len(rows) else None})
+            near = sorted({0} | set(range(max(0, at - AROUND), min(len(rows), at + AROUND + 1))))
+            rally["around"], rally["around_leg"] = [rows[i] for i in near], leg
+        return rally
+
+    def field_after(self, ident, query):
         rally = self.row("rallies", ident)
+        leg, rows = self.standings(rally, count(query, "leg", 1, 999))
+        if not rows:
+            raise Problem("rally %d has no standings%s" % (rally["id"], " after leg %s" % query["leg"] if query.get("leg") else ""),
+                          "standings come from the save of a rally weekend, for each leg but its last", 404)
+        return {"rally": rally["id"], "name": rally["name"], "leg": leg, "drivers": rows}
+
+    def rally(self, ident):
+        rally = self.with_running(self.row("rallies", ident))
         runs = self.store.rows(
             "SELECT runs.*, stages.name AS stage_name FROM runs JOIN stages ON stages.id = runs.stage "
             "WHERE rally = ? ORDER BY leg IS NULL, leg, at, runs.id", (rally["id"],))
@@ -2285,7 +2343,9 @@ class Panel:
                 "/api/telemetry": "for each game with telemetry: port, datagrams received, rate, bridge state, capture file",
                 "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan, notes, setups, or fitted (when which setup "
                               "went in use on a car); ?game= ?kind= ?limit=",
-                "/api/rallies/ID": "one rally with its runs in leg order and its total",
+                "/api/rallies/ID": "one rally with its runs in leg order and its total; where its save kept the field's times, "
+                                   "running has its place after each leg with the gaps to the cars ahead and behind",
+                "/api/rallies/ID/standings": "?leg=N optional: every driver's total after that leg, or after the latest leg kept",
                 "/api/runs/ID/trace": "a run's trace from telemetry: one row for each 5 m driven, its figures, and the "
                                       "seconds each incident telemetry marked cost against the fastest other run with a trace",
                 "/api/setups/compare": "?game= ?car= ?stage=: each stage that a car drove with two or more setups, with runs, clean "
@@ -2549,6 +2609,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.listing(parts[2], query))
         if len(parts) == 4 and parts[1] == "api" and parts[2] == "rallies":
             return self.answer(200, panel.rally(parts[3]))
+        if len(parts) == 5 and parts[1:3] == ["api", "rallies"] and parts[4] == "standings":
+            return self.answer(200, panel.field_after(parts[3], query))
         if len(parts) == 5 and parts[1:3] == ["api", "regimens"] and parts[4] == "export":
             return self.answer(200, panel.export_regimen(parts[3]))
         if len(parts) == 5 and parts[1:3] == ["api", "runs"] and parts[4] == "trace":

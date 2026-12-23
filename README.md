@@ -85,6 +85,7 @@ From a terminal:
     pace-notes run counts 12 --rolls 1 --note "hit a tree near the end"
     pace-notes rally place 1 2 --field 31
     pace-notes rally show 1
+    pace-notes rally standings 1 --leg 2
 
 `pace-notes --help` lists every form. `--json` gives one JSON document. Errors read `error: <what>. fix: <what to do>`. Exit codes are 0 for success, 2 for no answer, 3 for a refusal and 4 for not found. `GET /api` describes the HTTP API.
 
@@ -165,6 +166,7 @@ It finds these files in every Steam library that Steam's `libraryfolders.vdf` na
 - Assetto Corsa Rally's save (`save` of game `acr`) keeps stage records with split times and a date. Its layout was read from version 0.7, Steam build 26756580, and a save that no longer matches gives no rows. Each new record becomes a run, and its car and stage are added when new. A record also keeps the penalty the game added, which the run shows beside its driven time. Records from an event of the game's list name that event in their note.
 - Circuit records in that save have each lap with its splits, and each lap is a run. A lap joins the run that telemetry logged where their times are within 20 ms.
 - That save also keeps every driver's stage times while a rally weekend is under way. The player's stages go in one rally as its legs, each with its place on that stage, and the rally shows its place after its latest leg. A weekend's last stage joins without a place, since the save keeps no standings for it. Each leg also shows the tyres the car ran on it, as the save after that stage keeps them.
+- Times of the whole field stay with the rally as well. Each leg shows the place in the rally after it, by total time with penalties, and "Cars around" lists the leader and the cars next to the player's with their gaps. `pace-notes rally standings ID` prints the whole field.
 
 ## Config and data
 

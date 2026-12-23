@@ -128,6 +128,23 @@ def stamp(day, hour, minute=0):
     return datetime.datetime.combine(day, datetime.time(hour, minute)).timestamp()
 
 
+FIRST = ("Ada", "Bo", "Cy", "Di", "Eli", "Fen")
+LAST = ("Marsh", "Holt", "Vance", "Quill", "Stone")
+RIVALS = ("Lancia Fulvia HF", "Alfa Romeo GTA 1300 Junior", "Mini Cooper S 1275")
+
+
+def field(car, legs, size):
+    """Made-up totals of a rally's other cars, as a weekend's save keeps them: the listed car has its place on each stage."""
+    odd = random.Random(31)
+    mine = [ms(text) + penalty for _, text, _, penalty in legs]
+    drivers = [{"name": "LOCAL_PLAYER", "me": True, "car": car, "legs": mine}]
+    for k in range(size - 1):
+        times = [whole - 4000 * (place - 1 - k) - 6000 - odd.randrange(900) if k < place - 1
+                 else whole + 5000 + 7500 * k + odd.randrange(900) for whole, (_, _, place, _) in zip(mine, legs)]
+        drivers.append({"name": "%s%s(%s%s)" % (FIRST[k % 6], LAST[k % 5], FIRST[(k + 3) % 6], LAST[(k + 2) % 5]), "me": False,
+                        "car": RIVALS[k % 3], "legs": times})
+    return json.dumps({"drivers": drivers})
+
 def ms(text):
     minutes, seconds = text.split(":")
     return round((int(minutes) * 60 + float(seconds)) * 1000)
@@ -210,7 +227,7 @@ def build(path, now=None, seed=1977):
         sitting = {"day": day, "game": game, "start": stamp(day, 14, 10), "minutes": 75, "runs": []}
         sittings.append(sitting)
         rally = insert("rallies", at=sitting["start"] + 300, game=game, name=name, car=cars[car], position=place[0], field=place[1],
-                       legs=len(legs), entered=1)
+                       legs=len(legs), entered=1, standings=field(car, legs[:-1], place[1]) if name == "Wales Weekend Short" else None)
         fitted = {"Wales Weekend Short": ("GravelSoft", "GravelSoft", "GravelMedium"), "Greek Gravel Sprint": ("GravelHard", "GravelHard")}
         for leg, (stage, text, position, penalty) in enumerate(legs, 1):
             tyres = fitted.get(name, ())[leg - 1:leg]

@@ -186,6 +186,14 @@ try {
     return [...document.querySelectorAll("#progress .by-setup tr")].map((tr) => [...tr.cells].map((el) => el.textContent)); })()`);
   check("stage progress shows a car's runs by setup", staged.length === 3 && staged[1][0] === "Gravel base" && staged[2][0] === "Gravel, freer rear"
     && staged.slice(1).every((row) => /^\d+/.test(row[2]) && /^\d:\d\d\.\d{3}$/.test(row[5])), staged);
+  const rally = await read(`(() => { const card = document.querySelector(".rally"), fold = card.querySelector("details.around");
+    fold.open = true;
+    return { head: [...card.querySelector("table").rows[0].cells].map((el) => el.textContent), fold: fold.querySelector("summary").textContent,
+      places: [...card.querySelector("table").rows].slice(1).map((tr) => tr.cells[[...card.querySelector("table").rows[0].cells].findIndex((el) => el.textContent === "Rally place")].textContent),
+      around: [...fold.querySelectorAll("tr")].slice(1).map((tr) => [...tr.cells].map((el) => el.textContent)) }; })()`);
+  check("a rally weekend shows its place after each leg and the cars around it", rally.places.join() === "3 of 31,2 of 31," && rally.fold === "Cars around after leg 2"
+    && rally.around.length === 4 && rally.around[1][1] === "You" && rally.around[1][5] === "" && /^\u2212\d+\.\d{3}$/.test(rally.around[0][5])
+    && /^\+\d+\.\d{3}$/.test(rally.around[2][5]) && rally.around[0][4] === "" && /^\d+:\d\d\.\d{3}$/.test(rally.around[3][3]), rally);
   check("setups list each car's values and the one in use, and runs name theirs", setups.cars === 2 && /in use since .*, [1-9]\d* runs/.test(setups.first)
     && setups.values >= 7 && new Set(setups.runs).size >= 2, setups);
   await page.evaluate(`[...document.querySelectorAll("#setups summary")].find((el) => el.textContent === "Compare two setups").click()`);

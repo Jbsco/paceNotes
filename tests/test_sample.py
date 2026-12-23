@@ -113,10 +113,14 @@ class Demos(unittest.TestCase):
             self.assertTrue(all(abs(b[0] - a[0] - 10.0) < 0.01 and b[6] > a[6] for a, b in zip(rows, rows[1:])),
                             "a reading each 10 ms, with a clock that runs")
             self.assertLess(max(abs(b[2] - a[2]) for a, b in zip(rows, rows[1:])), 251, "engine speed has no step")
-            trace = json.load(open(os.path.join(out, "data", "trace-%s.json" % next(iter(state["traced"]))), encoding="utf-8"))
+            def data(name):
+                with open(os.path.join(out, "data", name + ".json"), encoding="utf-8") as fh:
+                    return json.load(fh)
+
+            trace = data("trace-%s" % next(iter(state["traced"])))
             self.assertEqual((trace["columns"][-1], len(trace["rows"][0])), ("slip", 11))
             self.assertTrue(0 < trace["median_slip"] < 10 and trace["sliding"] < 0.5, trace["median_slip"])
-            heats = [json.load(open(os.path.join(out, "data", name + ".json"), encoding="utf-8")) for name in names if name.startswith("heat-")]
+            heats = [data(name) for name in names if name.startswith("heat-")]
             self.assertTrue(any((part["slip"] or 0) >= 10 for heat in heats for part in heat["stretches"]),
                             "some stretches of the sample slide 10 degrees or more")
             with open(os.path.join(out, "data", "timing.json"), encoding="utf-8") as fh:
