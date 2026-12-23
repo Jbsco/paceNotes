@@ -139,6 +139,44 @@ class Grouping(unittest.TestCase):
         self.assertEqual(len(self.panel.listing("rallies", {})), 1, "a later stage joins the same rally")
         self.assertEqual(self.panel.rally(rally["id"])["total_ms"], 826816)
 
+    def test_place_in_the_rally_after_each_leg(self):
+        self.run_of("north", "8:42.566")
+        self.write([(who, stages[:1]) for who, stages in FIELD])
+        rally = self.panel.listing("rallies", {})[0]
+        self.assertNotIn("standings", rally, "the field's times stay in the store")
+        self.assertEqual([(r["leg"], r["place"], r["field"], r["gap_ms"], r["ahead_ms"], r["ahead_place"], r["behind_ms"]) for r in rally["running"]],
+                         [(1, 3, 3, 46566, 20931, 2, None)])
+        self.run_of("south", "4:30.250")
+        self.write(FIELD)
+        rally = self.panel.rally(rally["id"])
+        self.assertEqual([(r["leg"], r["place"], r["ahead_ms"], r["behind_ms"], r["behind_place"]) for r in rally["running"]],
+                         [(1, 3, 20931, None, None), (2, 2, 11181, 13184, 3)])
+        self.assertEqual(rally["around_leg"], 2)
+        self.assertEqual([(r["place"], r["name"], r["car"], r["me"], r["total_ms"]) for r in rally["around"]],
+                         [(1, "Ada", "Lancia Fulvia HF", False, 815635), (2, None, "Mini Cooper S 1275", True, 826816),
+                          (3, "Cy", "Alfa Romeo GTA1300", False, 840000)])
+        first = self.panel.field_after(rally["id"], {"leg": "1"})
+        self.assertEqual((first["leg"], [row["name"] for row in first["drivers"]]), (1, ["Cy", "Ada", None]))
+        self.assertEqual(self.panel.field_after(rally["id"], {})["leg"], 2)
+        with self.assertRaises(pace_notes.Problem) as refused:
+            self.panel.field_after(rally["id"], {"leg": "3"})
+        self.assertEqual(refused.exception.status, 404)
+        self.panel.set_rally_place(rally["id"], {"position": 1, "field": 3})
+        self.assertEqual(len(self.panel.set_rally_place(rally["id"], {"position": 1, "field": 3})["running"]), 2, "a place by hand keeps them")
+
+    def test_equal_totals_share_a_place(self):
+        kept = json.dumps({"drivers": [{"name": "Ada(Bo)", "legs": [100, 100]}, {"name": "LOCAL_PLAYER", "me": True, "legs": [100, 100]},
+                                       {"name": "Cy(Di)", "legs": [90]}]})
+        rally = self.panel.with_running({"id": 1, "standings": kept})
+        self.assertEqual([(r["leg"], r["place"], r["field"], r["ahead_ms"], r["behind_ms"], r["behind_place"]) for r in rally["running"]],
+                         [(1, 2, 3, 10, 0, 2), (2, 1, 2, None, 0, 1)], "a car without a later leg leaves the field")
+        for broken in ("{", json.dumps({"drivers": [{"name": "Ada(Bo)", "legs": [1]}]}), None):
+            self.assertEqual(self.panel.with_running({"id": 1, "standings": broken})["running"], [])
+        typed = self.panel.add_rally({"game": "acr", "name": "Typed"}, "test")
+        self.assertEqual((typed["running"], typed["around"]), ([], []))
+        with self.assertRaises(pace_notes.Problem):
+            self.panel.field_after(typed["id"], {})
+
     def test_weekend_over_several_days(self):
         early = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 3 * 86400))
         first = self.panel.add_run({"game": "acr", "car": "mini", "stage": "north", "time": "8:42.566", "at": early}, "test")["id"]

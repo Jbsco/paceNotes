@@ -840,6 +840,8 @@ class Http(unittest.TestCase):
         self.assertEqual(self.ask("/api/setups/%d" % setup["id"], {"note": "First one."})[1]["note"], "First one.")
         self.assertEqual(self.ask("/api/setups/compare?game=acr&car=mini"), (200, []))
         self.assertEqual(self.ask("/api/setups/compare?car=mini")[0], 400)
+        rally = self.ask("/api/rallies", {"game": "acr", "name": "Typed rally"})[1]
+        self.assertEqual((rally["running"], self.ask("/api/rallies/%d/standings" % rally["id"])[0]), ([], 404))
         self.assertIsNone(self.ask("/api/runs/%d/setup" % run["id"], {"setup": "none"})[1]["setup"])
         self.assertEqual(self.ask("/api/runs/%d/setup" % run["id"], {"setup": "auto"})[1]["setup"], setup["id"])
         self.assertIsNone(self.ask("/api/setups/use", {"game": "acr", "car": "mini", "setup": "none"})[1]["setup"])
