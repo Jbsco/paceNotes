@@ -631,3 +631,15 @@ Its physics page has the air temperature, in kelvin, where Assetto Corsa's share
 Air temperature changes with height along a stage, by up to 6.6 K in those captures. The value at the start is read at one place for every run of a stage, so those runs can be compared. One run driven in snow started at -4.8 degrees. Two earlier runs of that stage on that day started at 10.5 and 10.4.
 
 The page shows it with a run's conditions, in the units of its Settings dialog. It fills an empty field only, so a capture read again gives it to runs logged before this. DiRT Rally 2.0 gives none.
+
+## D76. Tables in narrow columns (2026-12-22)
+
+This entry extends D21.
+
+Last sitting and the runs table had gained columns since D21, and both scrolled sideways in their column. In a window of 1920 px they were 110 and 123 px too wide. Both now fit from the narrowest column that the page makes.
+
+After it draws a table, the page measures it. A table wider than its column gets tighter cells, in two steps, and one that fits keeps its plain cells. A fixed column width would not do, since text is wider on a computer without the page's first font.
+
+In the first step cells have less padding. A run's car and stage take two lines, and its buttons stand in pairs. In Last sitting, a run's time and its gap to the best before can take two lines. In the second step text is one size smaller, and dates can take two lines in every table. Every value stays shown. A date keeps its day and month together, and it has its year once that year has passed, which needs the most room.
+
+The page check opens the page at three widths with a year in every date, in its first font and in Arial, and fails where a table scrolls.

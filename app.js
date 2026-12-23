@@ -59,7 +59,7 @@ function fmtDay(d) {
 }
 function fmtWhen(at) {
   const d = new Date(at * 1000), year = d.getFullYear() === new Date().getFullYear() ? "" : " " + d.getFullYear();
-  return d.getDate() + " " + MONTHS[d.getMonth()] + year + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  return d.getDate() + "\u00a0" + MONTHS[d.getMonth()] + year + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
 }
 
 const byId = (table) => new Map(ui.doc[table].map((row) => [row.id, row]));
@@ -762,6 +762,7 @@ function renderProgress() {
     set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null,
     open ? h("span", {}, ringed(true), "trace shown below") : null,
     open && ui.compare ? h("span", {}, ringed(false), "compared with it") : null), splitsTable(set));
+  fitTables(box);
 }
 function renderCars(box, set, cars, stage) {
   const traced = ui.doc.traced || {}, by = new Map();
@@ -808,6 +809,7 @@ function renderCars(box, set, cars, stage) {
   }
   renderTrace(set);
   put(box, h("h3", { text: stage.name + ", all cars" }), h("div", { class: "wrap" }, table), carSectors(set, cars));
+  fitTables(box);
 }
 function sectorsOf(runs) {
   const found = [];
@@ -900,8 +902,8 @@ function renderLookback() {
   const gap = (run) => {
     if (!run.finished) return cell("n", "");
     if (run.gap_ms == null) return cell("n", "first run");
-    return h("td", { class: "n " + (run.gap_ms < 0 ? "up" : "down"), text: (run.gap_ms < 0 ? "\u2212" : "+")
-      + (Math.abs(run.gap_ms) / 1000).toFixed(3) + " s" + (run.new_best ? ", new best" : "") });
+    return h("td", { class: "n turn " + (run.gap_ms < 0 ? "up" : "down"), text: (run.gap_ms < 0 ? "\u2212" : "+")
+      + (Math.abs(run.gap_ms) / 1000).toFixed(3) + "\u00a0s" + (run.new_best ? ", new\u00a0best" : "") });
   };
   const strip = (run) => {
     const parts = run.against.sections, reach = Math.max(1, ...parts.map((p) => Math.abs(p.seconds)));
@@ -934,7 +936,7 @@ function renderLookback() {
     doc.runs.map((run) => {
       const t = run.trace;
       return [h("tr", {}, cell("t", fmtWhen(run.at)), cell("", run.car_name), cell("", run.stage_name),
-        cell("n", runTime(run)), gap(run),
+        cell("n turn", runTime(run)), gap(run),
         cell("n", t ? fmtFast(t.top_kmh) : ""), cell("n", t ? share(t.median_throttle) : ""),
         cell("n", t ? share(t.full_throttle) : ""), cell("n", t ? t.brake_applications : ""),
         cell("n", t && t.sliding != null ? share(t.sliding) : ""), cell("n", t ? t.pauses : ""), cell("n", t ? t.stops : ""), cell("n", t ? t.reversing : ""), h("td", { class: "act" }, t ? traceButton(run, run.against && run.against.run) : null)),
@@ -1323,7 +1325,7 @@ function renderRuns() {
       note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 9, text: note })) : null];
     }),
     all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
-      text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); } }))) : null);
+      text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); fitTables(); } }))) : null);
 }
 
 // Runs that fill a plan step's calendar. A step without a car or stage counts the runs that name it once any do, else
@@ -2191,7 +2193,17 @@ function setParts(change) {
   arrange();
   renderHeat();
   renderProgress();
+  fitTables();
   try { localStorage.setItem("pn-sections", JSON.stringify(ui.parts)); } catch (error) { return; }
+}
+// Tables wider than their column get tighter cells, in two steps. One that fits keeps its plain cells.
+function fitTables(root = $("#deck")) {
+  const at = scrollY;
+  for (const wrap of root.querySelectorAll(".wrap")) {
+    wrap.classList.remove("tight", "tighter");
+    for (const step of ["tight", "tighter"]) if (wrap.scrollWidth > wrap.clientWidth) wrap.classList.add(step);
+  }
+  if (scrollY !== at) scrollTo(0, at);
 }
 function split(tall, count) {
   if (count <= 1) return [tall.map((_, i) => i)];
@@ -2282,6 +2294,7 @@ function render() {
   renderChanges();
   renderRallies();
   renderNotes();
+  fitTables();
 }
 
 buildBinnacle();
@@ -2299,7 +2312,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) liveC
 let resizeTimer = null;
 addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (ui.doc) { arrange(); renderHeat(); renderProgress(); live.view = null; } }, 150);
+  resizeTimer = setTimeout(() => { if (ui.doc) { arrange(); renderHeat(); renderProgress(); fitTables(); live.view = null; } }, 150);
 });
 setInterval(() => { if (ui.doc && !document.hidden) renderSeat(); }, 1000);
 load().then(loop);
