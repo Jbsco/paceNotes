@@ -852,7 +852,7 @@ class Panel:
         return self.with_setups([self.row("runs", run["id"])])[0]
 
     def adopt(self, table, game, placeholder, code, name):
-        """Gives a car or stage row known by its figures alone the code of the list entry that now names it.
+        """Gives a car or stage row known by its figures alone the code of the list entry now found for it.
 
         A name a person gave stays. A placeholder name becomes the list's name, unless a row of that name exists.
         """
@@ -1354,7 +1354,7 @@ class Panel:
         return self.store.insert("cars", {"game": game, "name": name, "who": "telemetry", "created": time.time()})
 
     def place_stage(self, game, place):
-        """A game's stage row for runs at a place that telemetry names, kept under that place when renamed."""
+        """A game's stage row for runs at a place named in telemetry, kept under that place when renamed."""
         known = [row["location"] for row in self.store.rows("SELECT DISTINCT location FROM stages WHERE game = ? AND "
                                                             "location IS NOT NULL", (game,))]
         location = next((where for where in known if place.startswith(where + " ")), None)
