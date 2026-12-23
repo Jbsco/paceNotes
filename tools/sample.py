@@ -314,6 +314,18 @@ def build(path, now=None, seed=1977):
         at = stamp(today - datetime.timedelta(days=back_days), 19, 30)
         insert("changes", at=at, kind=kind, game="acr", car=cars[car] if car else None, area=area, was=was, now=new, why=why,
                verdict=verdict, verdict_at=at + 5 * 86400)
+    named = {}
+    for car, name, surface, first, values, note in (
+        ("Mini Cooper S 1275", "Gravel base", "Gravel", 120, (("Rear anti-roll bar", "soft"), ("Brake bias", "62 %"), ("Ride height", "standard")), None),
+        ("Mini Cooper S 1275", "Gravel, freer rear", "Gravel", 9, (("Rear anti-roll bar", "medium"), ("Brake bias", "62 %"), ("Ride height", "standard")),
+         "Turns in better on short stages."),
+        ("Lancia Fulvia HF", "Standard", None, 100, (), None),
+        ("Lancia Fulvia HF", "Lower front", "Gravel", 45, (("Ride height", "10 mm lower at the front"),), "Pushed wide in fast corners.")):
+        at = stamp(today - datetime.timedelta(days=first), 19, 30)
+        named[name] = insert("setups", game="acr", car=cars[car], name=name, surface=surface, sheet=json.dumps(values), sheet_at=at,
+                             note=note, created=at)
+        insert("fitted", at=at, game="acr", car=cars[car], setup=named[name])
+    insert("fitted", at=stamp(today - datetime.timedelta(days=38), 19), game="acr", car=cars["Lancia Fulvia HF"], setup=named["Standard"])
     for back_days, kind, text in (
         (0, "goal", "Hold the 4:11 on Forest North short for three runs before moving to the Fulvia."),
         (2, "lesson", "Lifting earlier into the 0.7 km left costs nothing and saves the exit."),
@@ -323,7 +335,7 @@ def build(path, now=None, seed=1977):
         insert("notes", at=stamp(today - datetime.timedelta(days=back_days), 21, 15), kind=kind, text=text, game="acr")
     db.commit()
     counts = {table: db.execute("SELECT count(*) FROM %s" % table).fetchone()[0]
-              for table in ("runs", "seat", "traces", "rallies", "changes", "plan", "notes")}
+              for table in ("runs", "seat", "traces", "rallies", "changes", "plan", "notes", "setups")}
     minutes = {game: round(sum(row[0] for row in db.execute("SELECT seconds FROM seat WHERE game = ?", (game,))) / 60) for game in ("acr", "dr2")}
     db.close()
     return {"counts": counts, "minutes": minutes, "stage": stage}

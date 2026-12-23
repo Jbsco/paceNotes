@@ -78,7 +78,7 @@ STATUSES = ("todo", "active", "done")
 CHANGE_KINDS = ("setup", "rig")
 NOTE_KINDS = ("lesson", "goal", "note")
 SEAT_SOURCES = ("manual", "steam")
-TABLES = ("cars", "stages", "rallies", "runs", "seat", "changes", "plan", "notes", "regimens", "lessons")
+TABLES = ("cars", "stages", "rallies", "runs", "seat", "changes", "plan", "notes", "regimens", "lessons", "setups", "fitted")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cars(id INTEGER PRIMARY KEY, game TEXT NOT NULL, name TEXT NOT NULL, drive TEXT,
@@ -110,6 +110,10 @@ CREATE TABLE IF NOT EXISTS traces(run INTEGER PRIMARY KEY, data BLOB NOT NULL, m
   stops INTEGER, top_kmh REAL);
 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
   game TEXT, car INTEGER, stage INTEGER, who TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS setups(id INTEGER PRIMARY KEY, game TEXT NOT NULL, car INTEGER NOT NULL, name TEXT NOT NULL,
+  surface TEXT, sheet TEXT, sheet_at REAL, note TEXT, who TEXT, created REAL);
+CREATE TABLE IF NOT EXISTS fitted(id INTEGER PRIMARY KEY, at REAL NOT NULL, game TEXT NOT NULL, car INTEGER NOT NULL,
+  setup INTEGER, who TEXT, created REAL);
 """
 
 
@@ -325,6 +329,24 @@ def choice(body, key, allowed, required=False):
     return value
 
 
+def fitted_at(line, at):
+    """The setup in use at a time, from a car's rows of time and setup id, oldest first. None without one."""
+    found = None
+    for since, setup in line:
+        if since > at:
+            break
+        found = setup
+    return found
+
+
+def with_value(pairs, area, value):
+    """A setup's values with one of them set. An area keeps its place and its first spelling."""
+    same = [pair[0].lower() for pair in pairs]
+    if area.lower() in same:
+        return [[name, value if name.lower() == area.lower() else old] for name, old in pairs]
+    return pairs + [[area, value]]
+
+
 class Store:
     """Rows in one SQLite file, with a revision number that each write raises."""
 
@@ -348,7 +370,8 @@ class Store:
                                     ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
                                     ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("runs", "place", "TEXT"),
-                                    ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER"), ("runs", "air_c", "REAL")):
+                                    ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER"), ("runs", "air_c", "REAL"),
+                                    ("runs", "own_setup", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
         self.db.commit()
@@ -589,7 +612,7 @@ class Panel:
             "rally": rally["id"] if rally else None, "leg": count(body, "leg", 1, 999),
             "penalty_ms": parse_time_ms(body["penalty"], "penalty") if body.get("penalty") not in (None, "") else None,
             "note": clean(body, "note", 600), "who": who, "created": time.time(),
-            "step": self.step_of(body, game, car["id"])}
+            "step": self.step_of(body, game, car["id"]), "own_setup": self.own_setup(body, car["id"])}
         if not body.get("again") and values["finished"]:
             twin = self.store.one(
                 "SELECT id FROM runs WHERE game = ? AND car = ? AND stage = ? AND finished = ? AND time_ms IS ? "
@@ -662,12 +685,169 @@ class Panel:
             if not game:
                 raise Problem("a car needs its game", "send game with car")
             car = self.resolve("cars", game, body.get("car"))
+        at, name = parse_at(body.get("at")), None
+        if body.get("new_setup") not in (None, ""):
+            if kind != "setup" or not car:
+                raise Problem("a new setup needs a change of kind setup with its car", "send kind setup, game and car")
+            name = self.setup_name(body, "new_setup", car["id"])
         ident = self.store.insert("changes", {
-            "at": parse_at(body.get("at")), "kind": kind, "game": game, "car": car["id"] if car else None,
+            "at": at, "kind": kind, "game": game, "car": car["id"] if car else None,
             "area": clean(body, "area", 80, True), "was": clean(body, "was", 120),
             "now": clean(body, "now", 120, True), "why": clean(body, "why", 400), "who": who,
             "created": time.time()})
-        return self.row("changes", ident)
+        change = self.row("changes", ident)
+        if name:
+            before = self.store.one("SELECT * FROM setups WHERE id = ?", (fitted_at(self.fits().get(car["id"], []), at),))
+            values = self.setup_values(before, at, but=ident) if before else []
+            made = self.store.insert("setups", {
+                "game": game, "car": car["id"], "name": name, "surface": before and before["surface"],
+                "sheet": json.dumps(with_value(values, change["area"], change["now"])), "sheet_at": at, "who": who, "created": time.time()})
+            self.fit(game, car["id"], made, at, who)
+        return change
+
+    def fits(self):
+        """For each car, when which setup went in use: rows of time and setup id, oldest first."""
+        lines = {}
+        for row in self.store.rows("SELECT car, at, setup FROM fitted ORDER BY at, id"):
+            lines.setdefault(row["car"], []).append((row["at"], row["setup"]))
+        return lines
+
+    def fit(self, game, car, setup, at, who):
+        """Puts a setup, or none, in use on a car from a time on."""
+        if fitted_at(self.fits().get(car, []), at) != setup:
+            self.store.insert("fitted", {"at": at, "game": game, "car": car, "setup": setup, "who": who, "created": time.time()})
+
+    def setup_name(self, body, key, car, but=0):
+        name = clean(body, key, 80, True)
+        if name.lower() in ("none", "auto"):
+            raise Problem("a setup cannot be named %s" % name, "choose another name")
+        if self.store.one("SELECT id FROM setups WHERE car = ? AND lower(name) = lower(?) AND id != ?", (car, name, but)):
+            raise Problem("that car has a setup named %r already" % name, "choose another name", 409)
+        return name
+
+    def setup_ref(self, car, ref):
+        """A setup of one car from its id, its name, or text that only one of its names contains. None for the word none."""
+        text = str(ref).strip()
+        if text.lower() == "none":
+            return None
+        rows = self.store.rows("SELECT * FROM setups WHERE car = ? ORDER BY name", (car,))
+        found = ([row for row in rows if text.isdigit() and row["id"] == int(text)] or [row for row in rows if row["name"].lower() == text.lower()]
+                 or [row for row in rows if text and text.lower() in row["name"].lower()])
+        if len(found) != 1:
+            raise Problem("setup %r %s" % (text, "matches several" if found else "is not known for that car"),
+                          "its setups: %s. Or send none" % (", ".join("%d %s" % (row["id"], row["name"]) for row in rows) or "none yet"), 404)
+        return found[0]
+
+    def own_setup(self, body, car):
+        """What a run row keeps of its setup: None where the setup in use at its time counts, 0 for none, or an id."""
+        given = body.get("setup")
+        if given in (None, "") or str(given).strip().lower() == "auto":
+            return None
+        found = self.setup_ref(car, given)
+        return found["id"] if found else 0
+
+    def sheet_of(self, given):
+        """A setup's values as pairs of area and value, from an object or from lines such as Rear springs: 30 N/mm."""
+        if isinstance(given, str):
+            lines = [line.strip() for line in given.splitlines() if line.strip()]
+            if any(not re.fullmatch(r"[^:]*[^:\s][^:]*:\s*\S.*", line) for line in lines):
+                raise Problem("a line of values has no area and value", "write each line as Rear springs: 30 N/mm")
+            pairs = [line.split(":", 1) for line in lines]
+        elif isinstance(given, dict):
+            pairs = list(given.items())
+        else:
+            raise Problem("values are not understood", "send an object of area and value, or lines such as Rear springs: 30 N/mm")
+        if len(pairs) > 100:
+            raise Problem("%d values are more than 100" % len(pairs), "keep the ones that differ from the car's standard setup")
+        out = []
+        for area, value in pairs:
+            out = with_value(out, clean({"area": area}, "area", 80, True), clean({"value": value}, "value", 120, True))
+        return out
+
+    def setup_values(self, setup, until=None, but=0, line=None, changes=None):
+        """A setup's values: those typed, then each setup change of its car made after that while it was in use."""
+        values = json.loads(setup["sheet"]) if setup["sheet"] else []
+        line = self.fits().get(setup["car"], []) if line is None else line
+        if changes is None:
+            changes = self.store.rows("SELECT * FROM changes WHERE kind = 'setup' AND car = ? ORDER BY at, id", (setup["car"],))
+        for change in changes:
+            if (change["id"] != but and (setup["sheet"] is None or change["at"] > setup["sheet_at"]) and (until is None or change["at"] <= until)
+                    and fitted_at(line, change["at"]) == setup["id"]):
+                values = with_value(values, change["area"], change["now"])
+        return values
+
+    def setup_rows(self, rows):
+        """Setups with their values, whether and since when each is in use, and how many runs used it."""
+        lines, changes, used, now = self.fits(), {}, collections.Counter(), time.time()
+        for change in self.store.rows("SELECT * FROM changes WHERE kind = 'setup' AND car IS NOT NULL ORDER BY at, id"):
+            changes.setdefault(change["car"], []).append(change)
+        for run in self.with_setups(self.store.rows("SELECT id, at, car, own_setup FROM runs")):
+            used[run["setup"]] += 1
+        for row in rows:
+            line = lines.get(row["car"], [])
+            row["values"] = self.setup_values(row, line=line, changes=changes.get(row["car"], []))
+            row["in_use"] = fitted_at(line, now) == row["id"]
+            row["since"] = max(at for at, setup in line if setup == row["id"] and at <= now) if row["in_use"] else None
+            row["runs"] = used[row["id"]]
+            del row["sheet"], row["sheet_at"]
+        return rows
+
+    def with_setups(self, runs):
+        """Runs with the setup each one used: its own, or the one in use on its car at its time."""
+        lines = self.fits()
+        for run in runs:
+            run["setup"] = fitted_at(lines.get(run["car"], []), run["at"]) if run["own_setup"] is None else run["own_setup"] or None
+        return runs
+
+    def add_setup(self, body, who):
+        """A named setup of one car. It is in use from its time on, unless use is false."""
+        game = self.game(body)
+        car = self.resolve("cars", game, body.get("car"))
+        name, at, now = self.setup_name(body, "name", car["id"]), parse_at(body.get("at")), time.time()
+        source = self.setup_ref(car["id"], body["from"]) if body.get("from") not in (None, "") else None
+        sheet, sheet_at = None, None
+        if body.get("values"):
+            sheet, sheet_at = self.sheet_of(body["values"]), now
+        elif source:
+            sheet, sheet_at = self.setup_values(source, at), at
+        ident = self.store.insert("setups", {
+            "game": game, "car": car["id"], "name": name, "surface": clean(body, "surface", 40) or (source and source["surface"]),
+            "sheet": None if sheet is None else json.dumps(sheet), "sheet_at": sheet_at, "note": clean(body, "note", 600), "who": who, "created": now})
+        if body.get("use") is not False:
+            self.fit(game, car["id"], ident, at, who)
+        return self.setup_rows([self.row("setups", ident)])[0]
+
+    def set_setup(self, ident, body):
+        """Changes a setup's name, surface, note or values. Values sent are how it stands now."""
+        row, values = self.row("setups", ident), {}
+        if "name" in body:
+            values["name"] = self.setup_name(body, "name", row["car"], row["id"])
+        for key, limit in (("surface", 40), ("note", 600)):
+            if key in body:
+                values[key] = clean(body, key, limit)
+        if body.get("values") is not None:
+            values.update(sheet=json.dumps(self.sheet_of(body["values"])), sheet_at=time.time())
+        if not values:
+            raise Problem("nothing to change", "send one or more of name, surface, note and values")
+        self.store.write("UPDATE setups SET %s WHERE id = ?" % ", ".join(key + " = ?" for key in values), tuple(values.values()) + (row["id"],))
+        return self.setup_rows([self.row("setups", row["id"])])[0]
+
+    def use_setup(self, body, who):
+        """Puts one of a car's setups in use from a time on, or none. Runs from then on have it."""
+        car = self.resolve("cars", self.game(body), body.get("car"))
+        if body.get("setup") in (None, ""):
+            raise Problem("setup is missing", "send setup as one of the car's setups, or none")
+        setup, at = self.setup_ref(car["id"], body["setup"]), parse_at(body.get("at"))
+        self.fit(car["game"], car["id"], setup and setup["id"], at, who)
+        return {"car": car["id"], "setup": setup and setup["id"], "name": setup and setup["name"], "at": at}
+
+    def set_run_setup(self, ident, body):
+        """Names the setup one run used, or none, or with auto leaves it to the setup in use at its time."""
+        run = self.row("runs", ident)
+        if body.get("setup") in (None, ""):
+            raise Problem("setup is missing", "send setup as one of the car's setups, none, or auto")
+        self.store.write("UPDATE runs SET own_setup = ? WHERE id = ?", (self.own_setup(body, run["car"]), run["id"]))
+        return self.with_setups([self.row("runs", run["id"])])[0]
 
     def adopt(self, table, game, placeholder, code, name):
         """Gives a car or stage row known by its figures alone the code of the list entry that now names it.
@@ -1034,7 +1214,7 @@ class Panel:
         if table not in TABLES:
             raise Problem("table %r is not known" % table, "use one of: %s" % ", ".join(TABLES), 404)
         row = self.row(table, body.get("id"))
-        users = {"cars": ("runs", "plan", "changes", "notes", "rallies"), "stages": ("runs", "notes"),
+        users = {"cars": ("runs", "plan", "changes", "notes", "rallies", "setups"), "stages": ("runs", "notes"),
                  "rallies": ("runs",)}.get(table, ())
         for other in users:
             column = table[:-1] if table != "rallies" else "rally"
@@ -1056,6 +1236,11 @@ class Panel:
             self.store.write("DELETE FROM completions WHERE item = ?", ("own-%d" % row["id"],))
         if table == "plan":
             self.store.write("UPDATE runs SET step = NULL WHERE step = ?", (row["id"],))
+        if table == "setups":
+            self.store.write("UPDATE runs SET own_setup = 0 WHERE own_setup = ?", (row["id"],))
+            self.store.write("UPDATE fitted SET setup = NULL WHERE setup = ?", (row["id"],))
+        if table == "cars":
+            self.store.write("DELETE FROM fitted WHERE car = ?", (row["id"],))
         if table == "runs":
             self.store.write("DELETE FROM traces WHERE run = ?", (row["id"],))
             self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % row["id"],))
@@ -1973,12 +2158,13 @@ class Panel:
                 where.append("%s = ?" % key)
                 args.append(query[key])
         order = {"cars": "game, name", "stages": "game, name", "plan": "pos, id", "seat": "start IS NULL, start DESC",
-                 "regimens": "created DESC, id DESC", "lessons": "id"}.get(table, "at DESC, id DESC")
+                 "regimens": "created DESC, id DESC", "lessons": "id", "setups": "game, car, lower(name)",
+                 "fitted": "at DESC, id DESC"}.get(table, "at DESC, id DESC")
         sql = "SELECT * FROM %s%s ORDER BY %s" % (table, " WHERE " + " AND ".join(where) if where else "", order)
         rows = self.store.rows(sql, args)
         if query.get("limit"):
             rows = rows[:count(query, "limit", 1, 100000)]
-        return rows
+        return self.with_setups(rows) if table == "runs" else self.setup_rows(rows) if table == "setups" else rows
 
     def columns(self, table):
         return {row["name"] for row in self.store.rows("PRAGMA table_info(%s)" % table)}
@@ -2048,7 +2234,8 @@ class Panel:
                 "/api/live/stream": "game and hz, both optional: an event stream of one game's live values, at most "
                                     "hz a second, until that game is quiet for 3 s",
                 "/api/telemetry": "for each game with telemetry: port, datagrams received, rate, bridge state, capture file",
-                "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan or notes; ?game= ?kind= ?limit=",
+                "/api/TABLE": "rows of cars, stages, rallies, runs, seat, changes, plan, notes, setups, or fitted (when which setup "
+                              "went in use on a car); ?game= ?kind= ?limit=",
                 "/api/rallies/ID": "one rally with its runs in leg order and its total",
                 "/api/runs/ID/trace": "a run's trace from telemetry: one row for each 5 m driven, its figures, and the "
                                       "seconds each incident telemetry marked cost against the fastest other run with a trace",
@@ -2075,10 +2262,17 @@ class Panel:
                 "/api/stages": "game, name; optional location, km, surface, note",
                 "/api/runs": "game, car, stage, time (text, or 'dnf'); optional at, position, field, ref, offs, spins, "
                              "rolls, hits, abs, tcs, gears (%s), conditions, difficulty, focus, rally, leg, penalty, note, "
-                             "again, step (a plan step's id, or none; left out, the plan's first active step that fits)" % "/".join(GEARS),
+                             "again, step (a plan step's id, or none; left out, the plan's first active step that fits), setup (one of the "
+                             "car's setups, or none; left out, the one in use at the run's time)" % "/".join(GEARS),
                 "/api/seat": "game, minutes; optional at (start), undated (true for a total with no days), source "
                              "(%s), note" % "/".join(SEAT_SOURCES),
-                "/api/changes": "kind (%s), area, now; optional was, game, car, why, at" % "/".join(CHANGE_KINDS),
+                "/api/changes": "kind (%s), area, now; optional was, game, car, why, at, new_setup (a name: a setup change makes a "
+                                "new setup of the one in use, in use from then on)" % "/".join(CHANGE_KINDS),
+                "/api/setups": "game, car, name; optional surface, values (an object of area and value, or lines such as "
+                               "Rear springs: 30 N/mm), from (a setup of that car to copy), note, at, use (false: not in use yet)",
+                "/api/setups/ID": "name, surface, note or values: changes a setup. Values sent are how it stands now",
+                "/api/setups/use": "game, car, setup (one of the car's setups, or none); optional at: in use from then on",
+                "/api/runs/ID/setup": "setup: the one the run used, none, or auto for the one in use at its time",
                 "/api/runs/ID/counts": "offs, spins, rolls and hits as a person counted them, one or more; optional note, added "
                                        "to the run's own",
                 "/api/runs/ID/step": "step: the plan step the run was driven for, by its id, or none",
@@ -2359,7 +2553,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.split("/")
         adders = {"/api/cars": panel.add_car, "/api/stages": panel.add_stage, "/api/runs": panel.add_run,
                   "/api/seat": panel.add_seat, "/api/changes": panel.add_change, "/api/plan": panel.add_plan,
-                  "/api/notes": panel.add_note, "/api/rallies": panel.add_rally, "/api/regimens": panel.add_regimen,
+                  "/api/notes": panel.add_note, "/api/rallies": panel.add_rally, "/api/setups": panel.add_setup, "/api/regimens": panel.add_regimen,
                   "/api/regimens/import": panel.import_regimen, "/api/library/items": panel.add_lesson}
         if path == "/api/library/place":
             return self.answer(200, panel.place(body))
@@ -2403,6 +2597,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, panel.set_counts(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "step":
             return self.answer(200, panel.set_step(parts[3], body))
+        if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "setup":
+            return self.answer(200, panel.set_run_setup(parts[3], body))
+        if path == "/api/setups/use":
+            return self.answer(200, panel.use_setup(body, who))
+        if len(parts) == 4 and parts[:3] == ["", "api", "setups"]:
+            return self.answer(200, panel.set_setup(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "runs"] and parts[4] == "rally":
             return self.answer(200, panel.set_run_rally(parts[3], body))
         if len(parts) == 5 and parts[:3] == ["", "api", "rallies"] and parts[4] == "place":

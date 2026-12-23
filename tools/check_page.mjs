@@ -177,6 +177,27 @@ try {
   await press("#settings .seg button", "Amber");
   await page.evaluate("document.querySelector('#settings').close()");
 
+  await press("#setups-open");
+  await page.until("document.querySelector('#setups').open");
+  const setups = await read(`{ cars: document.querySelectorAll("#setups .fits").length, first: document.querySelector("#setups .lib-item").textContent,
+    values: document.querySelectorAll("#setups .values dt").length, writes: ${count("#setups .fits button")},
+    runs: [...document.querySelectorAll("#runs td:nth-child(2) .sub")].map((el) => el.textContent) }`);
+  check("setups list each car's values and the one in use, and runs name theirs", setups.cars === 2 && /in use since .*, [1-9]\d* runs/.test(setups.first)
+    && setups.values >= 7 && new Set(setups.runs).size >= 2, setups);
+  if (kind === "service") {
+    await press("#setups .buttons:last-child button", "New setup");
+    await page.until("document.querySelector('#form').open");
+    await page.evaluate(`(() => { const set = (key, value) => { const el = document.querySelector("#f-" + key); el.value = value; el.dispatchEvent(new Event("change")); };
+      set("car", ui.doc.cars.find((car) => car.name === "Alpine A110").id); set("name", "End to end"); set("values", "Camber: -2 deg");
+      set("at", "2020-01-01T10:00"); document.querySelector("#form button.primary").click(); })()`);
+    await page.until(`document.querySelector('#setups').open && /End to end/.test(document.querySelector('#setups').textContent)`);
+    const made = await read(`(() => { const setup = ui.doc.setups.find((one) => one.name === "End to end");
+      return { values: setup.values, runs: setup.runs, all: ui.doc.runs.filter((run) => run.car === setup.car).length }; })()`);
+    check("a new setup in use from an earlier time has the runs since then", made.values.join() === "Camber,-2 deg" && made.runs > 0 && made.runs === made.all, made);
+  } else {
+    check("setups offer no change where the page is read only", setups.writes === 0, setups);
+  }
+  await page.evaluate("document.querySelector('#setups').close()");
   await press("#open-library");
   await page.until("document.querySelector('#library').open && document.querySelectorAll('#library details.lib-top').length > 2");
   const lib = await read(`(async () => {
