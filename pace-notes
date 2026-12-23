@@ -83,6 +83,7 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
   note add TEXT [--kind lesson|goal|note] [--game G] [--car CAR] [--stage STAGE] [--at TIME]
   notes [--kind K] [--limit N]
   rally add GAME NAME [--car CAR] [--at TIME] [--note TEXT] | rally show ID | rallies
+  rally standings ID [--leg N]            every car's total after a leg of a rally weekend, as its save kept them
   rally place ID POSITION [--field N] [--note TEXT]
                                           record a rally's place when no save keeps it
   delete cars|stages|rallies|runs|seat|changes|plan|notes|setups|fitted ID
@@ -789,10 +790,12 @@ def cmd_rally_add(args):
 def cmd_rally_show(args):
     def text(doc):
         print("rally %d  %s  %s  %s" % (doc["id"], doc["game"], when(doc["at"]), doc["name"]))
+        after = {row["leg"]: "%d of %d" % (row["place"], row["field"]) for row in doc.get("running") or []}
         table(doc["runs"], [
             ("LEG", lambda r: r["leg"] or "-"), ("RUN", lambda r: r["id"]), ("STAGE", lambda r: r["stage_name"]),
             ("TIME", lambda r: pace_notes.format_ms(r["time_ms"]) if r["finished"] else "dnf"),
-            ("PENALTY", lambda r: pace_notes.format_ms(r["penalty_ms"])), ("NOTE", lambda r: r["note"] or "-")])
+            ("PENALTY", lambda r: pace_notes.format_ms(r["penalty_ms"])), ("RALLY PLACE", lambda r: after.get(r["leg"], "-")),
+            ("NOTE", lambda r: r["note"] or "-")])
         print("total %s over %d stages, %d not finished" % (
             pace_notes.format_ms(doc["total_ms"]) if doc["stages_finished"] else "-",
             doc["stages_finished"], doc["stages_not_finished"]))
@@ -800,6 +803,18 @@ def cmd_rally_show(args):
             print("place %d%s after leg %s" % (doc["position"], " of %d" % doc["field"] if doc.get("field") else "",
                                                doc.get("legs") or "-"))
     show(args, call("/api/rallies/%d" % args.id), text)
+
+
+def cmd_rally_standings(args):
+    def gap(ms):
+        return "-" if not ms else "+%.3f s" % (ms / 1000)
+
+    def text(doc):
+        print("rally %d  %s  after leg %d" % (doc["rally"], doc["name"], doc["leg"]))
+        table(doc["drivers"], [
+            ("PLACE", lambda r: r["place"]), ("DRIVER", lambda r: "you" if r["me"] else r["name"]), ("CAR", lambda r: r["car"] or "-"),
+            ("TOTAL", lambda r: pace_notes.format_ms(r["total_ms"])), ("TO LEADER", lambda r: gap(r["gap_ms"]))])
+    show(args, call("/api/rallies/%d/standings" % args.id + ("?leg=" + urllib.parse.quote(args.leg) if args.leg else "")), text)
 
 
 def cmd_rally_place(args):
@@ -928,6 +943,7 @@ def build():
     rally = branch("rally")
     leaf(rally, "add", cmd_rally_add, ("game", "name"), ("car", "at", "note"))
     leaf(rally, "show", cmd_rally_show, (whole,))
+    leaf(rally, "standings", cmd_rally_standings, (whole,), ("leg",))
     leaf(rally, "place", cmd_rally_place, (whole, ("position", {"type": int})), ("field", "note"))
     leaf(top, "delete", cmd_delete, ("table", whole))
     return parser
