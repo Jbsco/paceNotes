@@ -182,8 +182,24 @@ try {
   const setups = await read(`{ cars: document.querySelectorAll("#setups .fits").length, first: document.querySelector("#setups .lib-item").textContent,
     values: document.querySelectorAll("#setups .values dt").length, writes: ${count("#setups .fits button")},
     runs: [...document.querySelectorAll("#runs td:nth-child(2) .sub")].map((el) => el.textContent) }`);
+  const staged = await read(`(() => { const item = ui.doc.by_setup[0]; ui.stage = item.stage; ui.car = item.car; renderProgress();
+    return [...document.querySelectorAll("#progress .by-setup tr")].map((tr) => [...tr.cells].map((el) => el.textContent)); })()`);
+  check("stage progress shows a car's runs by setup", staged.length === 3 && staged[1][0] === "Gravel base" && staged[2][0] === "Gravel, freer rear"
+    && staged.slice(1).every((row) => /^\d+/.test(row[2]) && /^\d:\d\d\.\d{3}$/.test(row[5])), staged);
   check("setups list each car's values and the one in use, and runs name theirs", setups.cars === 2 && /in use since .*, [1-9]\d* runs/.test(setups.first)
     && setups.values >= 7 && new Set(setups.runs).size >= 2, setups);
+  await page.evaluate(`[...document.querySelectorAll("#setups summary")].find((el) => el.textContent === "Compare two setups").click()`);
+  await page.until("!!document.querySelector('#setups details[open] table.pair')");
+  const mini = `[...document.querySelectorAll("#setups table.pair")].find((el) => /Gravel base/.test(el.textContent))`;
+  const paired = `[...${mini}.rows].map((tr) => [...tr.cells].map((el) => el.querySelector("select") ? el.querySelector("select").selectedOptions[0].text : el.textContent))`;
+  const pair = await read(paired);
+  await page.evaluate(`(() => { const el = ${mini}.querySelector("select"); el.value = [...el.options].find((one) => !one.selected).value;
+    el.dispatchEvent(new Event("change")); })()`);
+  const turned = await read(paired);
+  check("two setups stand side by side with the values that differ and each stage's median", pair[0][1] === "Gravel base" && pair[0][2] === "Gravel, freer rear"
+    && pair.some((row) => row.join() === "Rear anti-roll bar,soft,medium,") && !pair.some((row) => row[0] === "Ride height")
+    && pair.some((row) => /, median$/.test(row[0]) && /\d+ runs, \d+ of \d+ clean, sliding \d+ %/.test(row[2]) && /^\u2212\d+\.\d{3} s, \u2212\d+\.\d %$/.test(row[3])), pair);
+  check("choosing the other setup turns the pair around", turned[0][1] === pair[0][2] && turned[0][2] === pair[0][1] && /^\+/.test(turned[turned.length - 1][3]), turned);
   if (kind === "service") {
     await press("#setups .buttons:last-child button", "New setup");
     await page.until("document.querySelector('#form').open");
