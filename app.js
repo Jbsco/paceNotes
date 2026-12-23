@@ -175,6 +175,25 @@ function countsButton(run) {
 }
 const setupsOf = (car) => ui.doc.setups.filter((setup) => setup.car === Number(car));
 const setupNamed = (id) => (id && ui.doc.setups.find((setup) => setup.id === id)) || null;
+const setupTitle = (row) => row.name || "No named setup";
+const SLIDING = "Share of the distance with the car over 10 degrees from its direction of travel";
+const PRACTICE = "Runs driven later also have more practice behind them.";
+// A car's runs of one stage by setup, where it drove that stage with two or more.
+function setupsTable(car, stage) {
+  const found = ui.doc.by_setup.find((item) => item.car === car && item.stage === stage), day = (at) => fmtWhen(at).replace(/ \d\d:\d\d$/, "");
+  if (!found) return null;
+  const time = (row, key) => h("td", { class: "n", text: row[key] == null ? "" : fmtMs(row[key]) });
+  return h("div", { class: "sectors by-setup" }, h("h3", { text: "Runs by setup" }), h("div", { class: "wrap" }, h("table", {},
+    h("tr", {}, h("th", { text: "Setup" }), h("th", { text: "Driven" }), ["Runs", "Clean", "Best", "Median"].map((t) => h("th", { class: "n", text: t })),
+      h("th", { class: "n", text: "Sliding", title: SLIDING + ", median of its runs" }), h("th", { class: "n", text: "Top speed" })),
+    found.setups.map((row) => h("tr", {}, h("td", { text: setupTitle(row) }),
+      h("td", { class: "t", text: day(row.start) + (day(row.start) === day(row.last) ? "" : " to " + day(row.last)) }),
+      h("td", { class: "n", text: row.runs + (row.finished < row.runs ? ", " + row.finished + " finished" : "") }),
+      h("td", { class: "n", text: row.counted ? row.clean + " of " + row.counted : "" }), time(row, "best_ms"), time(row, "median_ms"),
+      h("td", { class: "n", text: row.sliding == null ? "" : Math.round(100 * row.sliding) + " %" }),
+      h("td", { class: "n", text: row.top_kmh == null ? "" : fmtFast(row.top_kmh) }))))),
+    h("p", { class: "empty", text: "First driven first. " + PRACTICE }));
+}
 function setupLine(run) {
   const named = setupNamed(run.setup), found = setupsOf(run.car), text = named ? named.name : "No named setup";
   if (!found.length) return null;
@@ -773,7 +792,8 @@ function renderProgress() {
     set.some(lostMs) ? h("span", {}, withoutMark(), "time without them, estimated") : null,
     set.some((run) => !run.finished) ? h("span", { text: "\u00d7 did not finish" }) : null,
     open ? h("span", {}, ringed(true), "trace shown below") : null,
-    open && ui.compare ? h("span", {}, ringed(false), "compared with it") : null), splitsTable(set));
+    open && ui.compare ? h("span", {}, ringed(false), "compared with it") : null), setupsTable(ui.car, ui.stage), splitsTable(set));
+  fitTables(box);
   fitTables(box);
 }
 function renderCars(box, set, cars, stage) {
@@ -942,7 +962,7 @@ function renderLookback() {
     h("tr", {}, ["When", "Car", "Stage"].map((t) => h("th", { text: t })),
       ["Time", "Against best before", "Top speed", "Median throttle", "Above 90 %", "Brake applications"]
         .map((t) => h("th", { class: "n", text: t })),
-      h("th", { class: "n", text: "Sliding", title: "Share of the distance with the car over 10 degrees from its direction of travel" }),
+      h("th", { class: "n", text: "Sliding", title: SLIDING }),
       ["Pauses", "Stops"].map((t) => h("th", { class: "n", text: t })),
       h("th", { class: "n", text: "Backwards", title: "Times the car went backwards: in reverse gear, or rolling back" }), h("th", {})),
     doc.runs.map((run) => {
@@ -1876,10 +1896,45 @@ function openSetups() {
     setup.note ? h("p", { text: setup.note }) : null,
     write ? h("div", { class: "buttons" }, delButton("setups", setup.id, again), h("button", { type: "button", text: "Edit", onclick: () => edit(setup) })) : null);
   };
+  const folds = ui.folds = ui.folds || new Set(), pairs = ui.pairs = ui.pairs || {};
+  const fold = (key, title, ...kids) => h("details", { open: folds.has(key), ontoggle: (event) => { folds[event.target.open ? "add" : "delete"](key); fitTables(dialog); } },
+    h("summary", { text: title }), kids);
+  // Two of a car's setups side by side: values that differ, then each stage driven with both.
+  const compare = (car) => {
+    const driven = ui.doc.by_setup.filter((item) => item.car === car.id), key = (row) => row.setup || 0;
+    if (!driven.length) return null;
+    const used = new Map(driven.flatMap((item) => item.setups).map((row) => [key(row), setupTitle(row)]));
+    const pair = pairs[car.id] && pairs[car.id].every((id) => used.has(id)) ? pairs[car.id]
+      : driven[0].setups.slice().sort((a, b) => a.last - b.last).slice(-2).map(key);
+    const pick = (side) => h("select", { "aria-label": side ? "Second setup" : "First setup", onchange: (event) => {
+      const next = [...pair], id = Number(event.target.value);
+      if (id === pair[1 - side]) next[1 - side] = pair[side];
+      next[side] = id;
+      pairs[car.id] = next;
+      openSetups();
+    } }, [...used].map(([id, name]) => h("option", { value: id, text: name, selected: id === pair[side] })));
+    const values = pair.map((id) => new Map(((setupNamed(id) || {}).values || []).map(([area, value]) => [area.toLowerCase(), [area, value]])));
+    const differ = [...new Set(values.flatMap((map) => [...map.keys()]))].filter((area) => (values[0].get(area) || [])[1] !== (values[1].get(area) || [])[1]);
+    const both = driven.map((item) => [item, ...pair.map((id) => item.setups.find((row) => key(row) === id))]).filter(([, a, b]) => a && b);
+    const cell = (row) => h("td", { class: "n" }, row.median_ms == null ? "did not finish" : fmtMs(row.median_ms), h("small", { text: [
+      row.best_ms == null ? null : "best " + fmtMs(row.best_ms), row.runs + (row.runs === 1 ? " run" : " runs"),
+      row.counted ? row.clean + " of " + row.counted + " clean" : null,
+      row.sliding == null ? null : "sliding " + Math.round(100 * row.sliding) + " %"].filter(Boolean).join(", ") }));
+    const gap = (a, b) => {
+      if (a.median_ms == null || b.median_ms == null) return "";
+      const ms = b.median_ms - a.median_ms, sign = ms > 0 ? "+" : ms < 0 ? "\u2212" : "";
+      return sign + (Math.abs(ms) / 1000).toFixed(3) + " s, " + sign + Math.abs(100 * ms / a.median_ms).toFixed(1) + " %";
+    };
+    return fold("pair" + car.id, "Compare two setups", h("div", { class: "wrap" }, h("table", { class: "pair" },
+      h("tr", {}, h("th", {}), h("th", { class: "n" }, pick(0)), h("th", { class: "n" }, pick(1)), h("th", { class: "n", text: "Second to first" })),
+      differ.map((area) => h("tr", {}, h("td", { text: (values[0].get(area) || values[1].get(area))[0] }),
+        values.map((map) => h("td", { class: "n", text: (map.get(area) || ["", "not recorded"])[1] })), h("td", {}))),
+      both.map(([item, a, b]) => h("tr", {}, h("td", { text: stages.get(item.stage).name + ", median" }), cell(a), cell(b), h("td", { class: "n t", text: gap(a, b) }))))),
+    h("p", { class: "thelp", text: both.length ? PRACTICE : "No stage driven with both." }));
+  };
   const uses = (car) => {
     const rows = ui.doc.fitted.filter((row) => row.car === car.id);
-    return rows.length ? h("details", { open: ui.fits === car.id || null, ontoggle: (event) => { if (event.target.open) ui.fits = car.id; else if (ui.fits === car.id) ui.fits = null; } },
-      h("summary", { text: "When each was in use" }),
+    return rows.length ? fold("uses" + car.id, "When each was in use",
       h("table", {}, rows.map((row) => h("tr", {}, h("td", { class: "t", text: "From " + fmtWhen(row.at) }),
         h("td", { text: row.setup ? setupNamed(row.setup).name : "No named setup" }),
         write ? h("td", { class: "act" }, delButton("fitted", row.id, again)) : null)))) : null;
@@ -1887,11 +1942,12 @@ function openSetups() {
   put(dialog, h("form", { method: "dialog" }, h("h3", { text: "Setups" }),
     cars.length ? cars.map((car) => h("section", { class: "fits" },
       h("div", { class: "lib-head" }, h("h4", { text: car.name }), write ? h("button", { type: "button", text: "Setup in use", onclick: () => use(car) }) : null),
-      h("ul", {}, setupsOf(car.id).slice().sort((a, b) => b.in_use - a.in_use || a.name.localeCompare(b.name)).map(card)), uses(car)))
+      h("ul", {}, setupsOf(car.id).slice().sort((a, b) => b.in_use - a.in_use || a.name.localeCompare(b.name)).map(card)), compare(car), uses(car)))
       : empty("No setups yet. Name the setup a car has, and its runs from then on have it.", 'pace-notes setup add GAME CAR "Tarmac base"'),
     h("div", { class: "buttons" }, write ? h("button", { type: "button", text: "New setup", onclick: make }) : null, h("button", { type: "submit", text: "Close" }))));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = scroll;
+  fitTables(dialog);
 }
 function checkMark() {
   return s("svg", { class: "lib-check", width: 14, height: 14, viewBox: "0 0 14 14", role: "img", "aria-label": "Done" },
