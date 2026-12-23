@@ -3,7 +3,7 @@
 
     tools/sample.py OUT.db
 
-Every figure comes from a fixed seed, and dates end today, so two builds on one day are alike.
+Every figure comes from a fixed seed, and dates end today, so each day's build has the same history, counted back from that day.
 """
 import datetime
 import json
@@ -154,9 +154,9 @@ def build(path, now=None, seed=1977):
     stages = {name: insert("stages", game=game, name=name, location=where, km=km, created=long_ago) for game, name, where, km in STAGES}
     sittings = []
     for back in range(335, 0, -1):
-        day = today - datetime.timedelta(days=back)
-        if rng.random() < 0.22 + 0.28 * (1 - back / 335) + (0.16 if day.weekday() >= 5 else 0):
-            hour = rng.choice((13, 14, 15, 16)) if day.weekday() >= 5 else rng.choice((18, 19, 19, 20, 20, 21))
+        day, free = today - datetime.timedelta(days=back), back % 7 in (2, 3)
+        if rng.random() < 0.22 + 0.28 * (1 - back / 335) + (0.16 if free else 0):
+            hour = rng.choice((13, 14, 15, 16)) if free else rng.choice((18, 19, 19, 20, 20, 21))
             sittings.append({"day": day, "game": "dr2" if rng.random() < (0.55 if back > 200 else 0.2) else "acr",
                              "start": stamp(day, hour, rng.randrange(0, 50)), "minutes": rng.randrange(25, 150), "runs": []})
     tonight = {"day": today, "game": "acr", "start": (now - datetime.timedelta(minutes=118)).timestamp(), "minutes": 96, "runs": []}

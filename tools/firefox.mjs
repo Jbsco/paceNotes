@@ -47,6 +47,7 @@ export async function openFirefox(width = 1600, height = 1000) {
   return {
     errors,
     evaluate,
+    resize: (wide, high = height) => send("browsingContext.setViewport", { context, viewport: { width: wide, height: high } }),
     open: (url) => send("browsingContext.navigate", { context, url, wait: "complete" }),
     until: async (expression, ms = 20000) => {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) {
@@ -56,8 +57,13 @@ export async function openFirefox(width = 1600, height = 1000) {
     },
     close: async () => {
       try { await send("session.end", {}); } finally {
+        // Firefox writes to its profile until it has ended.
+        const ended = new Promise((done) => (firefox.exitCode === null && firefox.signalCode === null ? firefox.once("exit", done) : done()));
         firefox.kill();
-        rmSync(profile, { recursive: true, force: true });
+        const late = setTimeout(() => firefox.kill("SIGKILL"), 10000);
+        await ended;
+        clearTimeout(late);
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       }
     },
   };

@@ -42,6 +42,27 @@ try {
   check("stage chart has its runs", seen.chart > 5, seen.chart);
   check("seat time counter has a value", /hours and minutes/.test(seen.total || ""), seen.total);
   check("nothing is wider than the window", seen.wide, seen.wide);
+  // Widths where two and three columns are at their narrowest, and a common one, in the page's font and in its fallback.
+  // Dates have a year once it has passed.
+  await page.evaluate(`(() => { window.shortWhen = fmtWhen; fmtWhen = (at) => shortWhen(at).replace(/(?=\\s\\d\\d:)/, " 2025"); render(); })()`);
+  const scrolling = [];
+  for (const wide of [1740, 1920, 2400]) {
+    await page.resize(wide);
+    await page.until("innerWidth === " + wide);
+    await sleep(300);
+    for (const font of ["", "Arial"]) {
+      await page.evaluate(`(() => { document.documentElement.style.setProperty("--body", "${font}"); fitTables(); })()`);
+      scrolling.push(...await read(`[...document.querySelectorAll("#deck .wrap")].filter((el) => el.scrollWidth > el.clientWidth)
+        .map((el) => el.closest("[data-section]").dataset.section + " at ${wide}${font && " in " + font}: " + (el.scrollWidth - el.clientWidth) + " px over")`));
+    }
+    await page.evaluate(`document.documentElement.style.removeProperty("--body"), 1`);
+  }
+  const dated = await read(`[...document.querySelectorAll("#runs td.t")].every((el) => el.textContent.includes(" 2025"))`);
+  check("no table scrolls sideways in its column", dated && scrolling.length === 0, { dated, scrolling });
+  await page.evaluate("(() => { fmtWhen = window.shortWhen; render(); })()");
+  await page.resize(1600);
+  await page.until("innerWidth === 1600");
+  await sleep(300);
   const air = await read(`[...document.querySelectorAll("#runs tr:not(.under) td")].map((el) => el.textContent).filter((text) => text.startsWith("air "))`);
   check("runs show air temperature at their start", air.length > 3 && air.every((text) => /^air \u2212?\d+\.\d \u00b0C$/.test(text)), air.slice(0, 3));
   const fills = await read(`(() => {

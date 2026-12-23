@@ -165,7 +165,7 @@ tr.more td{border-bottom:0;padding-bottom:2px}
 .readout{font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.45em;font-size:13px;color:var(--text-primary)}
 .wrap,#heat{overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 #runs tr:not(.under) td:nth-child(2),#runs tr:not(.under) td:nth-child(3){white-space:nowrap}
-@container (max-width:1000px){#runs tr:not(.under) td:nth-child(2),#runs tr:not(.under) td:nth-child(3){white-space:normal;min-width:11ch}}
+.wrap.tight #runs tr:not(.under) td:nth-child(2),.wrap.tight #runs tr:not(.under) td:nth-child(3){white-space:normal;min-width:11ch}
 table{border-collapse:collapse;width:100%;font-size:14px;margin-top:10px}
 th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--hair);vertical-align:top}
 th{color:var(--text-secondary);font-weight:600;vertical-align:bottom}
@@ -175,6 +175,12 @@ td.t{white-space:nowrap;font-variant-numeric:tabular-nums}
 td.long{min-width:16ch;color:var(--text-secondary)}
 .act{width:1%;white-space:nowrap;text-align:right}
 button.quiet{padding:1px 8px;font-size:12px;margin-right:6px}
+.wrap:is(.tight,.tighter) :is(th,td){padding-left:6px;padding-right:6px}
+.wrap.tighter :is(th,td){padding-left:4px;padding-right:4px;font-size:13px}
+.wrap.tighter th{font-size:12px}
+.wrap.tighter td.t,#lookback .wrap.tight td:is(.t,.turn){white-space:normal}
+.wrap.tight #runs .act{white-space:normal;text-align:left;min-width:126px}
+.wrap.tight #runs .act button{margin-bottom:3px}
 button.del{min-width:8ch;padding:1px 6px;font-size:12px;color:var(--text-muted);background:transparent;border-color:transparent}
 button.del:hover{border-color:var(--edge);color:var(--text-primary)}
 button.del.armed{color:var(--bad);border-color:var(--bad)}

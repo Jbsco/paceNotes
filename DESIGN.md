@@ -234,7 +234,7 @@ Those tables give engine speed in radians a second. The live strip and each trac
 
 ## D31. Sample data, a demo site and an end to end gate (2026-12-17)
 
-`tools/sample.py` builds a database of invented driving: eleven months of sittings, runs that get quicker, rallies, a plan, changes and notes. Its stages are invented roads, and each trace is a run of such a road at a speed its bends allow. One seed gives one history, and its dates end on the day of the build.
+`tools/sample.py` builds a database of invented driving: eleven months of sittings, runs that get quicker, rallies, a plan, changes and notes. Its stages are invented roads, and each trace is a run of such a road at a speed its bends allow. One seed gives one history, whatever the day of the week, and its dates end on the day of the build.
 
 That database has two uses. The end to end gate starts the service on it and opens the page in headless Firefox: sections, a trace, the all runs view, a collapsed section, Settings and a write. `tools/demo.py` builds a static site from it: the page's own files, each answer the page asks for as a file, and a script that gives the page those answers.
 
@@ -631,3 +631,15 @@ Its physics page has the air temperature, in kelvin, where Assetto Corsa's share
 Air temperature changes with height along a stage, by up to 6.6 K in those captures. The value at the start is read at one place for every run of a stage, so those runs can be compared. One run driven in snow started at -4.8 degrees. Two earlier runs of that stage on that day started at 10.5 and 10.4.
 
 The page shows it with a run's conditions, in the units of its Settings dialog. It fills an empty field only, so a capture read again gives it to runs logged before this. DiRT Rally 2.0 gives none.
+
+## D76. Tables in narrow columns (2026-12-22)
+
+This entry extends D21.
+
+Last sitting and the runs table had gained columns since D21, and both scrolled sideways in their column. In a window of 1920 px they were 110 and 123 px too wide. Both now fit from the narrowest column that the page makes.
+
+After it draws a table, the page measures it. A table wider than its column gets tighter cells, in two steps, and one that fits keeps its plain cells. A fixed column width would not do, since text is wider on a computer without the page's first font.
+
+In the first step cells have less padding. A run's car and stage take two lines, and its buttons stand in pairs. In Last sitting, a run's time and its gap to the best before can take two lines. In the second step text is one size smaller, and dates can take two lines in every table. Every value stays shown. A date keeps its day and month together, and it has its year once that year has passed, which needs the most room.
+
+The page check opens the page at three widths with a year in every date, in its first font and in Arial, and fails where a table scrolls.
