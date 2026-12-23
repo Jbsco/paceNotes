@@ -667,3 +667,13 @@ The median stands beside the best, since one good run says little about a setup.
 A setup used later has more practice behind it. The page lists setups in the order they were first driven, says so under each comparison, and marks no setup as better. A person gives that verdict on the change.
 
 Comparing two setups shows only the values that differ between them. It lists each stage driven with both, since a median over different stages would compare the stages.
+
+## D79. Place in a rally after each leg (2026-12-23)
+
+A rally weekend's save has every driver's stage times with penalties while that weekend is under way. A place on one stage says little about a rally, where total time decides. The game drops those times from its save when the weekend ends.
+
+The rally row keeps them as the save gave them. From them the panel works out the place after each leg by total time with penalties, the gap to the leader, and the gaps to the cars ahead and behind. A driver counts after a leg once that driver has a time for every leg up to it. Equal totals share a place.
+
+The page shows the place after each leg in the legs table. Under it, a fold lists the leader and two cars on each side of the player's after the latest leg kept. The whole field is in the API and the command.
+
+The save has no times of the field after a weekend's last stage, so that leg gets no place of this kind. A place typed for the rally stays as typed.
