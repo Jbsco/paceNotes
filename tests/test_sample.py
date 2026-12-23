@@ -38,6 +38,20 @@ class Samples(unittest.TestCase):
             self.assertLess(latest, NOW.timestamp())
             self.assertGreater(latest, NOW.timestamp() - 7200)
 
+    def test_history_is_one_for_every_day_of_the_week(self):
+        def history(folder, now):
+            path = os.path.join(folder, now.strftime("%d.db"))
+            sample.build(path, now)
+            when = lambda at: datetime.datetime.fromtimestamp(at)
+            return ([((now.date() - when(r["at"]).date()).days, when(r["at"]).time(), r["game"], r["car"], r["stage"], r["time_ms"], r["offs"], r["spins"])
+                     for r in self.rows(path, "SELECT * FROM runs ORDER BY id")],
+                    [(r["run"], r["incidents"]) for r in self.rows(path, "SELECT run, incidents FROM traces ORDER BY run")])
+
+        with tempfile.TemporaryDirectory() as folder:
+            first = history(folder, NOW)
+            for days in (3, 6):
+                self.assertEqual(history(folder, NOW + datetime.timedelta(days=days)), first)
+
     def test_each_trace_is_a_run_of_its_time(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "a.db")
