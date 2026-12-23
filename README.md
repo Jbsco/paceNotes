@@ -45,6 +45,10 @@ The page shows an "Update to" button when a newer version waits. From a checkout
 
 On the page, "Log a run" records one stage run: game, car, stage, time, and offs, spins, rolls and hits when counted. Other buttons add seat time, a setup or rig change, a plan step, a rally or a note. A change gets its verdict later: better, worse or same.
 
+A car's whole setup can have a name, a surface, a note and its values. The Setups button beside the changes lists them by car. One setup is in use on a car from a time on, and each run of that car has the setup in use at its time, whether telemetry logged it or a person did. An earlier time can be given, so runs already logged get their setup too. In the runs table, a click on the setup's name under a car sets another one for that run alone.
+
+Setup changes logged for a car add to the values of the setup in use then. "Keep as a new setup" in the change form gives the changed setup a name of its own and leaves the one before as it was. `pace-notes setups`, `setup add`, `setup set`, `setup use` and `run setup` do the same from a terminal.
+
 Each plan step that names a game or a car shows a small calendar of its runs by day. A step can fill its calendar from seat time, from setup or rig changes, or from notes instead, and library items name the one that suits them: seat time for Regular seat time, rig changes for Wheel rotation.
 
 A step's Calendar button sets the source, and for runs which ones count: a stage, every run or only finished or clean ones, runs under a time, and runs since the step was added. A step from the library counts from when it was added, and some count only clean or finished runs. `pace-notes plan runs` sets the same.
@@ -73,6 +77,8 @@ From a terminal:
     pace-notes run add acr impreza hafren 4:12.300 --offs 1 --focus "exits"
     pace-notes run add acr impreza hafren dnf --at 2026-01-31T18:30
     pace-notes change add rig "Wheel rotation" 900 --was 1440 --why "overcorrection"
+    pace-notes setup add acr impreza "Tarmac base" --surface tarmac --values "Brake bias: 62 %"
+    pace-notes change add setup "Rear anti-roll bar" soft --game acr --car impreza --new-setup "Tarmac, soft rear"
     pace-notes run rally 12 1 --leg 2
     pace-notes run counts 12 --rolls 1 --note "hit a tree near the end"
     pace-notes rally place 1 2 --field 31

@@ -643,3 +643,15 @@ After it draws a table, the page measures it. A table wider than its column gets
 In the first step cells have less padding. A run's car and stage take two lines, and its buttons stand in pairs. In Last sitting, a run's time and its gap to the best before can take two lines. In the second step text is one size smaller, and dates can take two lines in every table. Every value stays shown. A date keeps its day and month together, and it has its year once that year has passed, which needs the most room.
 
 The page check opens the page at three widths with a year in every date, in its first font and in Arial, and fails where a table scrolls.
+
+## D77. Named setups (2026-12-22)
+
+Setup changes were single rows, each with one area, and no run said which setup it was driven with.
+
+A setup belongs to one car. It has a name, a surface, a note and values, each value an area and its text. Neither game keeps its setups in a form that the panel can read, so a person enters them.
+
+A car has a setup in use from a time on, kept as rows of time and setup. A run's setup is worked out from its time when the page asks. Runs from telemetry and from a save need no change, and a setup entered with an earlier time reaches runs already logged. A run can name another setup, or none, for itself. That choice stays when the rows of time change.
+
+Values are those a person typed, then each setup change of that car made later while that setup was in use. Typing values again starts from them. A change can also be kept as a new setup. It starts with the values in use and that change, and goes in use at the change's time, so runs before it keep the setup they had.
+
+Deleting a setup leaves its runs and its times in use without a named setup. The setup used before does not take its place, since those runs were not driven with it.
