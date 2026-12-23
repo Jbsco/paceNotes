@@ -49,6 +49,8 @@ A car's whole setup can have a name, a surface, a note and its values. The Setup
 
 Setup changes logged for a car add to the values of the setup in use then. "Keep as a new setup" in the change form gives the changed setup a name of its own and leaves the one before as it was. `pace-notes setups`, `setup add`, `setup set`, `setup use` and `run setup` do the same from a terminal.
 
+Where a car drove a stage with two or more setups, Stage progress lists its runs by setup: how many were clean, best and median time, sliding and top speed. "Compare two setups" in the Setups dialog puts two side by side, with the values that differ and each stage driven with both. Runs driven later also have more practice behind them, so a better time alone does not credit the setup. `pace-notes setup compare GAME CAR` prints the same figures.
+
 Each plan step that names a game or a car shows a small calendar of its runs by day. A step can fill its calendar from seat time, from setup or rig changes, or from notes instead, and library items name the one that suits them: seat time for Regular seat time, rig changes for Wheel rotation.
 
 A step's Calendar button sets the source, and for runs which ones count: a stage, every run or only finished or clean ones, runs under a time, and runs since the step was added. A step from the library counts from when it was added, and some count only clean or finished runs. `pace-notes plan runs` sets the same.

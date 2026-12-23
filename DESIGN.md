@@ -655,3 +655,15 @@ A car has a setup in use from a time on, kept as rows of time and setup. A run's
 Values are those a person typed, then each setup change of that car made later while that setup was in use. Typing values again starts from them. A change can also be kept as a new setup. It starts with the values in use and that change, and goes in use at the change's time, so runs before it keep the setup they had.
 
 Deleting a setup leaves its runs and its times in use without a named setup. The setup used before does not take its place, since those runs were not driven with it.
+
+## D78. Runs by setup (2026-12-22)
+
+This entry extends D77.
+
+Runs name their setup, so a stage driven by one car with two or more setups can be read setup by setup. Each setup gets its runs, its clean runs among those counted, best and median time, top speed, and the median of its runs' sliding shares. Runs from before a car's first named setup count as one setup without a name.
+
+The median stands beside the best, since one good run says little about a setup. Clean runs and sliding say how the car behaved, where times also say how well the stage was known.
+
+A setup used later has more practice behind it. The page lists setups in the order they were first driven, says so under each comparison, and marks no setup as better. A person gives that verdict on the change.
+
+Comparing two setups shows only the values that differ between them. It lists each stage driven with both, since a median over different stages would compare the stages.

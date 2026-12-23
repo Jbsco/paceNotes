@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import sqlite3
+import statistics
 import tarfile
 import tempfile
 import sys
@@ -502,6 +503,7 @@ class Panel:
         self.started = time.time()
         self.traced = collections.OrderedDict()
         self.costed = {}
+        self.slid = {}
 
     def game(self, body, required=True):
         value = clean(body, "game", 20, required)
@@ -1245,6 +1247,7 @@ class Panel:
             self.store.write("DELETE FROM traces WHERE run = ?", (row["id"],))
             self.store.write("DELETE FROM dropped WHERE ext = ?", ("leg:%d" % row["id"],))
             self.traced.pop(row["id"], None)
+            self.slid.pop(row["id"], None)
             self.costed.clear()
         self.store.write("DELETE FROM %s WHERE id = ?" % table, (row["id"],))
         return row
@@ -1338,6 +1341,7 @@ class Panel:
         elif marks is not None and store.one("SELECT run FROM traces WHERE run = ? AND incidents IS NULL", (run,)):
             store.write("UPDATE traces SET incidents = ? WHERE run = ?", (marks, run))
             self.traced.pop(run, None)
+            self.slid.pop(run, None)
         self.settle_places(game)
         return run
 
@@ -1519,6 +1523,49 @@ class Panel:
         return {"stage": stage["id"], "car": car["id"], "runs": len(traced), "finished": len(done),
                 "size": recorder.STRETCH_M, "best_ms": best[0]["time_ms"] if best else None,
                 "best_run": best[0]["id"] if best else None, "gain_ms": gain, "stretches": parts}
+
+    def sliding(self, trace):
+        """Share of a trace driven with the car over 10 degrees from its direction of travel, kept while the trace stays as it is."""
+        kept = self.slid.get(trace["run"])
+        if not kept or kept[0] != trace["size"]:
+            kept = self.slid[trace["run"]] = (trace["size"], self.trace_of(trace["run"])[1].get("sliding"))
+        return kept[1]
+
+    def by_setup(self, query=None):
+        """Stages that a car drove with two or more setups, latest first, and its runs there by setup, first driven first.
+
+        Runs from before a car's setups had names count as one setup without a name. Query may name a game, a car and a stage.
+        """
+        query = query or {}
+        game = self.game(query) if any(query.get(key) for key in ("game", "car", "stage")) else None
+        car = self.resolve("cars", game, query.get("car"), required=False) if game else None
+        stage = self.resolve("stages", game, query.get("stage"), required=False) if game else None
+        names = {row["id"]: row["name"] for row in self.store.rows("SELECT id, name FROM setups")}
+        traces = {row["run"]: row for row in self.store.rows("SELECT run, top_kmh, length(data) AS size FROM traces")}
+        found = {}
+        for run in self.with_setups(self.store.rows("SELECT * FROM runs WHERE car IN (SELECT car FROM setups) ORDER BY at, id")):
+            if (not game or run["game"] == game) and (not car or run["car"] == car["id"]) and (not stage or run["stage"] == stage["id"]):
+                found.setdefault((run["car"], run["stage"]), {}).setdefault(run["setup"], []).append(run)
+        out = []
+        for (car_id, stage_id), groups in found.items():
+            if len(groups) < 2:
+                continue
+            rows = []
+            for setup, runs in groups.items():
+                times = [run["time_ms"] for run in runs if run["finished"]]
+                counted = [run for run in runs if any(run[key] is not None for key in COUNTS)]
+                traced = [traces[run["id"]] for run in runs if run["id"] in traces]
+                slid = [share for share in map(self.sliding, traced) if share is not None]
+                rows.append({
+                    "setup": setup, "name": names.get(setup), "runs": len(runs), "finished": len(times), "counted": len(counted),
+                    "clean": sum(1 for run in counted if run["finished"] and not any(run[key] for key in COUNTS)),
+                    "best_ms": min(times, default=None), "median_ms": round(statistics.median(times)) if times else None,
+                    "sliding": round(statistics.median(slid), 4) if slid else None,
+                    "top_kmh": max((trace["top_kmh"] for trace in traced if trace["top_kmh"] is not None), default=None),
+                    "start": runs[0]["at"], "last": runs[-1]["at"]})
+            out.append({"car": car_id, "stage": stage_id, "setups": rows})
+        out.sort(key=lambda row: max(one["last"] for one in row["setups"]), reverse=True)
+        return out
 
     def cars_on(self, ident):
         """One stage's runs by car, fastest car first: runs, finished runs, best and latest time, the gap from the
@@ -1987,6 +2034,7 @@ class Panel:
             self.store.take(copy)
             self.traced.clear()
             self.costed.clear()
+            self.slid.clear()
             self.aligned.clear()
             if isinstance(timing, dict):
                 self.set_timing({key: value for key, value in timing.items() if key in self.timing})
@@ -2181,6 +2229,7 @@ class Panel:
                          "change_kinds": CHANGE_KINDS, "note_kinds": NOTE_KINDS}}
         for table in TABLES:
             doc[table] = self.listing(table, {})
+        doc["by_setup"] = self.by_setup()
         doc["traced"] = {row["run"]: {"metres": row["metres"], "pauses": row["pauses"], "stops": row["stops"],
                                       "top_kmh": row["top_kmh"]}
                          for row in self.store.rows("SELECT run, metres, pauses, stops, top_kmh FROM traces")}
@@ -2239,6 +2288,8 @@ class Panel:
                 "/api/rallies/ID": "one rally with its runs in leg order and its total",
                 "/api/runs/ID/trace": "a run's trace from telemetry: one row for each 5 m driven, its figures, and the "
                                       "seconds each incident telemetry marked cost against the fastest other run with a trace",
+                "/api/setups/compare": "?game= ?car= ?stage=: each stage that a car drove with two or more setups, with runs, clean "
+                                       "runs, best and median time, median sliding share and top speed for each setup, first driven first",
                 "/api/heat": "?stage=ID&car=ID: every traced run of that stage in that car, with the best and the "
                              "typical time through each 100 m stretch",
                 "/api/stages/ID/cars": "one stage's runs by car, fastest first: runs, best and latest time, gap from the "
@@ -2476,6 +2527,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, doc)
         if path == "/api/status":
             return self.answer(200, panel.status())
+        if path == "/api/setups/compare":
+            return self.answer(200, panel.by_setup(query))
         if path == "/api/heat":
             return self.answer(200, panel.heat(query))
         if path == "/api/lookback":
