@@ -835,6 +835,13 @@ class Http(unittest.TestCase):
         status, counted = self.ask("/api/runs/%d/counts" % run["id"], {"offs": 1, "rolls": "1", "note": "A tree near the end."})
         self.assertEqual((status, counted["offs"], counted["spins"], counted["rolls"], counted["note"]),
                          (200, 1, None, 1, "A tree near the end."))
+        status, setup = self.ask("/api/setups", {"game": "acr", "car": "mini", "name": "Base", "values": {"Brake bias": "62 %"}, "at": run["at"] - 60})
+        self.assertEqual((status, setup["values"], setup["in_use"], setup["runs"]), (201, [["Brake bias", "62 %"]], True, 1))
+        self.assertEqual(self.ask("/api/setups/%d" % setup["id"], {"note": "First one."})[1]["note"], "First one.")
+        self.assertIsNone(self.ask("/api/runs/%d/setup" % run["id"], {"setup": "none"})[1]["setup"])
+        self.assertEqual(self.ask("/api/runs/%d/setup" % run["id"], {"setup": "auto"})[1]["setup"], setup["id"])
+        self.assertIsNone(self.ask("/api/setups/use", {"game": "acr", "car": "mini", "setup": "none"})[1]["setup"])
+        self.assertEqual(self.ask("/api/setups/use", {"game": "acr", "car": "mini", "setup": "Wet"})[0], 404)
         status, counted = self.ask("/api/runs/%d/counts" % run["id"], {"spins": 0, "note": "No spin."})
         self.assertEqual((counted["offs"], counted["spins"], counted["note"]), (1, 0, "A tree near the end. No spin."))
         status, counted = self.ask("/api/runs/%d/counts" % run["id"], {"hits": 2})
