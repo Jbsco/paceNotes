@@ -3,7 +3,7 @@
 // Gives the page its answers from files beside it, for a static copy with sample data. Every write is refused.
 (() => {
   const real = window.fetch.bind(window), files = new Map();
-  const TIMES = new Set(["at", "start", "last_seen", "created", "changed", "verdict_at", "now", "started", "last"]);
+  const TIMES = new Set(["at", "start", "last_seen", "created", "changed", "verdict_at", "now", "started", "last", "since"]);
   const file = (name) => {
     if (!files.has(name)) files.set(name, real("data/" + name + ".json").then((found) => (found.ok ? found.json() : null)));
     return files.get(name);
