@@ -2845,7 +2845,7 @@ def serve(config, db_path, timing_path, watch=True):
         panel.telemetry.keep(panel.keep_mb(kept), kept["capture_days"], kept["pinned"])
         panel.telemetry.start()
         panel.importer = imports.Importer(panel, config)
-        panel.telemetry.sink = panel.record
+        panel.telemetry.sink, panel.telemetry.stage_metres = panel.record, panel.stage_metres
         threading.Thread(target=panel.importer.run, args=(lambda: panel.timing["import_s"],), daemon=True).start()
 
         def bump():

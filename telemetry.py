@@ -421,6 +421,7 @@ class Telemetry:
         self.listeners, self.bridges, self.kinds = {}, {}, {}
         self.followers, self.pages, self.sink, self.folder = {}, {}, None, folder
         self.names, self.looked, self.feed = {}, {}, Feed()
+        self.stage_metres, self.shares = None, {}
         for game in config["games"]:
             want = game.get("telemetry")
             if not want:
@@ -504,10 +505,33 @@ class Telemetry:
             reading["names"], reading["jolt"] = latest.get("names"), latest.pop("jolt", None)
             reading["aids"] = latest.pop("aids", None)
         if feed:
+            if reading:
+                reading["progress"] = self.share(game, reading)
             feed.put(game, now, reading, fast=False)
         ended = followers[game].feed(now, reading) if reading else None
         if ended and sink:
             sink(game, ended)
+
+    def share(self, game, reading):
+        """Share of the stage driven, from the game's distance and the length known for the run's place, or None.
+
+        The length is asked once for each place of a run. After a finish the last share stays until its clock goes.
+        A lap has none, nor has a run joined after its first second.
+        """
+        run = self.followers[game].run
+        if run is None:
+            if not (self.followers[game].done and reading["stage_time"]):
+                self.shares[game] = None
+            return self.shares.get(game)
+        place = (run.get("names") or (None, None))[1]
+        if place and run.get("asked") != place:
+            run["asked"] = place
+            run["stage_m"] = self.stage_metres(game, place) if self.stage_metres else None
+        if not run.get("stage_m") or run.get("lap") or run["joined"] >= 1.0 or None in (run["origin"], reading["distance"]):
+            self.shares[game] = None
+        else:
+            self.shares[game] = max(0.0, min(1.0, (reading["distance"] - run["origin"]) / run["stage_m"]))
+        return self.shares[game]
 
     def quiet(self, game, now, find=None):
         """Ends a game's open run when its datagrams stopped: after 15 s once the game is closed, else after 10 min."""
@@ -550,6 +574,8 @@ class Telemetry:
                 reading = decode.dr2(fresh["u"]) if "u" in fresh else None
             else:
                 reading = decode.acr(fresh.get("p"), fresh.get("g"))
+                if reading and "g" in fresh:
+                    reading["progress"] = self.shares.get(game)
             found[game] = {"age": now - listener.last, "reading": reading}
         return found
 
