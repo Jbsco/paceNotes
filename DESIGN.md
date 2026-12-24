@@ -677,3 +677,19 @@ The rally row keeps them as the save gave them. From them the panel works out th
 The page shows the place after each leg in the legs table. Under it, a fold lists the leader and two cars on each side of the player's after the latest leg kept. The whole field is in the API and the command.
 
 The save has no times of the field after a weekend's last stage, so that leg gets no place of this kind. A place typed for the rally stays as typed.
+
+## D80. Weather and time of day from the save (2026-12-24)
+
+Air temperature was a run's only record of its conditions (D75). AC Rally's save has a settings part for practice, for time attack and for a rally weekend. Each has a block of 42 bytes: a weather type, a start time in seconds after midnight, wetness, snow and grip at the start, a time speed, a switch for random weather and a seed. A weekend's part has one more such block for each stage of its calendar.
+
+The game writes a mode's block at START, before its stage loads. After the stage it writes the result and leaves that block as it was. In kept saves of one evening, each START write was followed by its result's write in that way, for practice, time attack and three weekend stages.
+
+A next START of that mode draws its block again, with a new seed, and a save has results from long before. So the importer gives a result its block only where the save read before had an equal block and the result's stage started after that save was written. A result that is in the save at the importer's first read gets none. A result that arrives together with a block drawn again gets none.
+
+The START of a weekend's stage makes that stage's calendar block the weekend's own, seed included. A weekend's result gets that block only where the calendar has it for that result's stage and for no other. A stage driven twice in one weekend has a block for each leg, each with its own seed.
+
+A result names its mode by its key. An event's results have that event's name as their key, and the save has no settings for an event, so those runs get none. A single stage leaves no result, and neither does a run that was not finished.
+
+Weather types are named in the order of the game's own list, from clear to blizzard. Only clear is confirmed by a second text of the save, its best-time table. Where a block says that the game drew its weather by itself, the page says random weather and names no type, since what the type field then means is not known. A second weather type and a switch after it are not read: what they mean is not settled.
+
+A run keeps its block's values as JSON in `runs.weather`. The page shows type and time with a run's conditions, and `pace-notes runs` has them in a column. Wetness, snow, grip and time speed are in the API only. An empty field is filled and nothing else, so what a run has stays.
