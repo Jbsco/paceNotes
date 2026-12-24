@@ -371,7 +371,7 @@ The follower now marks each incident it counts with its stage clock, its kind an
 
 An incident's stretch starts where the car fell below 85 % of the usual speed before it, and ends where the car is back at 90 % of it, at most 500 m or 60 s after.
 
-Its cost is the time the run took through that stretch less the usual time. Usual speed and time come from the fastest other finished run of that stage in that car with a trace, followed along its path, as All runs does. Without such a run they come from the run's median speed 200 m to 30 m before the incident. Incidents whose stretches meet count once.
+Its cost is the time the run took through that stretch less the usual time. Usual speed and time come from the fastest other finished run of that stage in that car with a trace, followed along its path, as All runs does. Without such a run they come from the run's median speed 200 m to 30 m before the incident. Incidents whose stretches meet count once. A roll or a spin can be marked while the car is still at speed, and then has no stretch of its own. It counts with a next incident within 100 m.
 
 We chose a reference run over a run's own speed where one exists, because a run's speed before an incident says nothing of the corner after it. On two runs of one stage, one clean and one with a roll and an off, the gap between them stepped by 4.8 s at the roll and 17.8 s at the off. The stretches found the same figures, and moving both shares by 0.05 changed them by under 0.6 s. The run's own speed gave 6.8 s and 13.9 s.
 
