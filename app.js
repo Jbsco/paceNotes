@@ -145,6 +145,7 @@ const UNITS = { metric: { per: 1, far: "km", fast: "km/h", step: 50 }, imperial:
 const unit = () => UNITS[ui.units];
 const far = (metres, digits) => (metres / 1000 * unit().per).toFixed(digits);
 const fmtFar = (metres, digits) => far(metres, digits) + " " + unit().far;
+const farStep = (x) => [1, 2, 5, 10].find((n) => x(n * 1000 / unit().per) - x(0) >= 36) || 20;
 const fmtAir = (c) => (ui.units === "imperial" ? Math.round(c * 1.8 + 32) + "\u00a0\u00b0F" : c.toFixed(1) + "\u00a0\u00b0C").replace("-", "\u2212");
 const fmtShort = (metres) => (ui.units === "imperial" ? Math.round(metres * 3.281) + " ft" : Math.round(metres) + " m");
 const fmtFast = (kmh) => Math.round(kmh * unit().per) + " " + unit().fast;
@@ -1071,10 +1072,14 @@ async function renderTrace(set) {
   }
   svg.append(line(rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--series-1)", 2));
   if (lost) {
-    lost.items.forEach((item) => {
-      const at = x(item.metres);
+    const ends = [];
+    [...lost.items].sort((a, b) => a.metres - b.metres).forEach((item) => {
+      const at = x(item.metres), text = kindsText(item) + ", " + item.seconds.toFixed(1) + " s", wide = 6.2 * text.length + 8;
+      const left = Math.min(at + 4, width - m.r - wide), free = ends.findIndex((end) => end <= left);
+      const row = free >= 0 ? free : ends.length < 6 ? ends.length : ends.indexOf(Math.min(...ends));
+      ends[row] = left + wide;
       svg.append(s("line", { x1: at, x2: at, y1: b0.y0, y2: b0.y1, stroke: "var(--text-primary)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
-        s("text", { class: "ink", x: Math.min(at + 4, width - m.r - 86), y: b0.y0 + 10, text: kindsText(item) + ", " + item.seconds.toFixed(1) + " s" }));
+        s("text", { class: "ink", x: left, y: b0.y0 + 10 + 13 * row, text }));
     });
   }
   const b1 = band(1), mid = (b1.y0 + b1.y1) / 2, half = (b1.y1 - b1.y0) / 2;
@@ -1102,7 +1107,7 @@ async function renderTrace(set) {
       s("text", { x: m.l - 6, y: b4.y1, "text-anchor": "end", text: "\u2212" + reach.toFixed(reach < 10 ? 1 : 0) }),
       line(rows.map((r, i) => [x(r[0]), gaps[i]]).filter((p) => p[1] != null).map((p) => [p[0], yGap(p[1])]), "var(--series-1)", 2));
   }
-  for (let mark = 0; mark * 1000 / unit().per <= end; mark += end > 12000 ? 2 : 1) {
+  for (let mark = 0; mark * 1000 / unit().per <= end; mark += farStep(x)) {
     svg.append(s("text", { x: x(mark * 1000 / unit().per), y: height - 2, "text-anchor": mark ? "middle" : "start",
       text: mark + (mark ? "" : " " + unit().far) }));
   }
@@ -1260,7 +1265,7 @@ async function renderAllRuns(box, run, modes, turn) {
     });
     svg.append(s("line", { x1: m.l, x2: width - m.r, y1: b2.y1, y2: b2.y1, stroke: "var(--edge)" }));
   }
-  for (let mark = 0; mark * 1000 / unit().per <= end; mark++) {
+  for (let mark = 0; mark * 1000 / unit().per <= end; mark += farStep(x)) {
     svg.append(s("text", { x: x(mark * 1000 / unit().per), y: height - 6, "text-anchor": mark ? "middle" : "start",
       text: mark + (mark ? "" : " " + unit().far) }));
   }
