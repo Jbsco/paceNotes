@@ -317,6 +317,7 @@ def cmd_runs(args):
             ("TIME", lambda r: pace_notes.format_ms(r["time_ms"]) if r["finished"] else "dnf"),
             ("POS", lambda r: r["position"] or "-"),
             ("OFF/SPIN/ROLL/HIT", lambda r: "/".join("-" if r.get(k) is None else str(r[k]) for k in pace_notes.COUNTS)),
+            ("WEATHER", lambda r: pace_notes.weather_text(r.get("weather")) or "-"),
             ("AIR C", lambda r: "-" if r.get("air_c") is None else "%.1f" % r["air_c"]),
             ("BY", lambda r: r["who"] or "-")])
     show(args, doc, text)

@@ -131,6 +131,8 @@ def stamp(day, hour, minute=0):
 FIRST = ("Ada", "Bo", "Cy", "Di", "Eli", "Fen")
 LAST = ("Marsh", "Holt", "Vance", "Quill", "Stone")
 RIVALS = ("Lancia Fulvia HF", "Alfa Romeo GTA 1300 Junior", "Mini Cooper S 1275")
+SKIES = ("clear", "light clouds", "clear", "heavy clouds", "light rain", "clear", "heavy fog")
+HOURS = (9, 15, 18, 8)
 
 
 def field(car, legs, size):
@@ -241,7 +243,12 @@ def build(path, now=None, seed=1977):
             clock += (run["time_ms"] or 150000) / 1000 + rng.randrange(120, 420)
             run["at"] = clock
             if run["game"] == "acr":
-                run["air_c"] = round(4.0 + 9.0 * math.sin(sitting["day"].toordinal() * 0.7), 1)
+                day = sitting["day"].toordinal()
+                run["air_c"] = round(4.0 + 9.0 * math.sin(day * 0.7), 1)
+                if run["finished"] and day % 4 != 3:
+                    sky = "light snow" if run["air_c"] < -4 else SKIES[day % len(SKIES)]
+                    run["weather"] = json.dumps({"type": sky, "random": False, "time_s": HOURS[day // 4 % len(HOURS)] * 3600,
+                                                 "wet": 0.2 if "rain" in sky else 0.0, "snow": 0.0, "grip": 4, "time_speed": 1})
             run["id"] = insert("runs", **run)
         seconds = max(sitting["minutes"] * 60, clock - sitting["start"] + 300) if sitting["runs"] else sitting["minutes"] * 60
         if sitting is tonight:

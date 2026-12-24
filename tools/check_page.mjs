@@ -63,8 +63,10 @@ try {
   await page.resize(1600);
   await page.until("innerWidth === 1600");
   await sleep(300);
-  const air = await read(`[...document.querySelectorAll("#runs tr:not(.under) td")].map((el) => el.textContent).filter((text) => text.startsWith("air "))`);
-  check("runs show air temperature at their start", air.length > 3 && air.every((text) => /^air \u2212?\d+\.\d \u00b0C$/.test(text)), air.slice(0, 3));
+  const air = await read(`[...document.querySelectorAll("#runs tr:not(.under) td")].map((el) => el.textContent).filter((text) => /(^|, )air\\s/.test(text))`);
+  check("runs show air temperature at their start", air.length > 3 && air.every((text) => /(^|, )air\s\u2212?\d+\.\d\s\u00b0C$/.test(text)), air.slice(0, 3));
+  const skies = air.filter((text) => /^[a-z ]+\s\d\d:\d\d, air\s/.test(text));
+  check("runs show weather and time of day from the save", skies.length > 3 && skies.length < air.length, skies.slice(0, 3));
   const fills = await read(`(() => {
     const step = (title) => [...document.querySelectorAll("#plan li")].find((el) => (el.querySelector("h3") || {}).textContent?.startsWith(title));
     const look = (li) => li && { which: li.querySelector("p.which").textContent,
