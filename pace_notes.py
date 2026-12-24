@@ -1499,7 +1499,7 @@ class Panel:
         ref = self.store.one("SELECT runs.id, runs.at, runs.time_ms FROM runs JOIN traces ON traces.run = runs.id WHERE runs.stage = ? "
                              "AND runs.car = ? AND runs.finished = 1 AND runs.id != ? ORDER BY runs.time_ms, runs.at LIMIT 1",
                              (run["stage"], run["car"], run["id"]))
-        key = [ref and ref["id"], len(marks)]
+        key = [ref and ref["id"], marks]
         if run["id"] in self.costed and self.costed[run["id"]][0] == key:
             return self.costed[run["id"]][1]
         saved = json.loads(kept["costs"]) if kept["costs"] else None

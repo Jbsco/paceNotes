@@ -742,6 +742,8 @@ class Records(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.panel.paths["database"] = os.path.join(folder.name, "pace-notes.db")
+        self.panel.store.write("UPDATE traces SET incidents = ? WHERE run = ?", (json.dumps([[35.0, "roll", 500.0]]), slow))
+        self.assertEqual(self.panel.trace(slow)["incidents"]["items"][0]["kinds"], ["roll"], "marks counted again are costed again")
         made = []
         for n, (time_ms, marks) in enumerate(((75000, []), (80000, []), (85000, [[35.0, "off", 500.0]]), (90000, []))):
             made.append(self.panel.record("acr", dict(self.ended(time_ms=time_ms, start=self.start - 90 * 86400 + 900 * n),

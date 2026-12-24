@@ -467,7 +467,7 @@ A new run names only a step of runs, so an active step of seat time with no car 
 
 Each page state used to ask every traced run for the seconds its incidents cost, and that unpacked every trace and kept it in memory for good. An unpacked trace takes about 520 kB. With 1,014 traced runs, made by copying the sample's, the service held 598 MB, and its first state after a start took 4.1 s.
 
-Now only traces with incident marks are costed, found by their `incidents` column. Each result is kept in `traces.costs` with the reference run and the number of marks it was worked out for, and is worked out again only when either changes. Writing it raises no revision, since nothing a person sees changed. The latest 48 unpacked traces stay in memory, and All runs keeps its aligned traces for the latest 4 stages and cars.
+Now only traces with incident marks are costed, found by their `incidents` column. Each result is kept in `traces.costs` with the reference run and the marks it was worked out for, and is worked out again only when either changes. Writing it raises no revision, since nothing a person sees changed. The latest 48 unpacked traces stay in memory, and All runs keeps its aligned traces for the latest 4 stages and cars.
 
 With the same 1,014 runs the service keeps 40 MB in use. A state takes 0.03 s, also right after a start. The first state after this change costs every marked run once, which took 14 s for about 120 of them under Python's memory tracer, and is then never repeated.
 
