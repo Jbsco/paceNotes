@@ -130,6 +130,8 @@ Such a run also gets the air temperature at its start, shown with its conditions
 
 The game's save has both for practice, time attack and each stage of a rally weekend. A finished run of those gets its weather type and the time of day its stage started at, as in `clear 09:00`. The game writes them at START, and the next START of that mode writes over them. So a result gets them only where the panel was running as its stage ended. An event's result gets none, since the save has no weather for an event.
 
+A finished run also gets the length of its stage: the game's distance along the stage at the finish, less that at the start of its clock. A stage with no length takes it from its confirmed runs. `pace-notes stages` and the heading of Stage progress show it. The live strip then shows the share of that stage driven, and a run left early says how far it got of the whole stage.
+
 A run's Counts button, or `pace-notes run counts`, sets counts by hand, and telemetry never changes counts that a person gave.
 
 Telemetry also marks where each of them happened, and the trace gives the seconds each one cost. That is the time the run took from where it slowed for an incident to where it was back at speed, less the time the fastest other run of that stage in that car took over the same stretch. Without such a run, the estimate uses the speed before the incident, which is rougher. The trace shades and labels each stretch, the stage chart marks each run's time without its incidents, and `pace-notes run incidents` prints the costs.
@@ -152,7 +154,7 @@ Runs with split times, from Assetto Corsa Rally's save or DiRT Rally 2.0's telem
 
 A section at the top of the page looks back at the latest sitting. Each run is set against the best run before it on that stage in that car, with throttle and brake figures and time lost or gained for each 500 m stretch. `pace-notes lookback` prints it.
 
-While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where a game gives its length. Each value is range checked, and a reading out of range shows as received but not decoded.
+While a game sends telemetry, a live strip at the top of the page shows gear, speed, engine speed, pedals and stage clock, and progress through the stage where its length is known. Each value is range checked, and a reading out of range shows as received but not decoded.
 
 The service sends each reading as it arrives, and the strip draws each frame of the display at a value interpolated between the two readings around it. A 144 Hz display then moves on every frame, from a game that sends 100 readings a second.
 
