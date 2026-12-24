@@ -18,6 +18,7 @@ RESET_KMH, RESET_M, RESET_DEG, RESET_S = 0.5, 2.0, 20.0, 1.0
 BLANK_S = 60.0
 HIT_G, HIT_KMH, HIT_S, HIT_BEFORE_S, DRIVEN_ON_M = 10.0, 15.0, 0.5, 0.1, 50.0
 WORSE = ("hit", "spin", "roll")
+LENGTH_M, LENGTH_OFF = 500.0, 0.1
 
 
 class Follower:
@@ -38,12 +39,12 @@ class Follower:
         self.run = {"start": now - clock, "clock": clock, "changed": now, "alive_since": now, "paused": False,
                     "packet": reading.get("packet"),
                     "pauses": 0, "paused_s": 0.0, "stops": 0, "stopped_since": None, "top_kmh": 0.0,
-                    "origin": reading.get("distance"), "origin_xyz": reading.get("position"),
+                    "origin": reading.get("distance"), "origin_xyz": reading.get("position"), "joined": clock,
                     "metres": 0.0, "last_xyz": reading.get("position"), "trace": [], "next_m": 0.0,
                     "offs": 0, "spins": 0, "rolls": 0, "hits": 0, "watched": False, "tilted": False,
                     "jolted": False, "jolts": [], "recent": [], "aids": set(),
                     "spinning": False, "last_incident": -APART_S, "incidents": [], "crash": None, "before": None,
-                    "names": reading.get("names"), "air_c": reading.get("air_c")}
+                    "names": reading.get("names"), "air_c": reading.get("air_c"), "far": None}
 
     def close(self, finished):
         run, self.run = self.run, None
@@ -57,7 +58,20 @@ class Follower:
         return {"finished": finished, "start": run["start"], "time_ms": int(round(run["clock"] * 1000)),
                 "metres": length, "pauses": run["pauses"], "stops": run["stops"], "top_kmh": run["top_kmh"],
                 "trace": run["trace"], "names": run.get("names"), "lap": run.get("lap"),
+                "length_m": self.length(run) if finished else None,
                 "air_c": None if run["air_c"] is None else round(run["air_c"], 2), **counts}
+
+    def length(self, run):
+        """Stage length in metres: the game's distance at the finish less the one at the start of its clock, or None.
+
+        A lap has none, since a circuit's distance starts again on the way. Nor has a run of under 500 m, a run
+        joined after its first second, or one whose length is over a tenth away from the distance driven.
+        """
+        if self.by_distance or run.get("lap") or run["joined"] >= 1.0 or run["origin"] is None or run["far"] is None:
+            return None
+        length = run["far"] - run["origin"]
+        near = abs(length - run["metres"]) <= LENGTH_OFF * run["metres"]
+        return round(length, 1) if near and length >= LENGTH_M else None
 
     def expire(self, now, quiet_s):
         """Ends an open run as not finished when no reading came for quiet_s seconds."""
@@ -223,6 +237,8 @@ class Follower:
         elif reading.get("distance") is not None and run["origin"] is not None:
             run["metres"] = max(run["metres"], reading["distance"] - run["origin"])
         run["last_xyz"] = position
+        if reading.get("distance") is not None:
+            run["far"] = reading["distance"]
         if speed < STOP_KMH:
             if run["stopped_since"] is None:
                 run["stopped_since"] = now

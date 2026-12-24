@@ -57,6 +57,30 @@ class Followers(unittest.TestCase):
         now, clock, x, ended = drive(f, now + 1, 0.0, 2)
         self.assertIsNotNone(f.run)
 
+    def test_finished_run_has_stage_length_by_the_game_s_distance(self):
+        def lap(seconds=60, start=200.0, clock=0.0, finish=True, bias=0.0, **more):
+            f = recorder.Follower()
+            now, clock, x, _ = drive(f, 1000.0, clock, seconds, x=start)
+            if more:
+                f.run.update(more)
+            if bias:
+                f.feed(now + 0.05, dict(reading(clock + 0.05, x=x + 1.0), distance=x + bias))
+                clock += 0.05
+            if not finish:
+                return f.close(False)
+            return drive(f, now + 0.05, clock, 3, x=x, running=False)[3][0]
+        run = lap()
+        self.assertTrue(run["finished"])
+        self.assertAlmostEqual(run["length_m"], 1000.0, delta=1.0)
+        self.assertAlmostEqual(lap(bias=60.0)["length_m"], 1059.0, delta=2.0, msg="distance at the finish, not the metres driven")
+        self.assertIsNone(lap(finish=False)["length_m"], "a run left early")
+        self.assertIsNone(lap(seconds=20)["length_m"], "under 500 m")
+        self.assertIsNone(lap(clock=30.0)["length_m"], "joined on the way")
+        self.assertIsNone(lap(lap=2)["length_m"], "a lap of a circuit")
+        self.assertIsNone(lap(bias=-990.0)["length_m"], "a distance that started again on the way")
+        self.assertIsNone(lap(bias=400.0)["length_m"], "over a tenth away from the driven path")
+        self.assertIsNone(lap(origin=None)["length_m"], "a game that gives no distance at the start")
+
     def test_names_seen_during_run_are_kept(self):
         f = recorder.Follower()
         now, clock, x, _ = drive(f, 1000.0, 0.0, 5)
@@ -647,6 +671,46 @@ class Records(unittest.TestCase):
         self.assertIsNone(self.panel.row("runs", bare)["air_c"])
         self.panel.record("acr", dict(self.ended(time_ms=330000, start=self.start + 20000), air_c=-4.77))
         self.assertEqual(self.panel.row("runs", bare)["air_c"], -4.77, "a capture read back fills it")
+
+    def test_stage_takes_its_length_from_confirmed_runs(self):
+        code, car = "WelesS3HafrenNorthCut2Forward", "MiniCooperS1275"
+        choice = fstring(code) + fstring(car) + b"\0" * 9
+        self.write(choice)
+        place = {"names": (None, "Wales Banc Gwyn")}
+        ident = self.panel.record("acr", dict(self.ended(), length_m=5424.6, **place))
+        stage = self.panel.row("runs", ident)["stage"]
+        self.assertIsNone(self.panel.row("stages", stage)["km"], "a stage named by the save's last choice alone gets no length")
+        self.assertIsNone(self.panel.stage_metres("acr", "Wales Banc Gwyn"))
+        self.write(choice + record(code, car, [100.935, 181.474, 251.257], self.start))
+        self.panel.importer.tick(time.time())
+        self.assertEqual(self.panel.row("stages", stage)["km"], 5.425)
+        self.assertEqual(self.panel.stage_metres("acr", "Wales Banc Gwyn"), 5425.0)
+        self.assertIsNone(self.panel.stage_metres("acr", "Wales Ospreys"), "a place with no run")
+        self.panel.record("acr", dict(self.ended(time_ms=250000, start=self.start + 4000), length_m=5600.0, **place))
+        self.assertEqual(self.panel.row("stages", stage)["km"], 5.425, "a length once there stays")
+        left = self.panel.row("runs", self.panel.record("acr", dict(self.ended(finished=False, time_ms=100000,
+                                                                                start=self.start + 8000), metres=2100.0, **place)))
+        self.assertEqual(left["stage"], stage)
+        self.assertIn("after 2.1 km of 5.4 km.", left["note"])
+
+    def test_run_of_telemetry_measures_a_stage_that_the_save_named_first(self):
+        self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))
+        self.panel.importer.tick(time.time())
+        run = self.panel.row("runs", self.panel.record("acr", dict(self.ended(), length_m=5424.6, names=(None, "Wales Banc Gwyn"))))
+        self.assertEqual((run["source"], self.panel.row("stages", run["stage"])["km"]), ("save", 5.425))
+        other = self.panel.store.insert("stages", {"game": "acr", "name": "Hafren North (cut 2, reverse)", "km": 5.4,
+                                                   "who": "t", "created": 1.0})
+        self.assertEqual(self.panel.stage_metres("acr", "Wales Banc Gwyn"), 5425.0)
+        self.panel.store.insert("runs", {"at": self.start + 9000, "game": "acr", "car": run["car"], "stage": other, "time_ms": 260000,
+                                         "finished": 1, "place": "Wales Banc Gwyn", "who": "t", "created": 1.0})
+        self.assertIsNone(self.panel.stage_metres("acr", "Wales Banc Gwyn"), "a place that confirmed runs put on two stages")
+
+    def test_capture_read_back_gives_length_to_a_run_that_has_none(self):
+        run = self.panel.record("acr", self.ended())
+        self.panel.record("acr", dict(self.ended(), length_m=5424.6), "acr-1.pncap.gz")
+        self.assertEqual(self.panel.row("runs", run)["length_m"], 5424.6)
+        self.panel.record("acr", dict(self.ended(), length_m=5000.0), "acr-1.pncap.gz")
+        self.assertEqual(self.panel.row("runs", run)["length_m"], 5424.6, "a length once there stays")
 
     def test_trace_joins_run_from_save(self):
         self.write(record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.935, 181.474, 251.257], self.start))

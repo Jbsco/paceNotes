@@ -384,7 +384,7 @@ class Store:
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
                                     ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("runs", "place", "TEXT"),
                                     ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER"), ("runs", "air_c", "REAL"),
-                                    ("runs", "weather", "TEXT"),
+                                    ("runs", "weather", "TEXT"), ("runs", "length_m", "REAL"),
                                     ("runs", "own_setup", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
@@ -1299,6 +1299,8 @@ class Panel:
                     store.write("UPDATE runs SET %s = ? WHERE id = ? AND %s IS NULL" % (key, key), (ended[key], run))
             if ended.get("air_c") is not None:
                 store.write("UPDATE runs SET air_c = ? WHERE id = ? AND air_c IS NULL", (ended["air_c"], run))
+            if ended.get("length_m"):
+                store.write("UPDATE runs SET length_m = ? WHERE id = ? AND length_m IS NULL", (ended["length_m"], run))
         else:
             chosen = None
             if self.importer and not capture:
@@ -1330,8 +1332,9 @@ class Panel:
                     self.importer.named("cars", game, "UnknownCar", "Unknown car", {})
                 stage = self.stage_unnamed(game, ended, names[1]) or (self.place_stage(game, names[1]) if names[1] else
                                                                       self.importer.named("stages", game, "UnknownStage", "Unknown stage", {}))
-            notes = ["" if ended["finished"] else "Left the stage at %s after %.1f km." % (
-                format_ms(ended["time_ms"]), ended["metres"] / 1000),
+            whole = (store.one("SELECT km FROM stages WHERE id = ?", (stage,)) or {"km": None})["km"]
+            notes = ["" if ended["finished"] else "Left the stage at %s after %.1f km%s." % (
+                format_ms(ended["time_ms"]), ended["metres"] / 1000, " of %.1f km" % whole if whole else ""),
                 "Penalty of %.1f s. The game shows %s." % (ended["penalty_ms"] / 1000, format_ms(ended["shown_ms"]))
                 if ended.get("penalty_ms") else "",
                 "Lap %d." % ended["lap"] if ended.get("lap") else "",
@@ -1342,6 +1345,7 @@ class Panel:
                 "penalty_ms": ended.get("penalty_ms") or None,
                 "offs": ended.get("offs"), "spins": ended.get("spins"), "rolls": ended.get("rolls"), "hits": ended.get("hits"),
                 "abs": ended.get("abs"), "tcs": ended.get("tcs"), "gears": ended.get("gears"), "air_c": ended.get("air_c"),
+                "length_m": ended.get("length_m"),
                 "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry",
                 "place": names[1],
                 "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
@@ -1356,6 +1360,7 @@ class Panel:
             self.traced.pop(run, None)
             self.slid.pop(run, None)
         self.settle_places(game)
+        self.measure_stages(game)
         return run
 
     def car_named(self, game, name):
@@ -1417,6 +1422,22 @@ class Panel:
         """Stages of runs at a place that a save record confirmed or a person entered."""
         return {row["stage"] for row in self.store.rows("SELECT DISTINCT stage FROM runs WHERE game = ? AND place = ? AND "
                                                         + CONFIRMED, (game, place))}
+
+    def measure_stages(self, game):
+        """Gives each stage without a length the median one of its finished runs that a save record confirmed or a person entered."""
+        found = {}
+        for row in self.store.rows("SELECT stage, length_m FROM runs WHERE game = ? AND finished = 1 AND length_m IS NOT NULL AND "
+                                   "stage IN (SELECT id FROM stages WHERE km IS NULL) AND " + CONFIRMED, (game,)):
+            found.setdefault(row["stage"], []).append(row["length_m"])
+        for stage, lengths in found.items():
+            self.store.write("UPDATE stages SET km = ? WHERE id = ? AND km IS NULL",
+                             (round(statistics.median(lengths) / 1000, 3), stage))
+
+    def stage_metres(self, game, place):
+        """Length in metres of the one stage confirmed at a place named in telemetry, or None."""
+        known = self.place_stages(game, place)
+        row = self.store.one("SELECT km FROM stages WHERE id = ?", (known.pop(),)) if len(known) == 1 else None
+        return row["km"] * 1000 if row and row["km"] else None
 
     def stage_places(self, game, stage):
         """Places of runs on a stage that a save record confirmed or a person entered."""
