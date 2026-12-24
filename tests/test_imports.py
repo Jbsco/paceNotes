@@ -38,6 +38,29 @@ def circuit(stage, car, laps, when, event=None):
 
 
 LAPS = [([23.283, 44.251, 60.898], 0.0), ([27.893, 48.085, 64.711], 12.932), ([22.464, 42.085, 58.715], 0.0)]
+PRACTICE, ATTACK, WEEKEND = ("RaceEventRaceSettingsFreePracticeComponent", "RaceEventRaceSettingsTimeAttackComponent",
+                             "RaceEventRaceSettingsRallyWeekendComponent")
+
+
+def block(kind=0, hour=9.0, seed=1, random=0, wet=0.0, snow=0.0, grip=4, speed=1):
+    """The 42 bytes a save keeps for one stage's weather and start time."""
+    return (struct.pack("<BfI", kind, 0.5, random) + struct.pack("<BfI", 0, 0.25, 0) + bytes([1, 2]) + bytes(4)
+            + struct.pack("<fiffBB", hour * 3600.0, seed, wet, snow, speed, grip))
+
+
+def settings(part, first, stages=(), name="WalesWeekendShort"):
+    """A mode's settings part: its block, and for a weekend a calendar with a set block and a reset block per stage."""
+    body = bytes(21) + first + bytes(30)
+    if stages:
+        body += fstring(name) + struct.pack("<i", len(stages))
+        for stage, one in stages:
+            body += struct.pack("<i", 0) + fstring(stage) + one + block(seed=99) + fstring("NoZone")
+        body += bytes(24)
+    return fstring(part) + struct.pack("<i", len(body)) + body
+
+
+def results(key, *records):
+    return fstring(key) + struct.pack("<i", len(records)) + b"".join(records)
 
 
 class Texts(unittest.TestCase):
@@ -62,6 +85,13 @@ class Names(unittest.TestCase):
         for code, name in (("Fiat131Abarth", "Fiat 131 Abarth"), ("MiniCooperS1275", "Mini Cooper S1275"),
                            ("SubaruImprezaS3", "Subaru Impreza S3"), ("LanciaRally037Evo2", "Lancia Rally 037 Evo 2")):
             self.assertEqual(imports.words(code), name)
+
+    def test_weather_text(self):
+        kept = {"type": "light rain", "random": False, "time_s": 55800, "wet": 0.2, "snow": 0.0, "grip": 2, "time_speed": 1}
+        self.assertEqual(pace_notes.weather_text(json.dumps(kept)), "light rain 15:30")
+        self.assertEqual(pace_notes.weather_text(json.dumps(dict(kept, random=True))), "random weather 15:30",
+                         "a type the game drew by itself is not named")
+        self.assertEqual([pace_notes.weather_text(text) for text in (None, "", "{", "[]", '{"type": "clear"}')], [""] * 5)
 
     def test_stage_names(self):
         self.assertEqual(imports.stage_name("WelesS3HafrenNorthFullForward"), ("Hafren North (full, forward)", "Wales"))
@@ -113,6 +143,43 @@ class Saves(unittest.TestCase):
                 + fstring("DefaultRally") + struct.pack("<i", 1) + third)
         self.assertEqual([r["event"] for r in imports.acr_records(blob)], ["Saverne_Full_F", "Saverne_Full_F", None, None, None],
                          "an event names as many results as it counts, and a mode of the game names none")
+
+    def test_record_has_the_key_of_its_results_as_its_mode(self):
+        when = 1797400000.0
+        blob = (results("DefaultFreePractice", record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.0, 251.257], when),
+                        record("WelesS3HafrenNorthCut2Forward", "MiniCooperS1275", [100.0, 250.0], when + 600))
+                + results("Saverne_Full_F", record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 339.82], when + 900))
+                + b"gap" + record("AlsaceS4SaverneFullForward", "Peugeot208Rally4", [120.0, 329.588], when + 1200))
+        self.assertEqual([(r["mode"], r["event"]) for r in imports.acr_records(blob)],
+                         [("DefaultFreePractice", None), ("DefaultFreePractice", None), ("Saverne_Full_F", "Saverne_Full_F"),
+                          (None, None)])
+
+    def test_settings_give_weather_and_start_time_of_each_mode(self):
+        stages = [("WelesS3HafrenNorthFullForward", block(hour=8.0, seed=5)),
+                  ("WelesS4HafrenSouthFullForward", block(kind=5, hour=15.5, seed=6, wet=0.2, grip=2))]
+        blob = (b"junk" + settings(PRACTICE, block(kind=4, hour=9.0, seed=2)) + settings(WEEKEND, block(hour=8.0, seed=5), stages)
+                + settings(ATTACK, block(kind=10, hour=18.0, seed=3, random=1, speed=0)) + b"tail")
+        found = imports.acr_settings(blob)
+        self.assertEqual(found["DefaultFreePractice"], {"next": {
+            "type": "heavy fog", "random": False, "time_s": 32400, "wet": 0.0, "snow": 0.0, "grip": 4, "time_speed": 1,
+            "seed": 2}, "stages": []})
+        self.assertEqual((found["DefaultTimeAttack"]["next"]["type"], found["DefaultTimeAttack"]["next"]["random"],
+                          found["DefaultTimeAttack"]["next"]["time_speed"]), ("blizzard", True, 0))
+        self.assertEqual([(stage, one["type"], one["time_s"], one["wet"], one["grip"], one["seed"])
+                          for stage, one in found["DefaultRally"]["stages"]],
+                         [("WelesS3HafrenNorthFullForward", "clear", 28800, 0.0, 4, 5),
+                          ("WelesS4HafrenSouthFullForward", "light rain", 55800, 0.2, 2, 6)])
+
+    def test_settings_with_a_value_the_game_does_not_write_are_left_out(self):
+        for name, bad in (("a weather type past the last", block(kind=11)), ("a start time past midnight", block(hour=24.0)),
+                          ("a start time that is no number", block(hour=float("nan"))), ("a grip level past the best", block(grip=5)),
+                          ("wetness over one", block(wet=1.5))):
+            self.assertEqual(imports.acr_settings(settings(PRACTICE, bad)), {}, name)
+        self.assertEqual(imports.acr_settings(settings(PRACTICE, block())[:-40]), {}, "a part cut short")
+        self.assertEqual(imports.acr_settings(settings(PRACTICE, block()) + settings(PRACTICE, block())), {}, "a part found twice")
+        stages = [("WelesS3HafrenNorthFullForward", block()), ("WelesS4HafrenSouthFullForward", block(kind=200))]
+        self.assertEqual(imports.acr_settings(settings(WEEKEND, block(), stages))["DefaultRally"]["stages"], [],
+                         "a calendar with a stage that does not read gives no stage")
 
     def test_record_keeps_its_penalty(self):
         when = 1797400000.0
@@ -195,6 +262,95 @@ class Importer(unittest.TestCase):
         self.importer.tick(time.time())
         self.assertEqual(sorted(run["penalty_ms"] for run in self.panel.listing("runs", {}) if run["time_ms"] in runs),
                          [4000, 43000], "runs logged before the panel read penalties get them")
+
+    def read(self, written, *parts):
+        """Has the importer read a save of these parts that the game wrote at a time."""
+        with open(self.save, "wb") as fh:
+            fh.write(b"head" + b"".join(parts))
+        os.utime(self.save, (written, written))
+        self.importer.saves(time.time())
+        return {run["time_ms"]: pace_notes.weather_text(run["weather"]) for run in self.panel.listing("runs", {})}
+
+    def test_result_gets_weather_and_start_time_of_its_mode(self):
+        when, stage, car = 1797400000.0, "WelesS3HafrenNorthCut2Forward", "MiniCooperS1275"
+        first, second, third, fourth = (record(stage, car, [100.0, total], when + 1000 * k)
+                                        for k, total in enumerate((251.257, 250.0, 249.0, 247.0)))
+        fog, rain = settings(PRACTICE, block(kind=4, hour=9.0, seed=2)), settings(PRACTICE, block(kind=6, hour=18.0, seed=3))
+        clear = settings(ATTACK, block(hour=15.0, seed=7, speed=0))
+        self.assertEqual(self.read(when + 300, fog, clear, results("DefaultFreePractice", first)), {251257: ""},
+                         "a result already there at the first read has no block known to be its own")
+        self.assertEqual(self.read(when + 980, fog, clear, results("DefaultFreePractice", first)), {251257: ""})
+        seen = self.read(when + 1300, fog, clear, results("DefaultFreePractice", first, second))
+        self.assertEqual(seen[250000], "heavy fog 09:00", "started after the save read before, whose block was equal")
+        attack = record(stage, car, [100.0, 248.0], when + 2500)
+        seen = self.read(when + 2800, rain, clear, results("DefaultFreePractice", first, second, third),
+                         results("DefaultTimeAttack", attack))
+        self.assertEqual((seen[249000], seen[250000], seen[248000]), ("", "heavy fog 09:00", "clear 15:00"),
+                         "a block drawn again since the read before is not that result's")
+        event = record(stage, car, [100.0, 246.0], when + 3100)
+        seen = self.read(when + 3400, rain, clear, results("DefaultFreePractice", first, second, third, fourth),
+                         results("DefaultTimeAttack", attack), results("FWD_Event_1", event))
+        self.assertEqual((seen[247000], seen[249000], seen[246000]), ("heavy rain 18:00", "", ""),
+                         "an event's result has no block")
+        stored = json.loads(self.panel.store.one("SELECT weather FROM runs WHERE time_ms = 247000")["weather"])
+        self.assertEqual(stored, {"type": "heavy rain", "random": False, "time_s": 64800, "wet": 0.0, "snow": 0.0, "grip": 4,
+                                  "time_speed": 1})
+
+    def test_result_from_before_the_read_before_gets_no_weather(self):
+        when, stage, car = 1797400000.0, "WelesS3HafrenNorthCut2Forward", "MiniCooperS1275"
+        fog = settings(PRACTICE, block(kind=4, hour=9.0, seed=2))
+        old, new = record(stage, car, [100.0, 251.257], when), record(stage, car, [100.0, 250.0], when + 1000)
+        self.read(when + 980, fog)
+        seen = self.read(when + 1300, fog, results("DefaultFreePractice", old, new))
+        self.assertEqual((seen[251257], seen[250000]), ("", "heavy fog 09:00"),
+                         "a result that the panel lacked, driven before the save read before, is not of this block")
+
+    def test_weekend_result_gets_its_stage_s_block_of_the_calendar(self):
+        when, car = 1797400000.0, "MiniCooperS1275"
+        north, south = "WelesS3HafrenNorthFullForward", "WelesS4HafrenSouthFullForward"
+        old = record(north, car, [100.0, 530.0], when - 86400)
+        legs = [record(north, car, [100.0, 522.566], when + 60), record(south, car, [100.0, 229.184], when + 760),
+                record(north, car, [100.0, 520.0], when + 4060)]
+        stages = [(north, block(hour=8.0, seed=5)), (south, block(kind=5, hour=15.0, seed=6)), (north, block(kind=1, hour=18.0, seed=7))]
+        start = [settings(WEEKEND, one, stages) for _, one in stages]
+        self.read(when, start[0], results("DefaultRally", old))
+        self.assertEqual(self.read(when + 600, start[0], results("DefaultRally", old, legs[0]))[522566], "clear 08:00")
+        self.read(when + 700, start[1], results("DefaultRally", old, legs[0]))
+        self.assertEqual(self.read(when + 1000, start[1], results("DefaultRally", old, *legs[:2]))[229184], "light rain 15:00")
+        self.read(when + 4000, start[2], results("DefaultRally", old, *legs[:2]))
+        seen = self.read(when + 4600, start[2], results("DefaultRally", old, *legs))
+        self.assertEqual((seen[520000], seen[522566], seen[530000]), ("light clouds 18:00", "clear 08:00", ""),
+                         "a stage driven twice in one weekend takes the block of its own leg")
+        again = [(stage, block(hour=10.0, seed=20 + k)) for k, (stage, _) in enumerate(stages)]
+        late = record(north, car, [100.0, 519.0], when + 9000)
+        self.assertEqual(self.read(when + 9600, settings(WEEKEND, again[0][1], again), results("DefaultRally", old, *legs, late))[519000],
+                         "", "a calendar drawn again since the read before gives none")
+
+    def test_weekend_block_that_its_calendar_has_for_another_stage_gives_none(self):
+        when, car = 1797400000.0, "MiniCooperS1275"
+        north, south = "WelesS3HafrenNorthFullForward", "WelesS4HafrenSouthFullForward"
+        stages = [(north, block(hour=8.0, seed=5)), (south, block(kind=5, hour=15.0, seed=6))]
+        part = settings(WEEKEND, stages[1][1], stages)
+        self.read(when, part)
+        seen = self.read(when + 600, part, results("DefaultRally", record(north, car, [100.0, 522.566], when + 60)))
+        self.assertEqual(seen[522566], "", "the weekend's block is the calendar's for another stage than the result's")
+        bare = settings(WEEKEND, block(hour=8.0, seed=5))
+        self.read(when + 700, bare, results("DefaultRally", record(north, car, [100.0, 522.566], when + 60)))
+        seen = self.read(when + 1300, bare, results("DefaultRally", record(north, car, [100.0, 522.566], when + 60),
+                                                    record(south, car, [100.0, 229.184], when + 760)))
+        self.assertEqual(seen[229184], "", "a weekend with no calendar gives none")
+
+    def test_telemetry_run_takes_weather_when_its_result_joins_it(self):
+        when, stage, car = 1797400000.0, "WelesS3HafrenNorthCut2Forward", "MiniCooperS1275"
+        fog = settings(PRACTICE, block(kind=3, hour=9.0, seed=2))
+        self.read(when - 30, fog)
+        run = self.panel.store.insert("runs", {
+            "at": when + 2.0, "game": "acr", "car": self.importer.named("cars", "acr", car, "Mini Cooper S 1275", {}),
+            "stage": self.importer.named("stages", "acr", stage, "Hafren North (cut 2, forward)", {}), "time_ms": 251257,
+            "finished": 1, "source": "telemetry", "who": "telemetry", "created": 1.0})
+        self.read(when + 300, fog, results("DefaultFreePractice", record(stage, car, [100.0, 251.257], when)))
+        row = self.panel.row("runs", run)
+        self.assertEqual((pace_notes.weather_text(row["weather"]), row["ext"][:5]), ("light fog 09:00", "save:"))
 
     def laps_driven(self, stage, times, when):
         car = self.importer.named("cars", "acr", "MiniCooperS1275", "Mini Cooper S 1275", {})
