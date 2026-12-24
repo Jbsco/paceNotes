@@ -145,7 +145,7 @@ const UNITS = { metric: { per: 1, far: "km", fast: "km/h", step: 50 }, imperial:
 const unit = () => UNITS[ui.units];
 const far = (metres, digits) => (metres / 1000 * unit().per).toFixed(digits);
 const fmtFar = (metres, digits) => far(metres, digits) + " " + unit().far;
-const fmtAir = (c) => (ui.units === "imperial" ? Math.round(c * 1.8 + 32) + " \u00b0F" : c.toFixed(1) + " \u00b0C").replace("-", "\u2212");
+const fmtAir = (c) => (ui.units === "imperial" ? Math.round(c * 1.8 + 32) + "\u00a0\u00b0F" : c.toFixed(1) + "\u00a0\u00b0C").replace("-", "\u2212");
 const fmtShort = (metres) => (ui.units === "imperial" ? Math.round(metres * 3.281) + " ft" : Math.round(metres) + " m");
 const fmtFast = (kmh) => Math.round(kmh * unit().per) + " " + unit().fast;
 function seg(el, options, value, pick, small) {
