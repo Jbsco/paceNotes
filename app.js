@@ -665,6 +665,7 @@ function picker(el, options, value, pick) {
   put(el, ...options.map(([key, label]) => h("option", { value: key, selected: key === value, text: label })));
   el.onchange = () => pick(Number(el.value));
 }
+const stageTitle = (stage) => stage.name + (stage.km ? ", " + fmtFar(stage.km * 1000, 2) : "");
 function renderProgress() {
   const runs = ui.doc.runs.filter(inGame), cars = byId("cars"), stages = byId("stages"), box = $("#progress");
   if (!runs.length) {
@@ -687,7 +688,7 @@ function renderProgress() {
     renderCars(box, set, cars, stages.get(ui.stage));
     return;
   }
-  const head = h("h3", { text: stages.get(ui.stage).name + ", " + cars.get(ui.car).name });
+  const head = h("h3", { text: stageTitle(stages.get(ui.stage)) + ", " + cars.get(ui.car).name });
   const done = set.filter((run) => run.finished), ref = [...set].reverse().find((run) => run.ref_ms != null);
   const traced = ui.doc.traced || {}, lostMs = (run) => (run.finished && traced[run.id] && traced[run.id].lost_s ? traced[run.id].lost_s * 1000 : 0);
   renderTrace(set);
@@ -840,7 +841,7 @@ function renderCars(box, set, cars, stage) {
     ui.compare = bests.length > 1 ? bests[1].id : undefined;
   }
   renderTrace(set);
-  put(box, h("h3", { text: stage.name + ", all cars" }), h("div", { class: "wrap" }, table), carSectors(set, cars));
+  put(box, h("h3", { text: stageTitle(stage) + ", all cars" }), h("div", { class: "wrap" }, table), carSectors(set, cars));
   fitTables(box);
 }
 function sectorsOf(runs) {

@@ -656,6 +656,7 @@ class Importer:
             else:
                 self.last_leg(game["id"])
             self.panel.settle_places(game["id"])
+            self.panel.measure_stages(game["id"])
             self.settings[game["id"]] = (stamp, settings)
             self.save_stamp[game["id"]] = stamp
         return added

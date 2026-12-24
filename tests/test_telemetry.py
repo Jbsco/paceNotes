@@ -409,6 +409,53 @@ class Replays(unittest.TestCase):
                 tel.heard("acr", 10.0, page(b"g", bytes(400)), followers, pages)
             self.assertEqual(seen, [["auto", "tcs"], ["abs", "auto"]])
 
+    def test_share_of_a_stage_whose_length_is_known(self):
+        with tempfile.TemporaryDirectory() as state:
+            config = {"games": [{"id": "acr", "name": "A", "processes": [], "telemetry": {"kind": "ac-shm", "port": 0}}],
+                      "telemetry": {"capture": False}}
+            tel = telemetry.Telemetry(config, state, state)
+            self.addCleanup(lambda: [listener.sock.close() for listener in tel.listeners.values()])
+            asked, now = [], [100.0]
+            tel.stage_metres = lambda game, place: asked.append((game, place)) or {"Wales Banc Gwyn": 1000.0}.get(place)
+            physics = bytearray(300)
+            struct.pack_into("<ifffiiff", physics, 0, 1, 0.5, 0.0, 30.0, 4, 5200, 0.0, 90.0)
+
+            def page(letter, body):
+                return b"PNSM" + letter + b"\x01" + struct.pack("<HI", len(body), 1) + body
+
+            def at(clock, distance, packet, step=0.05):
+                graphics = bytearray(400)
+                struct.pack_into("<ii", graphics, 0, packet, 2)
+                struct.pack_into("<i", graphics, 140, int(clock * 1000))
+                struct.pack_into("<f", graphics, 156, distance)
+                now[0] += step
+                tel.heard("acr", now[0], page(b"p", bytes(physics)))
+                tel.heard("acr", now[0], page(b"g", bytes(graphics)))
+                return tel.shares["acr"]
+
+            static = bytearray(400)
+            static[134:134 + 30] = "Wales Banc Gwyn".encode("utf-16-le")
+            tel.heard("acr", now[0], page(b"s", bytes(static)))
+            self.assertIsNone(at(0.0, 6356.0, 1), "no run yet")
+            at(0.05, 6356.0, 2)
+            self.assertAlmostEqual(at(0.1, 6356.0, 3), 0.0)
+            self.assertAlmostEqual(at(10.0, 6606.0, 4), 0.25)
+            self.assertEqual(asked, [("acr", "Wales Banc Gwyn")], "asked once in a run")
+            self.assertEqual(at(40.0, 7360.0, 5), 1.0, "past the end stays whole")
+            at(40.0, 7360.0, 6, 1.0)
+            at(40.0, 7360.0, 7, 1.0)
+            self.assertIsNone(tel.followers["acr"].run)
+            self.assertEqual(at(40.0, 7360.0, 8), 1.0, "a finished clock that stays up keeps its share")
+            at(0.0, 6356.0, 9)
+            self.assertIsNone(at(0.0, 6356.0, 10), "the next stage starts with none")
+            tel.stage_metres = lambda game, place: None
+            at(0.05, 6356.0, 11)
+            self.assertIsNone(at(5.0, 6500.0, 12), "a stage with no length has no share")
+            tel.stage_metres = lambda game, place: 1000.0
+            tel.followers["acr"] = recorder.Follower()
+            at(30.0, 6500.0, 13)
+            self.assertIsNone(at(30.05, 6501.0, 14), "a run joined on the way has no share")
+
     def test_largest_jolt_between_two_readings_rides_with_the_later_one(self):
         with tempfile.TemporaryDirectory() as state:
             config = {"games": [{"id": "acr", "name": "A", "processes": [], "telemetry": {"kind": "ac-shm", "port": 0}}],

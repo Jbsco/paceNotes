@@ -693,3 +693,17 @@ A result names its mode by its key. An event's results have that event's name as
 Weather types are named in the order of the game's own list, from clear to blizzard. Only clear is confirmed by a second text of the save, its best-time table. Where a block says that the game drew its weather by itself, the page says random weather and names no type, since what the type field then means is not known. A second weather type and a switch after it are not read: what they mean is not settled.
 
 A run keeps its block's values as JSON in `runs.weather`. The page shows type and time with a run's conditions, and `pace-notes runs` has them in a column. Wetness, snow, grip and time speed are in the API only. An empty field is filled and nothing else, so what a run has stays.
+
+## D81. Stage length from the game's distance (2026-12-24)
+
+AC Rally names no stage length. Its stages had none unless a person typed one, and the live strip showed no progress for that game (D11).
+
+Its graphics page has the car's distance along the stage. That distance is above zero where the clock starts, and it differs from stage to stage. A run's length is the distance at its finish less the distance at the start of its clock. In kept captures, runs of one stage agreed within 2 m on stages of 4.6 to 11.6 km. One of them had a driven path about 150 m longer than its stage.
+
+A reset moves that distance back by tens of metres, and the distance at the finish stays as it would be. A circuit's distance starts again each lap, so a lap gets no length. Neither does a run that was not finished, a run joined after its first second, a run under 500 m, or one whose length is over a tenth away from its driven path.
+
+A finished run keeps its length in `runs.length_m`. A stage with no length takes the median length of its finished runs that a save record confirmed or a person entered, in `stages.km`. A length that a stage has stays.
+
+While a run is open, the strip shows the share of its stage: distance since the start of its clock over the stage's length. The stage is the one that confirmed runs put at the place the game names. A place with no such stage, or with several, shows no share.
+
+A run that was not finished says in its note how far it got of the whole stage. The page shows a stage's length in the heading of Stage progress.
