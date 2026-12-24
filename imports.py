@@ -164,17 +164,18 @@ def read_text(data, off, allowed=CODE, longest=128):
     return word[:-1], end
 
 
-def event_before(data, at):
-    """Name of the event whose results start at an offset of a save and how many it has, or None.
+def key_before(data, at):
+    """Key of the results that start at an offset of a save and how many it has, or None.
 
-    An event's name is a text, and a count of its results comes after it. The game's own modes have no event name.
+    A key is a text, and a count of its results comes after it. An event's key is its name. Keys of the game's own
+    modes start with Default.
     """
     end = at - 4
     for size in range(2, 66):
         name, after = read_text(data, end - 4 - size)
         if name is not None and after == end:
             count = struct.unpack_from("<i", data, end)[0]
-            return (None if name.startswith("Default") else name, count) if 1 <= count <= 64 else None
+            return (name, count) if 1 <= count <= 64 else None
     return None
 
 
@@ -182,11 +183,11 @@ def acr_records(data):
     """Stage records of an Assetto Corsa Rally save, each checked field by field, with the penalty the game added.
 
     An entry of a circuit has one record for each lap, in order, with its lap number. Its laps share one date, so
-    each lap's time is that date plus the time of the laps before it. A result that follows another one of its event
-    has that event's name.
+    each lap's time is that date plus the time of the laps before it. A result that follows another one of its key
+    has that key as its mode, and that key as its event where an event gave it.
     """
     found, size, at = [], len(data), 0
-    event, left, follows = None, 0, None
+    key, left, follows = None, 0, None
 
     while at < size - 8:
         stage, off = read_text(data, at)
@@ -226,16 +227,17 @@ def acr_records(data):
         except (ValueError, struct.error):
             at += 1
             continue
-        head = event_before(data, at)
+        head = key_before(data, at)
         if head:
-            event, left = head
+            key, left = head
         elif at != follows or left < 1:
-            event, left = None, 0
+            key, left = None, 0
         left, follows, before = left - 1, off, 0.0
+        event = None if key is None or key.startswith("Default") else key
         for lap, (car, totals, penalty) in enumerate(entry):
             found.append({"stage": stage, "car": car, "at": when + before, "time_ms": int(round(totals[-1] * 1000)),
                           "splits_ms": [int(round(t * 1000)) for t in totals[1:-1]], "penalty_ms": int(round(penalty * 1000)),
-                          "event": event, "lap": lap + 1 if laps > 1 else None})
+                          "event": event, "mode": key, "lap": lap + 1 if laps > 1 else None})
             before += totals[-1]
         at = off
     return found
@@ -318,6 +320,103 @@ def acr_tyres(data):
         return re.sub(r"_\d+$", "", name)
 
     return {"wheels": [compound(name) for _, name in sorted(wheels)], "spares": [compound(name) for _, name in spares]}
+
+
+WEATHERS = ("clear", "light clouds", "heavy clouds", "light fog", "heavy fog", "light rain", "heavy rain", "storm",
+            "light snow", "heavy snow", "blizzard")
+RALLY = "DefaultRally"
+SETTINGS = {"DefaultFreePractice": b"RaceEventRaceSettingsFreePracticeComponent\x00",
+            "DefaultTimeAttack": b"RaceEventRaceSettingsTimeAttackComponent\x00", RALLY: WEEKEND_SETTINGS}
+SETTINGS_HEAD, BLOCK = 21, 42
+
+
+def acr_block(data, off):
+    """Weather and start time of one stage, from the 42 bytes an Assetto Corsa Rally save keeps for it, or None.
+
+    A value that the game does not write makes the whole block None. Its seed changes each time the game draws
+    the block again.
+    """
+    if off < 0 or off + BLOCK > len(data):
+        return None
+    kind, roll, random = struct.unpack_from("<BfI", data, off)
+    start, seed, wet, snow, speed, grip = struct.unpack_from("<fiffBB", data, off + 24)
+    if kind >= len(WEATHERS) or random > 1 or grip > 4 or speed > 16:
+        return None
+    if not all(math.isfinite(value) for value in (roll, start, wet, snow)):
+        return None
+    if not (0 <= roll <= 1 and 0 <= start < 86400 and 0 <= wet <= 1 and 0 <= snow <= 1):
+        return None
+    return {"type": WEATHERS[kind], "random": bool(random), "time_s": int(round(start)), "wet": round(wet, 3),
+            "snow": round(snow, 3), "grip": grip, "time_speed": speed, "seed": seed}
+
+
+def acr_calendar(data, start, end):
+    """[(stage code, block)] of a rally weekend's calendar in its settings, or [] where it does not read to its end."""
+    found = re.search(rb"[\x05-\x40]\x00\x00\x00((?!RaceEvent)[A-Za-z0-9]*Weekend[A-Za-z0-9]*)\x00", data[start:end])
+    if not found:
+        return []
+    off, out = start + found.end(), []
+    try:
+        count = struct.unpack_from("<i", data, off)[0]
+        off += 4
+        if not 1 <= count <= 100:
+            return []
+        for _ in range(count):
+            stage, off = read_text(data, off + 4)
+            block, reset = acr_block(data, off), acr_block(data, off + BLOCK)
+            zone, after = read_text(data, off + 2 * BLOCK)
+            if not stage_code(stage) or block is None or reset is None or zone is None:
+                return []
+            out.append((stage, block))
+            off = after
+    except struct.error:
+        return []
+    return out if off <= end else []
+
+
+def acr_settings(data):
+    """Weather and start time that an Assetto Corsa Rally save keeps for practice, time attack and a rally weekend.
+
+    Gives {mode: {"next": block, "stages": [(stage code, block)]}}. The game draws a mode's block at START, before
+    its stage loads. A weekend's START draws one for each stage of its calendar, and the START of each stage makes
+    that stage's block the weekend's own.
+    """
+    out = {}
+    for mode, name in SETTINGS.items():
+        at = data.find(name)
+        if at < 0 or data.find(name, at + 1) >= 0:
+            continue
+        off = at + len(name)
+        try:
+            size = struct.unpack_from("<i", data, off)[0]
+        except struct.error:
+            continue
+        end = off + 4 + size
+        block = acr_block(data, off + 4 + SETTINGS_HEAD)
+        if not SETTINGS_HEAD + BLOCK <= size <= 65536 or end > len(data) or block is None:
+            continue
+        out[mode] = {"next": block,
+                     "stages": acr_calendar(data, off + 4 + SETTINGS_HEAD + BLOCK, end) if mode == RALLY else []}
+    return out
+
+
+def acr_weather(record, settings, before, since):
+    """Weather and start time that a new result of a save was driven with, or None.
+
+    A result takes its mode's block. The game draws that block again at a next START of the mode, and a save has
+    results from long before. So a block counts for a result only where the save read before, written at since,
+    had an equal block and the result's stage started after that. A weekend's block also has to be the one its
+    calendar has for that result's stage.
+    """
+    mode = record.get("mode")
+    if not before or mode not in settings or mode not in before or record["at"] <= since:
+        return None
+    block = settings[mode]["next"]
+    if block != before[mode]["next"]:
+        return None
+    if mode == RALLY and [stage for stage, one in settings[mode]["stages"] if one == block] != [record["stage"]]:
+        return None
+    return {key: value for key, value in block.items() if key != "seed"}
 
 
 def acr_weekend(data):
@@ -403,6 +502,7 @@ class Importer:
         self.save_stamp = {}
         self.status = {}
         self.weekends = {}
+        self.settings = {}
 
     def steam_logs(self):
         pattern = self.panel.source_path("steam_logs")
@@ -505,6 +605,7 @@ class Importer:
             with open(path, "rb") as fh:
                 data = fh.read()
             records, weekend = acr_records(data), acr_weekend(data)
+            settings, (since, before) = acr_settings(data), self.settings.get(game["id"], (0, None))
             if weekend:
                 weekend["written"] = stamp
             self.status[game["id"]] = "%d records in the save" % len(records)
@@ -535,13 +636,16 @@ class Importer:
                                  (game["id"], car, stage, record["time_ms"], near, record["at"], record["at"]))
                 twin = twin or store.one(TELEMETRY_TWIN % ("r.id, r.source", ""),
                                          (game["id"], record["time_ms"], near, record["at"], record["at"]))
+                weather = acr_weather(record, settings, before, since)
+                weather = json.dumps(weather) if weather else None
                 if twin:
                     if twin["source"] == "telemetry":
-                        store.write("UPDATE runs SET car = ?, stage = ?, splits = ?, ext = ?, penalty_ms = coalesce(penalty_ms, ?) "
-                                    "WHERE id = ?", (car, stage, json.dumps(record["splits_ms"]), ext, penalty, twin["id"]))
+                        store.write("UPDATE runs SET car = ?, stage = ?, splits = ?, ext = ?, penalty_ms = coalesce(penalty_ms, ?), "
+                                    "weather = coalesce(weather, ?) WHERE id = ?",
+                                    (car, stage, json.dumps(record["splits_ms"]), ext, penalty, weather, twin["id"]))
                     continue
                 store.insert("runs", {"at": record["at"], "game": game["id"], "car": car, "stage": stage,
-                                      "time_ms": record["time_ms"], "finished": 1,
+                                      "time_ms": record["time_ms"], "finished": 1, "weather": weather,
                                       "splits": json.dumps(record["splits_ms"]), "source": "save", "ext": ext, "penalty_ms": penalty,
                                       "note": " ".join(["From the save, event %s." % record["event"] if record["event"] else "",
                                                         "Lap %d." % lap if lap else ""]).strip() or None,
@@ -552,6 +656,7 @@ class Importer:
             else:
                 self.last_leg(game["id"])
             self.panel.settle_places(game["id"])
+            self.settings[game["id"]] = (stamp, settings)
             self.save_stamp[game["id"]] = stamp
         return added
 

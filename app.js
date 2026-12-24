@@ -1341,7 +1341,7 @@ function renderRuns() {
       h("th", { class: "n", text: "To reference" }), h("th", { class: "n", text: "Place" }),
       h("th", { class: "n", title: "Offs, spins, rolls, hits", text: "Off / spin / roll / hit" }),
       h("th", { text: "Assists and gears" }),
-      h("th", { title: "Conditions as entered, and air temperature at the start from telemetry", text: "Conditions" }), h("th", {})),
+      h("th", { title: "Conditions as entered, weather and time of day from the game's save, and air temperature at the start from telemetry", text: "Conditions" }), h("th", {})),
     rows.map((run) => {
       const note = [run.source === "save" && !run.note ? "From the save" : null, run.focus, run.note].filter(Boolean).join(". ");
       return [h("tr", { class: note ? "more" : null },
@@ -1352,7 +1352,7 @@ function renderRuns() {
       cell("n", run.position ? run.position + (run.field ? " of " + run.field : "") : ""),
       cell("n", incidents(run) == null ? "" : [run.offs, run.spins, run.rolls, run.hits].map((n) => n == null ? "\u2013" : n).join(" / ")),
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
-      cell("", [run.conditions, run.air_c == null ? null : "air " + fmtAir(run.air_c)].filter(Boolean).join(", ")),
+      cell("", [run.conditions, weatherText(run.weather), run.air_c == null ? null : "air\u00a0" + fmtAir(run.air_c)].filter(Boolean).join(", ")),
       h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, countsButton(run), stepButton(run), delButton("runs", run.id))),
       note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 9, text: note })) : null];
     }),
@@ -1496,6 +1496,13 @@ function renderChanges() {
 }
 function runTime(run) {
   return run.finished ? fmtMs(run.time_ms) + (run.penalty_ms ? " + " + (run.penalty_ms / 1000).toFixed(1) + " s" : "") : "did not finish";
+}
+function weatherText(text) {
+  let weather = null;
+  try { weather = text ? JSON.parse(text) : null; } catch (error) { weather = null; }
+  if (!weather || weather.time_s == null) return "";
+  const two = (n) => String(Math.floor(n)).padStart(2, "0");
+  return (weather.random ? "random weather" : weather.type) + "\u00a0" + two(weather.time_s / 3600) + ":" + two(weather.time_s % 3600 / 60);
 }
 function tyresText(text) {
   let tyres = null;

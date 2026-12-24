@@ -258,6 +258,16 @@ def parse_time_ms(value, what="time"):
     return ms
 
 
+def weather_text(text):
+    """A run's weather and start time from the save, as in "clear 09:00", or "" where it has none."""
+    try:
+        weather = json.loads(text) if text else None
+        return "%s %02d:%02d" % ("random weather" if weather["random"] else weather["type"],
+                                 weather["time_s"] // 3600, weather["time_s"] % 3600 // 60) if weather else ""
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
 def format_ms(ms):
     if ms is None:
         return "-"
@@ -374,6 +384,7 @@ class Store:
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
                                     ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("runs", "place", "TEXT"),
                                     ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER"), ("runs", "air_c", "REAL"),
+                                    ("runs", "weather", "TEXT"),
                                     ("runs", "own_setup", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
