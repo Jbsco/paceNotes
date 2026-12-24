@@ -134,6 +134,10 @@ try {
     cars: new Set([...document.querySelectorAll("#trace .trace-head select option:checked")].map((el) => el.textContent.replace(/^Against /, "").split(",")[0])).size }`);
   check("one stage shows its cars side by side, and traces of two cars together", !!across && across.rows >= 2 && across.fastest === 1
     && across.behind >= 1 && across.cars === 2, across);
+  const titled = await read(`(() => { const stage = ui.doc.stages.find((s) => s.id === ui.stage) || {};
+    return { head: (document.querySelector("#progress > h3") || {}).textContent, name: stage.name, km: stage.km }; })()`);
+  check("stage progress names its stage with the stage's length", titled.km > 0 && !!titled.head && titled.head.startsWith(titled.name + ", ")
+    && /^, \d+\.\d\d (km|mi), /.test(titled.head.slice(titled.name.length)), titled);
   const sectorRows = (title) => `(([...document.querySelectorAll("#progress .sectors")].find((el) => el.querySelector("h3").textContent === "${title}")
     || { querySelectorAll: () => [] }).querySelectorAll("tr").length - 1)`;
   const byCar = shared && await read(sectorRows("Best sectors by car"));
