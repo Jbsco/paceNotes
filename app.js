@@ -956,8 +956,8 @@ function renderLookback() {
     const worst = parts.reduce((a, b) => (b.seconds > a.seconds ? b : a)), finest = parts.reduce((a, b) => (b.seconds < a.seconds ? b : a));
     const named = (p) => far(p.from, 1) + " to " + fmtFar(p.to, 1) + ", "
       + (p.seconds > 0 ? "+" : "\u2212") + Math.abs(p.seconds).toFixed(1) + " s";
-    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 12 },
-      h("div", { class: "sections" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
+    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 13 },
+      h("div", { class: "sections said" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
         + (worst.seconds > 0 ? ". Most lost: " + named(worst) : "") + (finest.seconds < 0 ? ". Most gained: " + named(finest) : "") + "." }))));
   };
   put(box, head, h("div", { class: "wrap" }, h("table", {},
@@ -1360,7 +1360,7 @@ function renderRuns() {
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
       cell("", [run.conditions, weatherText(run.weather), run.air_c == null ? null : "air\u00a0" + fmtAir(run.air_c)].filter(Boolean).join(", ")),
       h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, countsButton(run), stepButton(run), delButton("runs", run.id))),
-      note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 9, text: note })) : null];
+      note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 9 }, h("div", { class: "said", text: note }))) : null];
     }),
     all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); fitTables(); } }))) : null);
@@ -1497,7 +1497,7 @@ function renderChanges() {
         h("td", { text: row.was || "" }), h("td", { text: row.now }),
         h("td", { class: "t" }, h("span", { class: "mark " + mark[1], text: mark[0] }), switches),
         h("td", { class: "act" }, delButton("changes", row.id))),
-      row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7, text: row.why })) : null];
+      row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7 }, h("div", { class: "said", text: row.why }))) : null];
     }));
 }
 function runTime(run) {
