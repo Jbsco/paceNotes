@@ -55,7 +55,7 @@ fi
 echo "== 3/3  Static demo site"
 site=${E2E_SITE:-$work/site/demo}
 mkdir -p "$(dirname "$site")"
-python3 tools/demo.py "$site" "${E2E_VERSION:-e2e}" "${E2E_REPOSITORY:-}" || exit 1
+python3 tools/demo.py "$site" "${E2E_VERSION:-v0.1.0-10-g0123456}" "${E2E_REPOSITORY:-https://example.org/repository}" || exit 1
 (cd "$(dirname "$site")" && exec python3 -m http.server "$site_port" --bind 127.0.0.1) > "$work/site.log" 2>&1 &
 pids="$pids $!"
 if answers "http://127.0.0.1:$site_port/$(basename "$site")/index.html"; then

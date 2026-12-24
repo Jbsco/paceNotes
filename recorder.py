@@ -438,6 +438,7 @@ def typical_slip(traces, start, stop):
 
 
 SLOW_SHARE, BACK_SHARE, REACH_M, REACH_S = 0.85, 0.9, 500.0, 60.0
+LATER_M = 100.0
 
 
 def incident_costs(trace, marks, reference=None):
@@ -446,7 +447,10 @@ def incident_costs(trace, marks, reference=None):
     A stretch runs from where the car fell below 85 % of the usual speed before an incident to where it was back at
     90 % of it, up to 500 m or 60 s after. Seconds lost are the time the run took there less the usual time. Usual
     speed and time come from a reference trace of the same stage, followed along its path. Without one, they come
-    from the run's median speed 200 m to 30 m before the incident. Incidents whose stretches meet count as one.
+    from the run's median speed 200 m to 30 m before the incident.
+
+    Incidents whose stretches meet count as one. An incident with the car still at speed has no stretch
+    of its own. It joins a next one within 100 m, whose stretch then counts for both.
 
     Each mark is [clock, kind, metres]. Trace rows need metres, clock and km/h, and x and z to follow a reference.
     """
@@ -478,7 +482,10 @@ def incident_costs(trace, marks, reference=None):
         while r < len(trace) - 1 and speeds[r] < BACK_SHARE * usual(r) and pos[r] - pos[k] < REACH_M \
                 and clocks[r] - clocks[k] < REACH_S:
             r += 1
-        if windows and o <= windows[-1]["r"]:
+        if windows and windows[-1]["o"] == windows[-1]["r"] and pos[k] - pos[windows[-1]["k"]] <= LATER_M:
+            windows[-1].update(o=o, r=r)
+            windows[-1]["kinds"].append(kind)
+        elif windows and o <= windows[-1]["r"]:
             windows[-1]["r"] = max(windows[-1]["r"], r)
             windows[-1]["kinds"].append(kind)
         else:

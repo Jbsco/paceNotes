@@ -120,6 +120,37 @@ try {
   const backwards = await read(`[...document.querySelectorAll("#lookback th")].some((el) => el.textContent === "Backwards")`);
   check("trace and look back say when the car went backwards", backwards && !!cost
     && /Went backwards (once|twice|\d+ times), \d+ (m|ft) in all\./.test(cost.facts), { backwards, facts: cost && cost.facts });
+  // Phone widths, in the page's font and in its fallback, with a trace that has a second incident 100 m after its first.
+  if (hurt) await page.evaluate(`(async () => { const doc = await traceOf(ui.doc.runs.find((r) => r.id === ${hurt.id})), first = doc.incidents.items[0];
+    doc.incidents.items.splice(1, 0, { ...first, metres: first.metres + 100, kinds: ["roll"], seconds: 1.8 }); })()`);
+  const narrow = [];
+  for (const [wide, font] of [[360, ""], [390, ""], [360, "Arial"], [390, "Arial"]]) {
+    await page.evaluate(`document.documentElement.style.setProperty("--body", "${font}"), 1`);
+    await page.resize(wide, 844);
+    await page.until(`innerWidth === ${wide} && document.querySelector("#trace").dataset.sig.split("|").includes(String(document.querySelector("#trace").clientWidth))`);
+    await sleep(300);
+    narrow.push(...await read(`(() => { const root = document.documentElement, out = [], texts = [];
+      if (root.scrollWidth > root.clientWidth) out.push("page " + (root.scrollWidth - root.clientWidth) + " px too wide: "
+        + [...document.querySelectorAll("body *")].filter((el) => el.getBoundingClientRect().right > root.clientWidth && !el.closest(".wrap, #heat"))
+          .map((el) => el.tagName.toLowerCase() + (el.id && "#" + el.id) + " " + el.textContent.trim().slice(0, 20)).slice(-3).join(", "));
+      for (const el of document.querySelectorAll("#deck .said")) {
+        const past = el.getBoundingClientRect().right - el.closest(".wrap").getBoundingClientRect().right;
+        if (past > 0.5) out.push(el.closest("[data-section]").dataset.section + " text cut by " + Math.round(past) + " px");
+      }
+      const tall = Math.max(...[...document.querySelectorAll("#plan li > .seg button")].map((el) => el.offsetHeight));
+      if (tall > 30) out.push("plan state buttons " + tall + " px high");
+      for (const el of document.querySelectorAll("#trace .trace-body > svg text")) texts.push([el.textContent, el.getBoundingClientRect()]);
+      texts.forEach(([one, a], i) => texts.slice(i + 1).forEach(([two, b]) => {
+        if (Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.abs(a.bottom - b.bottom) < 10) out.push(one + " over " + two);
+      }));
+      return { out: [...new Set(out)].map((text) => text + " at ${wide}${font && " in " + font}"), said: document.querySelectorAll("#deck .said").length,
+        lost: texts.filter(([text]) => /^(off|spin|roll).*, \\d+\\.\\d s$/.test(text)).length }; })()`).then((got) => got.lost > 1 && got.said > 5 ? got.out : [got]));
+  }
+  check("a phone shows the page in its width, with each text whole", !!hurt && narrow.length === 0, narrow);
+  await page.evaluate(`document.documentElement.style.removeProperty("--body"), 1`);
+  await page.resize(1600);
+  await page.until("innerWidth === 1600");
+  await sleep(300);
   const shared = await read(`(() => { const by = {};
     ui.doc.runs.filter((r) => ui.doc.traced[r.id] && r.finished).forEach((r) => { (by[r.stage] = by[r.stage] || new Set()).add(r.car); });
     return Number(Object.keys(by).find((stage) => by[stage].size > 1)) || null; })()`);

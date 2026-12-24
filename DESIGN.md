@@ -371,7 +371,7 @@ The follower now marks each incident it counts with its stage clock, its kind an
 
 An incident's stretch starts where the car fell below 85 % of the usual speed before it, and ends where the car is back at 90 % of it, at most 500 m or 60 s after.
 
-Its cost is the time the run took through that stretch less the usual time. Usual speed and time come from the fastest other finished run of that stage in that car with a trace, followed along its path, as All runs does. Without such a run they come from the run's median speed 200 m to 30 m before the incident. Incidents whose stretches meet count once.
+Its cost is the time the run took through that stretch less the usual time. Usual speed and time come from the fastest other finished run of that stage in that car with a trace, followed along its path, as All runs does. Without such a run they come from the run's median speed 200 m to 30 m before the incident. Incidents whose stretches meet count once. A roll or a spin can be marked while the car is still at speed, and then has no stretch of its own. It counts with a next incident within 100 m.
 
 We chose a reference run over a run's own speed where one exists, because a run's speed before an incident says nothing of the corner after it. On two runs of one stage, one clean and one with a roll and an off, the gap between them stepped by 4.8 s at the roll and 17.8 s at the off. The stretches found the same figures, and moving both shares by 0.05 changed them by under 0.6 s. The run's own speed gave 6.8 s and 13.9 s.
 
@@ -467,7 +467,7 @@ A new run names only a step of runs, so an active step of seat time with no car 
 
 Each page state used to ask every traced run for the seconds its incidents cost, and that unpacked every trace and kept it in memory for good. An unpacked trace takes about 520 kB. With 1,014 traced runs, made by copying the sample's, the service held 598 MB, and its first state after a start took 4.1 s.
 
-Now only traces with incident marks are costed, found by their `incidents` column. Each result is kept in `traces.costs` with the reference run and the number of marks it was worked out for, and is worked out again only when either changes. Writing it raises no revision, since nothing a person sees changed. The latest 48 unpacked traces stay in memory, and All runs keeps its aligned traces for the latest 4 stages and cars.
+Now only traces with incident marks are costed, found by their `incidents` column. Each result is kept in `traces.costs` with the reference run and the marks it was worked out for, and is worked out again only when either changes. Writing it raises no revision, since nothing a person sees changed. The latest 48 unpacked traces stay in memory, and All runs keeps its aligned traces for the latest 4 stages and cars.
 
 With the same 1,014 runs the service keeps 40 MB in use. A state takes 0.03 s, also right after a start. The first state after this change costs every marked run once, which took 14 s for about 120 of them under Python's memory tracer, and is then never repeated.
 

@@ -355,6 +355,15 @@ class Costs(unittest.TestCase):
         lost = recorder.incident_costs(straight(True, longer=40.0), [[35.0, "off", 500.0]], straight())
         self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1, msg="distance driven off the road is not stage")
 
+    def test_incident_at_speed_joins_the_stop_it_leads_to(self):
+        lost = recorder.incident_costs(straight(True), [[22.5, "roll", 450.0], [35.0, "off", 500.0]], straight())
+        self.assertEqual([(item["kinds"], item["clock"], item["metres"]) for item in lost], [(["roll", "off"], 22.5, 450.0)])
+        self.assertEqual((lost[0]["from"], lost[0]["to"]), (490.0, 530.0), "the stop's stretch counts for both")
+        self.assertAlmostEqual(lost[0]["seconds"], 10.0, places=1)
+        apart = recorder.incident_costs(straight(True), [[15.0, "hit", 300.0], [35.0, "off", 500.0]], straight())
+        self.assertEqual([(item["kinds"], item["seconds"]) for item in apart], [(["hit"], 0.0), (["off"], 10.0)],
+                         "over 100 m before it")
+
     def test_incidents_close_together_count_once(self):
         lost = recorder.incident_costs(straight(True), [[35.0, "off", 500.0], [34.9, "roll", 500.0]], straight())
         self.assertEqual(len(lost), 1)
@@ -733,6 +742,8 @@ class Records(unittest.TestCase):
         self.assertEqual(self.panel.trace(slow)["incidents"]["items"][0]["kinds"], ["off"], "marks once kept stay")
         traced = self.panel.state()["traced"]
         self.assertEqual((traced[slow]["lost_s"], "lost_s" in traced[clean]), (10.0, False))
+        self.panel.store.write("UPDATE traces SET incidents = ? WHERE run = ?", (json.dumps([[35.0, "roll", 500.0]]), slow))
+        self.assertEqual(self.panel.trace(slow)["incidents"]["items"][0]["kinds"], ["roll"], "marks counted again are costed again")
         self.assertIsNone(self.panel.trace(clean)["incidents"], "watched with none marked")
         again = pace_notes.Panel(self.panel.config, self.panel.store)
         self.assertEqual(again.state()["traced"][slow]["lost_s"], 10.0)

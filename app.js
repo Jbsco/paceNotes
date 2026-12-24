@@ -145,7 +145,8 @@ const UNITS = { metric: { per: 1, far: "km", fast: "km/h", step: 50 }, imperial:
 const unit = () => UNITS[ui.units];
 const far = (metres, digits) => (metres / 1000 * unit().per).toFixed(digits);
 const fmtFar = (metres, digits) => far(metres, digits) + " " + unit().far;
-const fmtAir = (c) => (ui.units === "imperial" ? Math.round(c * 1.8 + 32) + " \u00b0F" : c.toFixed(1) + " \u00b0C").replace("-", "\u2212");
+const farStep = (x) => [1, 2, 5, 10].find((n) => x(n * 1000 / unit().per) - x(0) >= 36) || 20;
+const fmtAir = (c) => (ui.units === "imperial" ? Math.round(c * 1.8 + 32) + "\u00a0\u00b0F" : c.toFixed(1) + "\u00a0\u00b0C").replace("-", "\u2212");
 const fmtShort = (metres) => (ui.units === "imperial" ? Math.round(metres * 3.281) + " ft" : Math.round(metres) + " m");
 const fmtFast = (kmh) => Math.round(kmh * unit().per) + " " + unit().fast;
 function seg(el, options, value, pick, small) {
@@ -955,8 +956,8 @@ function renderLookback() {
     const worst = parts.reduce((a, b) => (b.seconds > a.seconds ? b : a)), finest = parts.reduce((a, b) => (b.seconds < a.seconds ? b : a));
     const named = (p) => far(p.from, 1) + " to " + fmtFar(p.to, 1) + ", "
       + (p.seconds > 0 ? "+" : "\u2212") + Math.abs(p.seconds).toFixed(1) + " s";
-    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 12 },
-      h("div", { class: "sections" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
+    return h("tr", { class: "against" }, h("td", {}), h("td", { colspan: 13 },
+      h("div", { class: "sections said" }, svg, h("span", { text: "Against " + fmtMs(run.against.time_ms) + " of " + fmtWhen(run.against.at)
         + (worst.seconds > 0 ? ". Most lost: " + named(worst) : "") + (finest.seconds < 0 ? ". Most gained: " + named(finest) : "") + "." }))));
   };
   put(box, head, h("div", { class: "wrap" }, h("table", {},
@@ -1071,10 +1072,14 @@ async function renderTrace(set) {
   }
   svg.append(line(rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--series-1)", 2));
   if (lost) {
-    lost.items.forEach((item) => {
-      const at = x(item.metres);
+    const ends = [];
+    [...lost.items].sort((a, b) => a.metres - b.metres).forEach((item) => {
+      const at = x(item.metres), text = kindsText(item) + ", " + item.seconds.toFixed(1) + " s", wide = 6.2 * text.length + 8;
+      const left = Math.min(at + 4, width - m.r - wide), free = ends.findIndex((end) => end <= left);
+      const row = free >= 0 ? free : ends.length < 6 ? ends.length : ends.indexOf(Math.min(...ends));
+      ends[row] = left + wide;
       svg.append(s("line", { x1: at, x2: at, y1: b0.y0, y2: b0.y1, stroke: "var(--text-primary)", "stroke-width": 1.5, "stroke-dasharray": "3 2" }),
-        s("text", { class: "ink", x: Math.min(at + 4, width - m.r - 86), y: b0.y0 + 10, text: kindsText(item) + ", " + item.seconds.toFixed(1) + " s" }));
+        s("text", { class: "ink", x: left, y: b0.y0 + 10 + 13 * row, text }));
     });
   }
   const b1 = band(1), mid = (b1.y0 + b1.y1) / 2, half = (b1.y1 - b1.y0) / 2;
@@ -1102,7 +1107,7 @@ async function renderTrace(set) {
       s("text", { x: m.l - 6, y: b4.y1, "text-anchor": "end", text: "\u2212" + reach.toFixed(reach < 10 ? 1 : 0) }),
       line(rows.map((r, i) => [x(r[0]), gaps[i]]).filter((p) => p[1] != null).map((p) => [p[0], yGap(p[1])]), "var(--series-1)", 2));
   }
-  for (let mark = 0; mark * 1000 / unit().per <= end; mark += end > 12000 ? 2 : 1) {
+  for (let mark = 0; mark * 1000 / unit().per <= end; mark += farStep(x)) {
     svg.append(s("text", { x: x(mark * 1000 / unit().per), y: height - 2, "text-anchor": mark ? "middle" : "start",
       text: mark + (mark ? "" : " " + unit().far) }));
   }
@@ -1260,7 +1265,7 @@ async function renderAllRuns(box, run, modes, turn) {
     });
     svg.append(s("line", { x1: m.l, x2: width - m.r, y1: b2.y1, y2: b2.y1, stroke: "var(--edge)" }));
   }
-  for (let mark = 0; mark * 1000 / unit().per <= end; mark++) {
+  for (let mark = 0; mark * 1000 / unit().per <= end; mark += farStep(x)) {
     svg.append(s("text", { x: x(mark * 1000 / unit().per), y: height - 6, "text-anchor": mark ? "middle" : "start",
       text: mark + (mark ? "" : " " + unit().far) }));
   }
@@ -1355,7 +1360,7 @@ function renderRuns() {
       cell("", [run.abs && "ABS " + run.abs, run.tcs && "TCS " + run.tcs, run.gears].filter(Boolean).join(", ")),
       cell("", [run.conditions, weatherText(run.weather), run.air_c == null ? null : "air\u00a0" + fmtAir(run.air_c)].filter(Boolean).join(", ")),
       h("td", { class: "act" }, (ui.doc.traced || {})[run.id] ? traceButton(run) : null, countsButton(run), stepButton(run), delButton("runs", run.id))),
-      note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 9, text: note })) : null];
+      note ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 9 }, h("div", { class: "said", text: note }))) : null];
     }),
     all.length > rows.length ? h("tr", {}, h("td", { colspan: 10 }, h("button", { type: "button",
       text: "Show all " + all.length + " runs", onclick: () => { ui.allRuns = true; renderRuns(); fitTables(); } }))) : null);
@@ -1492,7 +1497,7 @@ function renderChanges() {
         h("td", { text: row.was || "" }), h("td", { text: row.now }),
         h("td", { class: "t" }, h("span", { class: "mark " + mark[1], text: mark[0] }), switches),
         h("td", { class: "act" }, delButton("changes", row.id))),
-      row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7, text: row.why })) : null];
+      row.why ? h("tr", { class: "under" }, h("td", {}), h("td", { colspan: 7 }, h("div", { class: "said", text: row.why }))) : null];
     }));
 }
 function runTime(run) {
