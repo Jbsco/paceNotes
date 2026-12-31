@@ -707,3 +707,15 @@ A finished run keeps its length in `runs.length_m`. A stage with no length takes
 While a run is open, the strip shows the share of its stage: distance since the start of its clock over the stage's length. The stage is the one that confirmed runs put at the place the game names. A place with no such stage, or with several, shows no share.
 
 A run that was not finished says in its note how far it got of the whole stage. The page shows a stage's length in the heading of Stage progress.
+
+## D82. One car under two names (2026-12-31)
+
+This entry extends D58.
+
+AC Rally's shared memory names some cars differently from its save: "FIAT Abarth 124 Rally" is `Fiat124Abarth` there, and "Lancia Fulvia Coupé HF 1.6" is `LanciaFulviaHF`. D58 matches names by spelling, so runs of an event, which leave no save record, went to a second row of the same car. That car's best times, setups and changes were split over both rows.
+
+A run now keeps the car name that shared memory gave, in `runs.heard`. A run that a save record joined has both names, so it shows which car that name belongs to. After each logged run and each changed save, a row that telemetry added is joined to the one car confirmed under its name. Everything that names the row moves, and the row is deleted. Later runs under that name go to that car at once.
+
+Only a save record confirms a car here. A person can pick the wrong car for a typed run, and a join cannot be taken back. A row a person renamed stays, as in D65, and so does one whose name save records put on two cars.
+
+Runs logged before this have no such name. Reading a kept capture again gives it to them, which joins rows made earlier.
