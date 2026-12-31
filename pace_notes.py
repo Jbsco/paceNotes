@@ -384,7 +384,7 @@ class Store:
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
                                     ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("runs", "place", "TEXT"),
                                     ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER"), ("runs", "air_c", "REAL"),
-                                    ("runs", "weather", "TEXT"), ("runs", "length_m", "REAL"),
+                                    ("runs", "weather", "TEXT"), ("runs", "length_m", "REAL"), ("runs", "heard", "TEXT"),
                                     ("runs", "own_setup", "INTEGER")):
             if column not in {row[1] for row in self.db.execute("PRAGMA table_info(%s)" % table)}:
                 self.db.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
@@ -1286,6 +1286,8 @@ class Panel:
         names = ended.get("names") or (None, None)
         if twin:
             run = twin["id"]
+            if names[0]:
+                store.write("UPDATE runs SET heard = ? WHERE id = ? AND heard IS NULL", (names[0], run))
             if names[1]:
                 store.write("UPDATE runs SET place = ? WHERE id = ? AND place IS NULL", (names[1], run))
             if ended.get("splits_ms"):
@@ -1347,7 +1349,7 @@ class Panel:
                 "abs": ended.get("abs"), "tcs": ended.get("tcs"), "gears": ended.get("gears"), "air_c": ended.get("air_c"),
                 "length_m": ended.get("length_m"),
                 "splits": json.dumps(ended["splits_ms"]) if ended.get("splits_ms") else None, "source": "telemetry",
-                "place": names[1],
+                "heard": names[0], "place": names[1],
                 "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
                 "created": now, "step": None if capture else self.step_for(game, car)})
         marks = None if ended.get("incidents") is None else json.dumps(ended["incidents"])
@@ -1360,16 +1362,61 @@ class Panel:
             self.traced.pop(run, None)
             self.slid.pop(run, None)
         self.settle_places(game)
+        self.settle_cars(game)
         self.measure_stages(game)
         return run
 
     def car_named(self, game, name):
-        """A game's car row for a name that telemetry gives, matched by name or code with case and spaces ignored, else added."""
+        """A game's car row for a name that telemetry gives, else a new row.
+
+        The one car that save records confirmed under that name comes first, then a row with that name or code, with
+        case and spaces ignored, then the row of earlier runs under that name, which a person may have renamed.
+        """
+        known = self.cars_heard(game, name)
+        if len(known) == 1:
+            return known.pop()
         key = re.sub(r"[^a-z0-9]", "", name.lower())
         for row in self.store.rows("SELECT id, name, code FROM cars WHERE game = ? ORDER BY id", (game,)):
             if key in (re.sub(r"[^a-z0-9]", "", row["name"].lower()), re.sub(r"[^a-z0-9]", "", (row["code"] or "").lower())):
                 return row["id"]
+        earlier = self.store.one("SELECT car FROM runs WHERE game = ? AND heard = ? AND car IN (SELECT id FROM cars WHERE "
+                                 "code IS NULL AND who = 'telemetry') ORDER BY at DESC", (game, name))
+        if earlier:
+            return earlier["car"]
         return self.store.insert("cars", {"game": game, "name": name, "who": "telemetry", "created": time.time()})
+
+    def cars_heard(self, game, name):
+        """Cars of runs that a save record joined and that telemetry gave this name."""
+        return {row["car"] for row in self.store.rows("SELECT DISTINCT car FROM runs WHERE game = ? AND heard = ? AND "
+                                                      "ext LIKE 'save:%'", (game, name))}
+
+    def settle_cars(self, game):
+        """Joins each car row that telemetry added to the one car that save records confirmed under its name.
+
+        A row a person renamed stays as it is. Returns the rows joined, each with the car it went to.
+        """
+        settled = []
+        for row in self.store.rows("SELECT * FROM cars WHERE game = ? AND code IS NULL AND who = 'telemetry'", (game,)):
+            known = self.cars_heard(game, row["name"]) - {row["id"]}
+            if len(known) == 1:
+                target = known.pop()
+                self.join_car(row, target)
+                settled.append((row["id"], target))
+        if settled:
+            self.costed.clear()
+        return settled
+
+    def join_car(self, row, target):
+        """Moves everything that names a car row to another car, which takes what it lacks from that row, and deletes the row."""
+        store = self.store
+        for setup in store.rows("SELECT id, name FROM setups WHERE car = ? AND lower(name) IN "
+                                "(SELECT lower(name) FROM setups WHERE car = ?)", (row["id"], target)):
+            store.write("UPDATE setups SET name = ? WHERE id = ?", ("%s [%s]" % (setup["name"], row["name"]), setup["id"]))
+        for table in ("runs", "plan", "changes", "notes", "rallies", "setups", "fitted"):
+            store.write("UPDATE %s SET car = ? WHERE car = ?" % table, (target, row["id"]))
+        store.write("UPDATE cars SET drive = coalesce(drive, ?), cls = coalesce(cls, ?), note = coalesce(note, ?) WHERE id = ?",
+                    (row["drive"], row["cls"], row["note"], target))
+        store.write("DELETE FROM cars WHERE id = ?", (row["id"],))
 
     def place_stage(self, game, place):
         """A game's stage row for runs at a place named in telemetry, kept under that place when renamed."""
