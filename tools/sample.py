@@ -245,7 +245,7 @@ def build(path, now=None, seed=1977):
             if run["game"] == "acr":
                 day = sitting["day"].toordinal()
                 run["air_c"] = round(4.0 + 9.0 * math.sin(day * 0.7), 1)
-                if run["finished"] and day % 4 != 3:
+                if run["finished"] and (today - sitting["day"]).days % 4 != 3:
                     sky = "light snow" if run["air_c"] < -4 else SKIES[day % len(SKIES)]
                     run["weather"] = json.dumps({"type": sky, "random": False, "time_s": HOURS[day // 4 % len(HOURS)] * 3600,
                                                  "wet": 0.2 if "rain" in sky else 0.0, "snow": 0.0, "grip": 4, "time_speed": 1})
