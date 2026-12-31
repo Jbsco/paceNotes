@@ -961,6 +961,54 @@ class Records(unittest.TestCase):
         self.panel.record("acr", dict(self.ended(), names=("Mini Cooper S 1275", "Wales Ospreys")), "acr-1.pncap.gz")
         self.assertEqual((len(self.panel.listing("runs", {})), self.panel.row("runs", run)["place"]), (1, "Wales Banc Gwyn"))
 
+    def test_car_that_telemetry_and_save_name_differently_is_one_car(self):
+        stage, heard = "WelesS3HafrenNorthCut2Forward", "FIAT Abarth 124 Rally"
+        event = self.panel.record("acr", dict(self.ended(time_ms=300000, start=self.start - 9000), names=(heard, "Wales Banc Gwyn")))
+        extra = self.panel.row("runs", event)["car"]
+        self.assertEqual(self.panel.row("cars", extra)["name"], heard, "no save record has joined a run of that name yet")
+        car = self.panel.add_car({"game": "acr", "name": "Fiat 124 Abarth", "drive": "rwd"}, "t")["id"]
+        change = self.panel.add_change({"kind": "setup", "game": "acr", "car": extra, "area": "Preload", "now": "104 Nm"}, "t")["id"]
+        for owner in (car, extra):
+            self.panel.add_setup({"game": "acr", "car": owner, "name": "Tarmac"}, "t")
+        run = self.panel.record("acr", dict(self.ended(), names=(heard, "Wales Banc Gwyn")))
+        self.write(record(stage, "Fiat124Abarth", [100.935, 181.474, 251.257], self.start))
+        self.panel.importer.tick(time.time())
+        self.assertEqual([self.panel.row("runs", ident)["car"] for ident in (event, run)], [car, car])
+        self.assertEqual(self.panel.row("changes", change)["car"], car)
+        self.assertEqual(sorted((row["car"], row["name"]) for row in self.panel.listing("setups", {})),
+                         [(car, "Tarmac"), (car, "Tarmac [%s]" % heard)])
+        self.assertIsNone(self.panel.store.one("SELECT id FROM cars WHERE id = ?", (extra,)), "the second row goes")
+        self.assertEqual(self.panel.row("cars", car)["name"], "Fiat 124 Abarth")
+        later = self.panel.record("acr", dict(self.ended(finished=False, time_ms=60000, start=self.start + 9000), names=(heard, None)))
+        self.assertEqual(self.panel.row("runs", later)["car"], car, "a later run under that name joins the car at once")
+
+    def test_capture_read_back_joins_cars_logged_before(self):
+        car = self.panel.add_car({"game": "acr", "name": "Fiat 124 Abarth"}, "t")["id"]
+        extra = self.panel.store.insert("cars", {"game": "acr", "name": "FIAT Abarth 124 Rally", "who": "telemetry", "created": 1.0})
+        self.write(record("WelesS3HafrenNorthCut2Forward", "Fiat124Abarth", [100.935, 181.474, 251.257], self.start))
+        self.panel.importer.tick(time.time())
+        event = self.panel.store.insert("runs", {"at": self.start + 9000, "game": "acr", "car": extra, "stage": self.stage_row("Event"),
+                                                 "time_ms": 300000, "finished": 1, "source": "telemetry", "who": "telemetry", "created": 1.0})
+        self.panel.record("acr", dict(self.ended(), names=("FIAT Abarth 124 Rally", None)), "acr-1.pncap.gz")
+        self.assertEqual(self.panel.row("runs", event)["car"], car)
+
+    def test_renamed_or_shared_car_stays(self):
+        mine = self.panel.row("runs", self.panel.record("acr", dict(self.ended(finished=False, time_ms=134017),
+                                                                     names=("Alpine A110", None))))["car"]
+        self.panel.rename("cars", mine, {"name": "Blue one"})
+        again = self.panel.record("acr", dict(self.ended(finished=False, time_ms=134017, start=self.start + 9000),
+                                              names=("Alpine A110", None)))
+        self.assertEqual(self.panel.row("runs", again)["car"], mine, "a renamed car keeps later runs of its telemetry name")
+        shared = self.panel.row("runs", self.panel.record("acr", dict(self.ended(finished=False, time_ms=134017, start=self.start + 18000),
+                                                                       names=("Impreza", None))))["car"]
+        for number, name in enumerate(("Impreza S3", "Impreza S5")):
+            self.panel.store.insert("runs", {"at": self.start - 86400 * (number + 1), "game": "acr", "time_ms": 229184, "finished": 1,
+                                             "car": self.panel.add_car({"game": "acr", "name": name}, "t")["id"],
+                                             "stage": self.stage_row(name), "source": "telemetry", "ext": "save:%d" % number,
+                                             "heard": "Impreza", "who": "telemetry", "created": 1.0})
+        self.assertEqual(self.panel.settle_cars("acr"), [], "a name that save records put on two cars joins neither")
+        self.assertEqual(self.panel.car_named("acr", "Impreza"), shared)
+
     def _problem(self, call, *args):
         try:
             call(*args)
