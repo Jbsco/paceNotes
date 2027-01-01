@@ -735,3 +735,15 @@ A driven wheel gives no such clear sign. The same run lost a front tyre too, and
 Marks are kept in `traces.wheels`, apart from incidents, since a stopped wheel has no stretch whose cost ends. Empty means that telemetry had wheel speeds and none stopped, and null means that it had none. Reading a kept capture again fills them for a run logged before.
 
 AC Rally's physics page has fields for tyre pressure and car damage. In kept captures its damage fields stayed at zero, and tyre pressure never fell on a stage, so that game gets no marks.
+
+## D84. Flat tyres (2027-01-01)
+
+A flat tyre that still rolls left no mark (D83), and its wheel speed alone is no clear sign. On one run a front tyre went flat after a spin and was changed 2.4 km later. In between, that wheel turned about a fifth faster than before. On a run that had lost a rear tyre, a sound front wheel turned faster too, as it had less weight on it.
+
+Suspension tells it better. A corner that stands lower takes weight off its own wheel and off the one diagonally across from it, and puts it on the other two. So the twist, front left and rear right against front right and rear left, moves away from zero and stays there. Cornering and braking give little of it.
+
+Over each 100 m driven above 20 km/h, twist was 2 to 4 mm at the median on sound runs, and seldom over 15 mm. With a flat or lost tyre it was mostly 30 to 60 mm, until the repair. A mark needs 25 mm on average over 500 m, and it ends where twist stays under 15 mm for 200 m. Any limit from 20 to 35 mm gave the same marks over the kept captures of that game.
+
+Two corners give the same twist. The mark names the one whose suspension moves more against the other side of its axle, since a flat tyre takes up fewer bumps. On the run with a known lost tyre this named the right wheel.
+
+A bent suspension may give the same twist, so the page says that a tyre looked flat. A lost tyre gives it as well, so a mark ends where a wheel stopped turning. Marks are kept in `traces.flats`, in the form of `traces.wheels`. AC Rally gets none.
