@@ -842,6 +842,17 @@ class Records(unittest.TestCase):
         self.assertEqual([(mark["run"], mark["wheel"]) for mark in heat["wheels"]], [(first, "rear left")])
         self.assertAlmostEqual(heat["wheels"][0]["metres"], 700.0, delta=10.0)
 
+    def test_flat_tyres_fill_a_trace_that_has_none(self):
+        first = self.panel.record("acr", dict(self.ended(time_ms=75000), trace=straight(), wheels=[]))
+        self.assertIsNone(self.panel.trace(first)["flats"])
+        self.panel.record("acr", dict(self.ended(time_ms=75000), trace=straight(), wheels=[], flats=[[35.0, "front right", 700.0, 1400.0]]),
+                          "acr-1.pncap.gz")
+        self.assertEqual(self.panel.trace(first)["flats"], [{"wheel": "front right", "clock": 35.0, "metres": 700.0, "to": 1400.0}])
+        self.panel.record("acr", dict(self.ended(time_ms=74000, start=self.start + 900), trace=straight()))
+        run = self.panel.row("runs", first)
+        heat = self.panel.heat({"stage": run["stage"], "car": run["car"]})
+        self.assertEqual(([(mark["run"], mark["wheel"]) for mark in heat["flats"]], heat["wheels"]), ([(first, "front right")], []))
+
     def test_old_traces_thinned_but_best_and_incidents_kept(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
