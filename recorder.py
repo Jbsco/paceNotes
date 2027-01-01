@@ -19,6 +19,8 @@ BLANK_S = 60.0
 HIT_G, HIT_KMH, HIT_S, HIT_BEFORE_S, DRIVEN_ON_M = 10.0, 15.0, 0.5, 0.1, 50.0
 WORSE = ("hit", "spin", "roll")
 LENGTH_M, LENGTH_OFF = 500.0, 0.1
+WHEELS = ("rear left", "rear right", "front left", "front right")
+DRAG_SHARE, DRAG_KMH, DRAG_BRAKE, DRAG_M, ROLLS_M, AGAIN_M = 0.5, 20.0, 0.02, 200.0, 50.0, 500.0
 
 
 class Follower:
@@ -44,7 +46,8 @@ class Follower:
                     "offs": 0, "spins": 0, "rolls": 0, "hits": 0, "watched": False, "tilted": False,
                     "jolted": False, "jolts": [], "recent": [], "aids": set(),
                     "spinning": False, "last_incident": -APART_S, "incidents": [], "crash": None, "before": None,
-                    "names": reading.get("names"), "air_c": reading.get("air_c"), "far": None}
+                    "names": reading.get("names"), "air_c": reading.get("air_c"), "far": None,
+                    "wheels": None, "slow": [None] * len(WHEELS)}
 
     def close(self, finished):
         run, self.run = self.run, None
@@ -52,6 +55,7 @@ class Follower:
         length = run["metres"]
         counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls", "incidents")}
         counts["hits"] = run["hits"] if run["watched"] and run["jolted"] else None
+        counts["wheels"] = run["wheels"]
         aids = run["aids"]
         counts.update(abs="on" if "abs" in aids else None, tcs="on" if "tcs" in aids else None,
                       gears="auto" if "auto" in aids and "manual" not in aids else None)
@@ -218,6 +222,37 @@ class Follower:
         run["before"] = (now, run["clock"], speed, reading.get("heading"), tilt)
         return back
 
+    def roll(self, reading):
+        """Marks each wheel that stopped turning, as a wheel does once its tyre is gone: under half of the car's speed
+        over 200 m driven above 20 km/h with no brake. A mark is a stage clock, the wheel, the distance driven where
+        it stopped and the distance where it last dragged. A wheel that turns again for 50 m ends its mark, and one
+        that stops again within 500 m goes on with it.
+        """
+        run, speed, wheels = self.run, reading["speed_kmh"], reading.get("wheels")
+        if not wheels:
+            return
+        if run["wheels"] is None:
+            run["wheels"] = []
+        if speed < DRAG_KMH or reading["brake"] > DRAG_BRAKE:
+            return
+        metres, clock = run["metres"], round(run["clock"] - run.get("penalty", 0.0), 3)
+        for i, name in enumerate(WHEELS):
+            slow = run["slow"][i]
+            if wheels[i] >= DRAG_SHARE * speed:
+                if slow and metres - slow["to"] >= ROLLS_M:
+                    run["slow"][i] = None
+                continue
+            if slow is None:
+                last = next((mark for mark in reversed(run["wheels"]) if mark[1] == name), None)
+                again = last if last and metres - last[3] <= AGAIN_M else None
+                slow = run["slow"][i] = {"clock": clock, "from": metres, "to": metres, "mark": again}
+            slow["to"] = metres
+            if slow["mark"] is None and metres - slow["from"] >= DRAG_M:
+                slow["mark"] = [slow["clock"], name, round(slow["from"], 1), 0.0]
+                run["wheels"].append(slow["mark"])
+            if slow["mark"] is not None:
+                slow["mark"][3] = round(metres, 1)
+
     def sample(self, now, reading):
         run = self.run
         speed = reading["speed_kmh"]
@@ -237,6 +272,7 @@ class Follower:
         elif reading.get("distance") is not None and run["origin"] is not None:
             run["metres"] = max(run["metres"], reading["distance"] - run["origin"])
         run["last_xyz"] = position
+        self.roll(reading)
         if reading.get("distance") is not None:
             run["far"] = reading["distance"]
         if speed < STOP_KMH:

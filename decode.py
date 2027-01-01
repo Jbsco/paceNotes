@@ -42,6 +42,7 @@ def dr2(data):
         "progress": max(0.0, min(1.0, f[2] / length)) if length > 0 else None, "status": None,
         "position": (f[4], f[5], f[6]), "slip": None, "tilt": None, "heading": None,
         "sector": int(round(f[48])) if 0 <= f[48] <= 64 else None,
+        "wheels": tuple(speed * 3.6 for speed in f[25:29]) if any(f[25:29]) else None,
     }
     right, ahead = f[11:14], f[14:17]
     if abs(math.hypot(*right) - 1.0) < 0.05 and abs(math.hypot(*ahead) - 1.0) < 0.05:

@@ -22,7 +22,7 @@ HELP = """pace-notes: command line client of the paceNotes panel. It asks the ru
                                           plan's first active step that fits unless --step says otherwise
   run counts ID [--offs N] [--spins N] [--rolls N] [--hits N] [--note TEXT]
                                           set a logged run's offs, spins, rolls and hits as counted; the note is added
-  run incidents ID                        seconds each incident that telemetry marked cost the run
+  run incidents ID                        seconds each incident that telemetry marked cost the run, and wheels that stopped
   run step ID STEP|none                   name the plan step a logged run was driven for, or none
   run setup ID SETUP|none|auto            name the setup a logged run used; auto is the one in use at its time
   run rally ID RALLY|none [--leg N] [--penalty TIME]
@@ -609,6 +609,9 @@ def cmd_run_incidents(args):
 
     def text(doc):
         lost = doc["incidents"]
+        for mark in doc.get("wheels") or ():
+            print("run %d: %s wheel stopped turning at %.2f km, %s on the clock, and dragged to %.2f km" % (
+                doc["run"], mark["wheel"], mark["metres"] / 1000, pace_notes.format_ms(round(mark["clock"] * 1000)), mark["to"] / 1000))
         if not lost:
             print("run %d: no incidents marked by telemetry" % doc["run"])
             return
@@ -620,7 +623,7 @@ def cmd_run_incidents(args):
             print("  %-10s at %.2f km, %s on the clock: %.1f s, %.2f to %.2f km" % (
                 " and ".join(item["kinds"]), item["metres"] / 1000, pace_notes.format_ms(round(item["clock"] * 1000)),
                 item["seconds"], item["from"] / 1000, item["to"] / 1000))
-    show(args, {"run": doc["run"], "incidents": doc["incidents"]}, text)
+    show(args, {"run": doc["run"], "incidents": doc["incidents"], "wheels": doc.get("wheels")}, text)
 
 
 def cmd_plan_runs(args):

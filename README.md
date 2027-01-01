@@ -142,6 +142,10 @@ Each run keeps a trace, one row for each 5 m driven, served at `GET /api/runs/ID
 
 A trace also keeps the car's heading against its direction of travel, as a band under gear. Sliding, in the trace's summary and the look back, is the share of the distance with the car over 10 degrees from its travel. A fast time with much sliding points to a car driven sideways on purpose, and a slow one to a car that got away. The map's Sliding switch colours the path by that angle, and All runs marks with a ring each stretch where the typical run slides 10 degrees or more.
 
+In DiRT Rally 2.0 a trace also marks a wheel that stopped turning, as one does once its tyre is gone: under half of the car's speed over 200 m driven above 20 km/h with no brake. Its map has a cross where that wheel stopped, and the summary says how far it dragged. A flat tyre that still rolls gets no mark.
+
+All runs shows the crosses of every run of the stage, so a corner that keeps taking tyres stands out. `pace-notes run incidents` lists them too. Assetto Corsa Rally has none: its pages gave no sign of a lost tyre in any kept capture.
+
 A trace also counts the times the car went backwards: in reverse gear above 2 km/h, or rolling back with its heading over 135 degrees from travel under 30 km/h. The trace's summary gives the count and the distance, and the look back has it as Backwards.
 
 ![Stage chart and run trace, with one run set against another](docs/run-trace.png)
