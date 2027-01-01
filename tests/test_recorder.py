@@ -486,6 +486,38 @@ class Laps(unittest.TestCase):
         self.assertAlmostEqual(run["time_ms"], 20063, delta=1)
 
 
+class StoppedWheels(unittest.TestCase):
+    def marks(self, *parts):
+        """Drives parts of metres, the front right wheel's share of the car's speed, and the brake. Returns the marks."""
+        follower, now, clock, metres = recorder.LapFollower(), 1000.0, 0.0, 0.0
+        follower.feed(now, dict(lap(0.0, 0.0, speed=0.0), wheels=(0.0, 0.0, 0.0, 1.0)))
+        for length, share, brake in parts:
+            for _ in range(int(length)):
+                now, clock, metres = now + 0.05, clock + 0.05, metres + 1.0
+                follower.feed(now, dict(lap(clock, metres), brake=brake, wheels=(71.0, 71.0, 80.0, 72.0 * share)))
+        return follower.close(False)["wheels"]
+
+    def test_wheel_that_stops_is_marked_where_it_stopped(self):
+        self.assertEqual(self.marks((500, 1.0, 0.0), (700, 0.1, 0.0)), [[25.05, "front right", 501.0, 1200.0]])
+
+    def test_short_locks_and_braking_leave_no_mark(self):
+        self.assertEqual(self.marks((500, 1.0, 0.0), (150, 0.0, 0.0), (300, 1.0, 0.0), (400, 0.0, 0.8), (100, 1.0, 0.0)), [])
+
+    def test_wheel_that_turns_for_a_moment_stays_one_mark(self):
+        self.assertEqual([mark[1:] for mark in self.marks((300, 1.0, 0.0), (400, 0.1, 0.0), (30, 1.0, 0.0), (300, 0.1, 0.0), (200, 1.0, 0.0), (100, 0.1, 0.0))],
+                         [["front right", 301.0, 1330.0]])
+
+    def test_wheel_lost_again_later_is_a_mark_of_its_own(self):
+        self.assertEqual([mark[1:] for mark in self.marks((300, 0.1, 0.0), (800, 1.0, 0.0), (300, 0.1, 0.0))],
+                         [["front right", 1.0, 300.0], ["front right", 1101.0, 1400.0]])
+
+    def test_game_without_wheel_speeds_has_none(self):
+        follower = recorder.LapFollower()
+        follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
+        follower.feed(1001.0, lap(1.0, 20.0))
+        self.assertIsNone(follower.close(False)["wheels"])
+
+
 class LapChanges(unittest.TestCase):
     def test_new_stage_or_car_ends_the_open_run(self):
         follower = recorder.LapFollower()
