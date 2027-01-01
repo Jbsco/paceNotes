@@ -280,6 +280,10 @@ def format_ms(ms):
     return "%d:%02d.%03d" % (minutes, seconds, millis)
 
 
+def penalty_note(ended):
+    return "Penalty of %.1f s. The game shows %s." % (ended["penalty_ms"] / 1000, format_ms(ended["shown_ms"]))
+
+
 def parse_at(value, now=None):
     """Seconds since 1970 from ISO 8601 text (local time without an offset) or from a number. Empty means now."""
     if value is None or value == "":
@@ -1284,6 +1288,8 @@ class Panel:
         else:
             twin = store.one("SELECT id FROM runs WHERE game = ? AND finished = 0 AND source = 'telemetry' AND "
                              "abs(at - ?) < 5 ORDER BY abs(at - ?)", (game, ended["start"], ended["start"]))
+        if not twin and ended["finished"] and ended.get("penalty_ms"):
+            twin = self.part_penalty(game, ended)
         names = ended.get("names") or (None, None)
         if twin:
             run = twin["id"]
@@ -1338,8 +1344,7 @@ class Panel:
             whole = (store.one("SELECT km FROM stages WHERE id = ?", (stage,)) or {"km": None})["km"]
             notes = ["" if ended["finished"] else "Left the stage at %s after %.1f km%s." % (
                 format_ms(ended["time_ms"]), ended["metres"] / 1000, " of %.1f km" % whole if whole else ""),
-                "Penalty of %.1f s. The game shows %s." % (ended["penalty_ms"] / 1000, format_ms(ended["shown_ms"]))
-                if ended.get("penalty_ms") else "",
+                penalty_note(ended) if ended.get("penalty_ms") else "",
                 "Lap %d." % ended["lap"] if ended.get("lap") else "",
                 "Read back from capture %s." % capture if capture else ""]
             run = store.insert("runs", {
@@ -1368,6 +1373,23 @@ class Panel:
         self.settle_places(game)
         self.settle_cars(game)
         self.measure_stages(game)
+        return run
+
+    def part_penalty(self, game, ended):
+        """Takes a penalty out of the time of a telemetry run that was logged with it as driven time, and drops that
+        run's splits and trace, which had it too. Returns the run, or None where there is no such run."""
+        store = self.store
+        run = store.one("SELECT id, stage, car FROM runs WHERE game = ? AND finished = 1 AND source = 'telemetry' AND penalty_ms IS NULL AND "
+                        "abs(time_ms - ?) <= 2 AND abs(at - ?) < 5 ORDER BY abs(at - ?)",
+                        (game, ended["shown_ms"], ended["start"], ended["start"]))
+        if run:
+            store.write("UPDATE runs SET time_ms = ?, penalty_ms = ?, splits = NULL, note = COALESCE(note || ' ', '') || ? WHERE id = ?",
+                        (ended["time_ms"], ended["penalty_ms"], penalty_note(ended), run["id"]))
+            store.write("DELETE FROM traces WHERE run = ?", (run["id"],))
+            store.write("UPDATE traces SET costs = NULL WHERE run IN (SELECT id FROM runs WHERE stage = ? AND car = ?)", (run["stage"], run["car"]))
+            self.traced.pop(run["id"], None)
+            self.slid.pop(run["id"], None)
+            self.costed.clear()
         return run
 
     def car_named(self, game, name):
