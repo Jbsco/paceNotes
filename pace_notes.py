@@ -387,7 +387,7 @@ class Store:
                                     ("rallies", "position", "INTEGER"), ("rallies", "field", "INTEGER"),
                                     ("rallies", "legs", "INTEGER"), ("rallies", "entered", "INTEGER"), ("rallies", "standings", "TEXT"), ("plan", "lesson", "TEXT"), ("plan", "which", "TEXT"),
                                     ("traces", "incidents", "TEXT"), ("runs", "step", "INTEGER"), ("traces", "costs", "TEXT"),
-                                    ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("traces", "wheels", "TEXT"), ("runs", "place", "TEXT"),
+                                    ("traces", "figures", "TEXT"), ("traces", "step", "INTEGER"), ("traces", "wheels", "TEXT"), ("traces", "flats", "TEXT"), ("runs", "place", "TEXT"),
                                     ("runs", "tyres", "TEXT"), ("runs", "hits", "INTEGER"), ("runs", "air_c", "REAL"),
                                     ("runs", "weather", "TEXT"), ("runs", "length_m", "REAL"), ("runs", "heard", "TEXT"),
                                     ("runs", "own_setup", "INTEGER")):
@@ -1359,17 +1359,19 @@ class Panel:
                 "note": " ".join(note for note in notes if note) or None, "who": "telemetry",
                 "created": now, "step": None if capture else self.step_for(game, car)})
         marks = None if ended.get("incidents") is None else json.dumps(ended["incidents"])
-        wheels = None if ended.get("wheels") is None else json.dumps(ended["wheels"])
+        wheels, flats = (None if ended.get(key) is None else json.dumps(ended[key]) for key in ("wheels", "flats"))
         if ended["trace"] and not store.one("SELECT run FROM traces WHERE run = ?", (run,)):
             store.insert("traces", {"run": run, "data": recorder.pack(ended["trace"]), "metres": ended["metres"],
                                     "pauses": ended["pauses"], "stops": ended["stops"], "top_kmh": ended["top_kmh"],
-                                    "incidents": marks, "wheels": wheels})
+                                    "incidents": marks, "wheels": wheels, "flats": flats})
         elif marks is not None and store.one("SELECT run FROM traces WHERE run = ? AND incidents IS NULL", (run,)):
             store.write("UPDATE traces SET incidents = ? WHERE run = ?", (marks, run))
             self.traced.pop(run, None)
             self.slid.pop(run, None)
         if wheels is not None:
             store.write("UPDATE traces SET wheels = ? WHERE run = ? AND wheels IS NULL", (wheels, run))
+        if flats is not None:
+            store.write("UPDATE traces SET flats = ? WHERE run = ? AND flats IS NULL", (flats, run))
         self.settle_places(game)
         self.settle_cars(game)
         self.measure_stages(game)
@@ -1556,13 +1558,13 @@ class Panel:
             self.traced.popitem(last=False)
         return self.traced[run]
 
-    def stopped_wheels(self, run):
-        """Each wheel that stopped turning on a run, with its stage clock, where it stopped and where it last dragged,
-        or None where telemetry has no wheel speeds."""
-        found = self.store.one("SELECT wheels FROM traces WHERE run = ?", (run,))
-        if not found or found["wheels"] is None:
+    def wheel_marks(self, run, key):
+        """Each wheel of a run that stopped turning (key wheels) or whose tyre was flat (key flats), with its stage clock
+        and the distances where that began and ended, or None where telemetry has nothing to tell it by."""
+        found = self.store.one("SELECT %s FROM traces WHERE run = ?" % key, (run,))
+        if not found or found[key] is None:
             return None
-        return [{"wheel": wheel, "clock": clock, "metres": metres, "to": to} for clock, wheel, metres, to in json.loads(found["wheels"])]
+        return [{"wheel": wheel, "clock": clock, "metres": metres, "to": to} for clock, wheel, metres, to in json.loads(found[key])]
 
     def marked(self):
         """Runs whose traces have incident marks."""
@@ -1603,7 +1605,7 @@ class Panel:
                "rows": found[0]}
         doc.update(found[1])
         doc["incidents"] = self.costs(run)
-        doc["wheels"] = self.stopped_wheels(run["id"])
+        doc["wheels"], doc["flats"] = self.wheel_marks(run["id"], "wheels"), self.wheel_marks(run["id"], "flats")
         return doc
 
     def heat(self, query):
@@ -1636,13 +1638,15 @@ class Panel:
             gain = round(1000 * sum(recorder.clock_at(mine, marks, part["to"]) - recorder.clock_at(mine, marks, part["from"]) - part["best"]
                                     for part in parts if part["best"] is not None and marks[0] <= part["from"] + 10 and marks[-1] >= part["to"] - 10))
             gain = max(0, gain)
-        wheels = []
+        marked = {"wheels": [], "flats": []}
         for run, rows in placed:
-            for mark in self.stopped_wheels(run["id"]) or ():
-                near = max(0, bisect.bisect_right([row[1] for row in rows], mark["clock"]) - 1)
-                wheels.append({"run": run["id"], "wheel": mark["wheel"], "metres": rows[near][0]})
-        wheels.sort(key=lambda mark: mark["metres"])
-        return {"stage": stage["id"], "car": car["id"], "runs": len(traced), "finished": len(done), "wheels": wheels,
+            for key, found in marked.items():
+                for mark in self.wheel_marks(run["id"], key) or ():
+                    near = max(0, bisect.bisect_right([row[1] for row in rows], mark["clock"]) - 1)
+                    found.append({"run": run["id"], "wheel": mark["wheel"], "metres": rows[near][0]})
+        for found in marked.values():
+            found.sort(key=lambda mark: mark["metres"])
+        return {"stage": stage["id"], "car": car["id"], "runs": len(traced), "finished": len(done), **marked,
                 "size": recorder.STRETCH_M, "best_ms": best[0]["time_ms"] if best else None,
                 "best_run": best[0]["id"] if best else None, "gain_ms": gain, "stretches": parts}
 
@@ -2468,11 +2472,12 @@ class Panel:
                 "/api/rallies/ID/standings": "?leg=N optional: every driver's total after that leg, or after the latest leg kept",
                 "/api/runs/ID/trace": "a run's trace from telemetry: one row for each 5 m driven, its figures, and the "
                                       "seconds each incident telemetry marked cost against the fastest other run with a trace; "
-                                      "wheels has each wheel that stopped turning, null where telemetry has no wheel speeds",
+                                      "wheels has each wheel that stopped turning, null where telemetry has no wheel speeds, and "
+                                      "flats each tyre that looked flat, null where it has no suspension",
                 "/api/setups/compare": "?game= ?car= ?stage=: each stage that a car drove with two or more setups, with runs, clean "
                                        "runs, best and median time, median sliding share and top speed for each setup, first driven first",
                 "/api/heat": "?stage=ID&car=ID: every traced run of that stage in that car, with the best and the "
-                             "typical time through each 100 m stretch, and where wheels stopped turning",
+                             "typical time through each 100 m stretch, and where wheels stopped turning or tyres looked flat",
                 "/api/stages/ID/cars": "one stage's runs by car, fastest first: runs, best and latest time, gap from the "
                                        "fastest car's best, traced runs and seconds lost to incidents",
                 "/api/stages/ID/splits": "?car= optional: sector times of a stage's finished runs with splits, the best of each "

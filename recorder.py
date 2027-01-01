@@ -21,6 +21,7 @@ WORSE = ("hit", "spin", "roll")
 LENGTH_M, LENGTH_OFF = 500.0, 0.1
 WHEELS = ("rear left", "rear right", "front left", "front right")
 DRAG_SHARE, DRAG_KMH, DRAG_BRAKE, DRAG_M, ROLLS_M, AGAIN_M = 0.5, 20.0, 0.02, 200.0, 50.0, 500.0
+TWIST_MM, LEVEL_MM, PART_M, FLAT_PARTS = 25.0, 15.0, 100.0, 5
 
 
 class Follower:
@@ -47,7 +48,8 @@ class Follower:
                     "jolted": False, "jolts": [], "recent": [], "aids": set(),
                     "spinning": False, "last_incident": -APART_S, "incidents": [], "crash": None, "before": None,
                     "names": reading.get("names"), "air_c": reading.get("air_c"), "far": None,
-                    "wheels": None, "slow": [None] * len(WHEELS)}
+                    "wheels": None, "slow": [None] * len(WHEELS),
+                    "flats": None, "part": None, "lean": None}
 
     def close(self, finished):
         run, self.run = self.run, None
@@ -56,6 +58,7 @@ class Follower:
         counts = {key: run[key] if run["watched"] else None for key in ("offs", "spins", "rolls", "incidents")}
         counts["hits"] = run["hits"] if run["watched"] and run["jolted"] else None
         counts["wheels"] = run["wheels"]
+        counts["flats"] = self.flats(run)
         aids = run["aids"]
         counts.update(abs="on" if "abs" in aids else None, tcs="on" if "tcs" in aids else None,
                       gears="auto" if "auto" in aids and "manual" not in aids else None)
@@ -253,6 +256,69 @@ class Follower:
             if slow["mark"] is not None:
                 slow["mark"][3] = round(metres, 1)
 
+    def sag(self, reading):
+        """Marks a flat tyre by the twist it gives the suspension. Twist is front left and rear right against front right
+        and rear left. A mark needs over 25 mm on average for 500 m driven above 20 km/h, and ends where twist stays
+        under 15 mm for 200 m. Two corners give the same twist, and the mark names the one whose suspension moves more
+        against the other side of its axle.
+        """
+        run, springs = self.run, reading.get("suspension")
+        if not springs:
+            return
+        if run["flats"] is None:
+            run["flats"] = []
+        if reading["speed_kmh"] < DRAG_KMH:
+            return
+        part = run["part"]
+        if part is None:
+            part = run["part"] = {"from": run["metres"], "clock": round(run["clock"] - run.get("penalty", 0.0), 3), "count": 0,
+                                  "twist": 0.0, "moved": [0.0] * len(WHEELS), "last": springs}
+        part["count"] += 1
+        part["twist"] += springs[2] + springs[1] - springs[3] - springs[0]
+        part["moved"] = [moved + abs(now - last) for moved, now, last in zip(part["moved"], springs, part["last"])]
+        part["last"] = springs
+        if run["metres"] - part["from"] < PART_M:
+            return
+        run["part"], twist, lean = None, part["twist"] / part["count"], run["lean"]
+        if lean and twist * lean["side"] < LEVEL_MM:
+            lean["level"] += 1
+            if lean["level"] > 1:
+                lean = run["lean"] = None
+        if lean is None:
+            if abs(twist) < LEVEL_MM:
+                return
+            lean = run["lean"] = {"side": 1 if twist > 0 else -1, "from": part["from"], "clock": part["clock"], "parts": 0,
+                                  "twist": 0.0, "moved": [0.0] * len(WHEELS), "level": 0, "mark": None}
+        lean["parts"] += 1
+        lean["twist"] += twist * lean["side"]
+        lean["moved"] = [a + b for a, b in zip(lean["moved"], part["moved"])]
+        if twist * lean["side"] >= LEVEL_MM:
+            lean["level"], lean["to"] = 0, run["metres"]
+        if lean["mark"] is None and lean["parts"] >= FLAT_PARTS and lean["twist"] / lean["parts"] >= TWIST_MM:
+            lean["mark"] = [lean["clock"], None, round(lean["from"], 1), 0.0]
+            run["flats"].append(lean["mark"])
+        if lean["mark"]:
+            lean["mark"][1], lean["mark"][3] = WHEELS[self.low(lean)], round(lean["to"], 1)
+
+    @staticmethod
+    def low(lean):
+        """The corner that stands low, of the two that give this twist."""
+        pairs = ((0, 1), (3, 2)) if lean["side"] > 0 else ((2, 3), (1, 0))
+        return max(pairs, key=lambda pair: lean["moved"][pair[0]] / (lean["moved"][pair[1]] or 1.0))[0]
+
+    @staticmethod
+    def flats(run):
+        """Marks of flat tyres, each up to where a wheel stopped turning, since a lost tyre gives the same twist."""
+        if run["flats"] is None:
+            return None
+        out = []
+        for clock, wheel, metres, to in run["flats"]:
+            stops = [mark[2] for mark in run["wheels"] or () if mark[2] < to and mark[3] > metres]
+            to = min([to] + stops)
+            if to - metres >= FLAT_PARTS * PART_M:
+                out.append([clock, wheel, metres, to])
+        return out
+
     def sample(self, now, reading):
         run = self.run
         speed = reading["speed_kmh"]
@@ -273,6 +339,7 @@ class Follower:
             run["metres"] = max(run["metres"], reading["distance"] - run["origin"])
         run["last_xyz"] = position
         self.roll(reading)
+        self.sag(reading)
         if reading.get("distance") is not None:
             run["far"] = reading["distance"]
         if speed < STOP_KMH:

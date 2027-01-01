@@ -286,7 +286,9 @@ def build(path, now=None, seed=1977):
     hurt = [run for run in escort if run["finished"]][-1]["id"]
     rows = recorder.unpack(db.execute("SELECT data FROM traces WHERE run = ?", (hurt,)).fetchone()[0])
     stop = next(row for row in rows if row[0] >= 5260.0)
-    db.execute("UPDATE traces SET wheels = ? WHERE run = ?", (json.dumps([[stop[1], "rear left", stop[0], rows[-1][0]]]), hurt))
+    flat = [next(row for row in rows if row[0] >= metres) for metres in (2100.0, 3600.0)]
+    db.execute("UPDATE traces SET wheels = ?, flats = ? WHERE run = ?", (json.dumps([[stop[1], "rear left", stop[0], rows[-1][0]]]),
+               json.dumps([[flat[0][1], "front right", flat[0][0], flat[1][0]]]), hurt))
     for stage_id, game in db.execute("SELECT id, game FROM stages").fetchall():
         points = 7 if game == "dr2" else 2 + stage_id % 3
         shares = [(i + 1) / (points + 1) for i in range(points)]

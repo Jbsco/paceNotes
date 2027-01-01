@@ -133,14 +133,16 @@ try {
     await page.until("/wheel stopped turning/.test((document.querySelector('#trace p.empty') || {}).textContent || '')");
   }
   const crossed = `{ facts: document.querySelector("#trace p.empty").textContent, crosses: document.querySelectorAll("#trace path.wheel").length,
-    labels: [...document.querySelectorAll("#trace .trace-body > svg text")].filter((el) => / wheel stopped$/.test(el.textContent)).length }`;
+    labels: [...document.querySelectorAll("#trace .trace-body > svg text")].filter((el) => / (wheel stopped|flat)$/.test(el.textContent)).length }`;
   const stopped = wheel && await read(crossed);
-  check("a run's trace and map mark a wheel that stopped", !!stopped && stopped.crosses === 1 && stopped.labels === 1
-    && /Rear left wheel stopped turning at [\d.]+ (km|mi) and dragged for/.test(stopped.facts), stopped);
+  check("a run's trace and map mark a wheel that stopped and a flat tyre", !!stopped && stopped.crosses === 2 && stopped.labels === 2
+    && /Rear left wheel stopped turning at [\d.]+ (km|mi) and dragged for/.test(stopped.facts)
+    && /Front right tyre looked flat from [\d.]+ (km|mi) to [\d.]+ (km|mi)\./.test(stopped.facts), stopped);
   await press("#trace .trace-head .seg button", "All runs");
   await page.until("/runs with a trace/.test((document.querySelector('#trace p.empty') || {}).textContent || '')");
   const everywhere = await read(crossed);
-  check("all runs mark each wheel that stopped", everywhere.crosses === 1 && /Wheels stopped turning at/.test(everywhere.facts), everywhere);
+  check("all runs mark each wheel that stopped and each flat tyre", everywhere.crosses === 2 && /Wheels stopped turning at/.test(everywhere.facts)
+    && /Tyres looked flat from/.test(everywhere.facts), everywhere);
   await press("#trace .trace-head .seg button", "One run");
   await page.until(count("#trace .trace-head select") + " > 0");
   if (hurt) {
