@@ -120,6 +120,36 @@ try {
   const backwards = await read(`[...document.querySelectorAll("#lookback th")].some((el) => el.textContent === "Backwards")`);
   check("trace and look back say when the car went backwards", backwards && !!cost
     && /Went backwards (once|twice|\d+ times), \d+ (m|ft) in all\./.test(cost.facts), { backwards, facts: cost && cost.facts });
+  const wheel = await read(`(async () => {
+    for (const run of ui.doc.runs.filter((r) => ui.doc.traced[r.id] && r.game === "dr2")) {
+      if (((await traceOf(run)).wheels || []).length) return { id: run.id, stage: run.stage, car: run.car };
+    }
+    return null; })()`);
+  if (wheel) {
+    await choose("#pick-stage", wheel.stage);
+    await choose("#pick-car", wheel.car);
+    await page.until(`[...document.querySelectorAll("#trace .trace-head select option")].some((el) => el.value === "${wheel.id}")`);
+    await choose("#trace .trace-head select", wheel.id);
+    await page.until("/wheel stopped turning/.test((document.querySelector('#trace p.empty') || {}).textContent || '')");
+  }
+  const crossed = `{ facts: document.querySelector("#trace p.empty").textContent, crosses: document.querySelectorAll("#trace path.wheel").length,
+    labels: [...document.querySelectorAll("#trace .trace-body > svg text")].filter((el) => / wheel stopped$/.test(el.textContent)).length }`;
+  const stopped = wheel && await read(crossed);
+  check("a run's trace and map mark a wheel that stopped", !!stopped && stopped.crosses === 1 && stopped.labels === 1
+    && /Rear left wheel stopped turning at [\d.]+ (km|mi) and dragged for/.test(stopped.facts), stopped);
+  await press("#trace .trace-head .seg button", "All runs");
+  await page.until("/runs with a trace/.test((document.querySelector('#trace p.empty') || {}).textContent || '')");
+  const everywhere = await read(crossed);
+  check("all runs mark each wheel that stopped", everywhere.crosses === 1 && /Wheels stopped turning at/.test(everywhere.facts), everywhere);
+  await press("#trace .trace-head .seg button", "One run");
+  await page.until(count("#trace .trace-head select") + " > 0");
+  if (hurt) {
+    await choose("#pick-stage", hurt.stage);
+    await choose("#pick-car", hurt.car);
+    await page.until(`[...document.querySelectorAll("#trace .trace-head select option")].some((el) => el.value === "${hurt.id}")`);
+    await choose("#trace .trace-head select", hurt.id);
+    await page.until("/Incidents cost about/.test((document.querySelector('#trace p.empty') || {}).textContent || '')");
+  }
   // Phone widths, in the page's font and in its fallback, with a trace that has a second incident 100 m after its first.
   if (hurt) await page.evaluate(`(async () => { const doc = await traceOf(ui.doc.runs.find((r) => r.id === ${hurt.id})), first = doc.incidents.items[0];
     doc.incidents.items.splice(1, 0, { ...first, metres: first.metres + 100, kinds: ["roll"], seconds: 1.8 }); })()`);

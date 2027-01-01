@@ -781,6 +781,18 @@ class Records(unittest.TestCase):
         self.assertEqual(again.state()["traced"][slow]["lost_s"], 10.0)
         self.assertEqual(len(again.traced), 0, "a service started again reads costs kept with the trace, and unpacks no trace")
 
+    def test_stopped_wheels_kept_with_trace_and_shown_over_all_runs(self):
+        first = self.panel.record("acr", dict(self.ended(time_ms=75000), trace=straight()))
+        self.assertIsNone(self.panel.trace(first)["wheels"], "no wheel speeds, no answer")
+        self.panel.record("acr", dict(self.ended(time_ms=75000), trace=straight(), wheels=[[35.0, "rear left", 700.0, 1400.0]]), "acr-1.pncap.gz")
+        self.assertEqual(self.panel.trace(first)["wheels"], [{"wheel": "rear left", "clock": 35.0, "metres": 700.0, "to": 1400.0}])
+        self.panel.record("acr", dict(self.ended(time_ms=75000), trace=straight(), wheels=[]), "acr-1.pncap.gz")
+        self.assertEqual(len(self.panel.trace(first)["wheels"]), 1, "marks once kept stay")
+        run = self.panel.row("runs", first)
+        heat = self.panel.heat({"stage": run["stage"], "car": run["car"]})
+        self.assertEqual([(mark["run"], mark["wheel"]) for mark in heat["wheels"]], [(first, "rear left")])
+        self.assertAlmostEqual(heat["wheels"][0]["metres"], 700.0, delta=10.0)
+
     def test_old_traces_thinned_but_best_and_incidents_kept(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

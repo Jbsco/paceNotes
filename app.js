@@ -898,6 +898,10 @@ function withoutMark() {
     s("line", { x1: 7, x2: 7, y1: 3, y2: 16, stroke: "var(--text-muted)", "stroke-width": 1.5, "stroke-dasharray": "2 3" }),
     s("line", { x1: 2, x2: 12, y1: 17, y2: 17, stroke: "var(--text-muted)", "stroke-width": 2 }));
 }
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+const nearRow = (rows, metres) => rows.reduce((a, b) => (Math.abs(b[0] - metres) < Math.abs(a[0] - metres) ? b : a));
+const wheelCross = ([x, y]) => s("path", { class: "wheel", d: "M" + (x - 6) + "," + (y - 6) + "l12,12m0,-12l-12,12", fill: "none",
+  stroke: "var(--text-primary)", "stroke-width": 2.5, "stroke-linecap": "round" });
 const kindsText = (item) => item.kinds.join(" and ");
 function ringed(shown) {
   return s("svg", { width: 20, height: 20, "aria-hidden": "true" },
@@ -1057,6 +1061,7 @@ async function renderTrace(set) {
     lost.items.forEach((item) => svg.append(s("rect", { x: x(item.from), width: Math.max(2, x(item.to) - x(item.from)), y: band(0).y0,
       height: band(bands.length - 1).y1 - band(0).y0, fill: "var(--text-primary)", opacity: 0.08 })));
   }
+  const wheels = main.wheels || [];
   const line = (points, stroke, w) => s("path", { d: "M" + points.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L"),
     fill: "none", stroke, "stroke-width": w, "stroke-linejoin": "round" });
   const tick = (i, value, y, text) => svg.append(s("line", { x1: m.l, x2: width - m.r, y1: y, y2: y, stroke: "var(--hair)" }),
@@ -1071,10 +1076,11 @@ async function renderTrace(set) {
     svg.append(theirs);
   }
   svg.append(line(rows.map((r) => [x(r[0]), ySpeed(r[2])]), "var(--series-1)", 2));
-  if (lost) {
-    const ends = [];
-    [...lost.items].sort((a, b) => a.metres - b.metres).forEach((item) => {
-      const at = x(item.metres), text = kindsText(item) + ", " + item.seconds.toFixed(1) + " s", wide = 6.2 * text.length + 8;
+  if (lost || wheels.length) {
+    const ends = [], labels = (lost ? lost.items : []).map((item) => [item.metres, kindsText(item) + ", " + item.seconds.toFixed(1) + " s"])
+      .concat(wheels.map((mark) => [mark.metres, mark.wheel + " wheel stopped"]));
+    labels.sort((a, b) => a[0] - b[0]).forEach(([metres, text]) => {
+      const at = x(metres), wide = 6.2 * text.length + 8;
       const left = Math.min(at + 4, width - m.r - wide), free = ends.findIndex((end) => end <= left);
       const row = free >= 0 ? free : ends.length < 6 ? ends.length : ends.indexOf(Math.min(...ends));
       ends[row] = left + wide;
@@ -1154,6 +1160,7 @@ async function renderTrace(set) {
         map.append(s("circle", { cx: p[0], cy: p[1], r: 7, fill: "none", stroke: "var(--text-primary)", "stroke-width": 2 }));
       });
     }
+    wheels.forEach((mark) => map.append(wheelCross(place(nearRow(rows, mark.metres)))));
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
     map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), mapText(a, "start", mapSize),
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
@@ -1169,7 +1176,9 @@ async function renderTrace(set) {
       + main.median_slip.toFixed(1) + "\u00b0." : "")
     + (lost ? " Incidents cost about " + lost.seconds.toFixed(1) + " s against "
       + (lost.against ? "the run of " + fmtWhen(lost.against.at) + ", " + fmtMs(lost.against.time_ms) : "the speed before each one") + ": "
-      + lost.items.map((item) => item.seconds.toFixed(1) + " s for the " + kindsText(item) + " at " + fmtFar(item.metres, 2)).join(", ") + "." : "");
+      + lost.items.map((item) => item.seconds.toFixed(1) + " s for the " + kindsText(item) + " at " + fmtFar(item.metres, 2)).join(", ") + "." : "")
+    + wheels.map((mark) => " " + capital(mark.wheel) + " wheel stopped turning at " + fmtFar(mark.metres, 2) + " and dragged for "
+      + fmtFar(mark.to - mark.metres, 2) + ".").join("");
   const readout = h("div", { class: "readout", text: "\u00a0" });
   const at = (event) => {
     const metres = Math.max(0, Math.min(end, (event.clientX - svg.getBoundingClientRect().left - m.l) / (width - m.l - m.r) * end));
@@ -1194,7 +1203,8 @@ async function renderTrace(set) {
     h("div", { class: "heat-legend" }, h("span", {}, h("i", { style: "background:var(--series-1)" }), "this run"),
       other ? h("span", {}, h("i", { style: "background:var(--text-muted)" }), "the other run") : null,
       h("span", {}, h("i", { style: "background:var(--good)" }), "throttle"), h("span", {}, h("i", { style: "background:var(--bad)" }), "brake"),
-      lost ? h("span", {}, h("i", { class: "shade" }), "stretch an incident cost") : null));
+      lost ? h("span", {}, h("i", { class: "shade" }), "stretch an incident cost") : null,
+      wheels.length && hasMap ? h("span", { class: "cross", text: "cross on the map: a wheel stopped turning" }) : null));
   box.dataset.sig = sig;
 }
 const heats = new Map();
@@ -1291,6 +1301,7 @@ async function renderAllRuns(box, run, modes, turn) {
       map.append(s("circle", { cx: p[0], cy: p[1], r: Math.min(9, 3 + (part.slip - 10) / 3), fill: "none", stroke: "var(--text-primary)",
         "stroke-width": 1.5 }));
     });
+    heat.wheels.forEach((mark) => map.append(wheelCross(place(nearRow(rows, mark.metres)))));
     const a = place(rows[0]), z = place(rows[rows.length - 1]);
     map.append(s("circle", { cx: a[0], cy: a[1], r: 4, fill: "var(--text-primary)" }), mapText(a, "start", mapSize),
       s("rect", { x: z[0] - 4, y: z[1] - 4, width: 8, height: 8, fill: "var(--text-primary)" }),
@@ -1303,7 +1314,8 @@ async function renderAllRuns(box, run, modes, turn) {
     + (heat.gain_ms != null ? " Best times through every stretch add up to " + fmtMs(heat.best_ms - heat.gain_ms) + ", "
       + (heat.gain_ms / 1000).toFixed(1) + " s under that." : "")
     + (worst.length ? " Most to gain: " + worst.map(([seconds, i]) => named(i) + " (" + seconds.toFixed(1) + " s)").join(", ") + "." : "")
-    + (sliding.length ? " Most sliding: " + sliding.map(([angle, i]) => named(i) + " (" + Math.round(angle) + "\u00b0)").join(", ") + "." : "");
+    + (sliding.length ? " Most sliding: " + sliding.map(([angle, i]) => named(i) + " (" + Math.round(angle) + "\u00b0)").join(", ") + "." : "")
+    + (heat.wheels.length ? " Wheels stopped turning at " + heat.wheels.map((mark) => fmtFar(mark.metres, 1) + " (" + mark.wheel + ")").join(", ") + "." : "");
   const readout = h("div", { class: "readout", text: "\u00a0" });
   svg.addEventListener("mousemove", (event) => {
     const metres = (event.clientX - svg.getBoundingClientRect().left - m.l) / (width - m.l - m.r) * end;
@@ -1321,7 +1333,8 @@ async function renderAllRuns(box, run, modes, turn) {
   svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); here.setAttribute("visibility", "hidden"); readout.textContent = "\u00a0"; });
   const scale = h("div", { class: "heat-legend" }, h("span", { text: "less to gain" }),
     [1, 2, 3, 4].map((step) => h("i", { style: "background:var(--heat-" + step + ")" })), h("span", { text: "more to gain" }),
-    slipped && hasMap ? h("span", { class: "ring", text: "ring: median heading 10\u00b0 or more from travel" }) : null);
+    slipped && hasMap ? h("span", { class: "ring", text: "ring: median heading 10\u00b0 or more from travel" }) : null,
+    heat.wheels.length && hasMap ? h("span", { class: "cross", text: "cross: a wheel stopped turning" }) : null);
   put(box, head, h("p", { class: "empty", text: facts }), readout,
     h("div", { class: "trace-body" + (stacked ? " stacked" : "") }, svg, hasMap ? h("div", {}, map, scale) : scale));
   return true;

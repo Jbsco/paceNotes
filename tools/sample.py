@@ -283,6 +283,10 @@ def build(path, now=None, seed=1977):
     traced(alpine, 5030.0, 2, ((1600, 0.7), (3500, 0.9)), path=south, top=39.0, grip=6.2, drive=3.4)
     traced(fiat, 11620.0, 3, ((2400, 1.2), (6100, 1.0), (9800, 0.9)))
     traced(escort, 9900.0, 4, ((1800, 1.0), (5200, 1.2), (8100, 0.7)))
+    hurt = [run for run in escort if run["finished"]][-1]["id"]
+    rows = recorder.unpack(db.execute("SELECT data FROM traces WHERE run = ?", (hurt,)).fetchone()[0])
+    stop = next(row for row in rows if row[0] >= 5260.0)
+    db.execute("UPDATE traces SET wheels = ? WHERE run = ?", (json.dumps([[stop[1], "rear left", stop[0], rows[-1][0]]]), hurt))
     for stage_id, game in db.execute("SELECT id, game FROM stages").fetchall():
         points = 7 if game == "dr2" else 2 + stage_id % 3
         shares = [(i + 1) / (points + 1) for i in range(points)]
