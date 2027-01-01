@@ -485,6 +485,16 @@ class Laps(unittest.TestCase):
         self.assertEqual((run["pauses"], run["penalty_ms"]), (1, 12000))
         self.assertAlmostEqual(run["time_ms"], 20063, delta=1)
 
+    def test_time_added_while_no_reading_came(self):
+        follower = recorder.LapFollower()
+        follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
+        now, clock, metres, _ = self.stage(follower, 1000.0, 0.0, 0.0, 10.0)
+        now, clock, metres, _ = self.stage(follower, now + 1.6, clock + 31.6, metres, 10.0)
+        now, clock, metres, _ = self.stage(follower, now + 5.0, clock + 5.0, metres + 100.0, 10.0)
+        run = follower.feed(now + 0.02, lap(0.0, metres, done=clock + 0.0234))
+        self.assertEqual((run["pauses"], run["penalty_ms"]), (0, 30000), "a repair adds time, readings lost on the way add none")
+        self.assertAlmostEqual(run["time_ms"], 36623, delta=40)
+
 
 class StoppedWheels(unittest.TestCase):
     def marks(self, *parts):
