@@ -485,6 +485,16 @@ class Laps(unittest.TestCase):
         self.assertEqual((run["pauses"], run["penalty_ms"]), (1, 12000))
         self.assertAlmostEqual(run["time_ms"], 20063, delta=1)
 
+    def test_time_added_while_no_reading_came(self):
+        follower = recorder.LapFollower()
+        follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
+        now, clock, metres, _ = self.stage(follower, 1000.0, 0.0, 0.0, 10.0)
+        now, clock, metres, _ = self.stage(follower, now + 1.6, clock + 31.6, metres, 10.0)
+        now, clock, metres, _ = self.stage(follower, now + 5.0, clock + 5.0, metres + 100.0, 10.0)
+        run = follower.feed(now + 0.02, lap(0.0, metres, done=clock + 0.0234))
+        self.assertEqual((run["pauses"], run["penalty_ms"]), (0, 30000), "a repair adds time, readings lost on the way add none")
+        self.assertAlmostEqual(run["time_ms"], 36623, delta=40)
+
 
 class StoppedWheels(unittest.TestCase):
     def marks(self, *parts):
@@ -841,6 +851,21 @@ class Records(unittest.TestCase):
         self.assertEqual(self.panel.row("runs", self.panel.record("acr", self.ended()))["step"], step["id"])
         old = self.panel.record("acr", self.ended(start=self.start + 9000), "acr-1.pncap.gz")
         self.assertIsNone(self.panel.row("runs", old)["step"], "a run read back from a capture was driven before")
+
+    def test_read_back_takes_a_penalty_out_of_driven_time(self):
+        late = [[row[0], row[1] + 30.0] + row[2:] for row in straight()]
+        sign = {"length": 7777.0, "max_rpm": 7330.38, "idle_rpm": 837.76, "gears": 4, "start_z": 1.0}
+        counted = dict(self.ended(time_ms=105000), penalty_ms=0, shown_ms=105000, signature=sign, trace=late, splits_ms=[70000])
+        run = self.panel.record("dr2", counted)
+        other = self.panel.record("dr2", dict(counted, time_ms=99000, shown_ms=99000, start=self.start + 900))
+        right = dict(counted, time_ms=75000, penalty_ms=30000, trace=straight(), splits_ms=[40000])
+        for _ in range(2):
+            self.assertEqual(self.panel.record("dr2", right, "dr2-1.pncap.gz"), run)
+        row = self.panel.row("runs", run)
+        self.assertEqual((row["time_ms"], row["penalty_ms"], row["splits"]), (75000, 30000, "[40000]"))
+        self.assertEqual(row["note"], "Penalty of 30.0 s. The game shows 1:45.000.")
+        self.assertEqual(self.panel.trace(run)["rows"][0][1], straight()[0][1], "its trace has no such step")
+        self.assertEqual((self.panel.row("runs", other)["time_ms"], len(self.panel.listing("runs", {}))), (99000, 2))
 
     def test_laps_of_almost_one_time_are_each_kept(self):
         first = self.panel.record("acr", dict(self.ended(time_ms=58705), lap=1))

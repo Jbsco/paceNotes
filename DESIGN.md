@@ -218,6 +218,8 @@ DiRT Rally 2.0 says in its own datagrams when a stage is done and what its time 
 
 The game adds penalty time to its stage clock in one step, such as 10 s for a jump start. A step of the clock larger than the time between two datagrams is kept as a penalty. A run's time is its driven time, and its trace has no such step, so stretches of one run compare with those of another.
 
+A roadside repair adds 30 s, and the game sends nothing for about 1.6 s while it does. So a step counts at any time between its two datagrams. Datagrams lost on the way add nothing, since the clock then moves by that same time. Reading a kept capture again corrects a run that was logged with a penalty in its driven time.
+
 Those datagrams name no car and no stage. A car is known by its top engine speed, idle speed and gear count, and a stage by its length. Each gets a placeholder name at its first run, and a person names it once. That name stays with those figures, so later runs join it.
 
 Position is in every datagram, so a run's trace has its map.

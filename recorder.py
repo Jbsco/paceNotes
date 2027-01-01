@@ -331,7 +331,7 @@ class LapFollower(Follower):
                 self.feed(now, reading)
             return ended
         gap, moved = now - run["seen"], clock - run["clock"]
-        if gap < 1.0 and moved - gap > 0.5:
+        if moved - gap > 0.5:
             run["penalty"] += round(moved - gap, 1)
         elif gap > 2.0 and moved < 0.5:
             run["pauses"] += 1
