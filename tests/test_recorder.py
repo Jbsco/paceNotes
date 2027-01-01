@@ -498,7 +498,7 @@ class Laps(unittest.TestCase):
 
 class StoppedWheels(unittest.TestCase):
     def marks(self, *parts):
-        """Drives parts of metres, the front right wheel's share of the car's speed, and the brake. Returns the marks."""
+        """Drives parts of metres, each with a share of car speed for its front right wheel, and its brake. Returns marks."""
         follower, now, clock, metres = recorder.LapFollower(), 1000.0, 0.0, 0.0
         follower.feed(now, dict(lap(0.0, 0.0, speed=0.0), wheels=(0.0, 0.0, 0.0, 1.0)))
         for length, share, brake in parts:
@@ -526,6 +526,45 @@ class StoppedWheels(unittest.TestCase):
         follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
         follower.feed(1001.0, lap(1.0, 20.0))
         self.assertIsNone(follower.close(False)["wheels"])
+
+
+class FlatTyres(unittest.TestCase):
+    def marks(self, *parts, wheels=None):
+        """Drives parts of metres, each with its suspension twist and how far each corner moves between readings."""
+        follower, now, clock, metres = recorder.LapFollower(), 1000.0, 0.0, 0.0
+        follower.feed(now, lap(0.0, 0.0, speed=0.0))
+        for length, twist, moves in parts:
+            for i in range(int(length)):
+                now, clock, metres = now + 0.05, clock + 0.05, metres + 1.0
+                lean = (-20.0 - twist / 4, -20.0 + twist / 4, -20.0 + twist / 4, -20.0 - twist / 4)
+                reading = dict(lap(clock, metres), suspension=tuple(at + move * (i % 2) for at, move in zip(lean, moves)))
+                follower.feed(now, dict(reading, wheels=wheels) if wheels else reading)
+        return follower.close(False)["flats"]
+
+    EVEN, FRONT_RIGHT, REAR_LEFT, FRONT_LEFT = (4, 4, 4, 4), (3, 4, 4, 8), (5, 4, 4, 2), (4, 4, 6, 4)
+
+    def test_corner_that_stands_low_is_marked_until_its_repair(self):
+        (clock, wheel, metres, to), = self.marks((1000, 3.0, self.EVEN), (2000, 45.0, self.FRONT_RIGHT), (1000, -3.0, self.EVEN))
+        self.assertEqual((wheel, clock), ("front right", round(metres / 20, 3)))
+        self.assertAlmostEqual(metres, 1000.0, delta=recorder.PART_M)
+        self.assertAlmostEqual(to, 3000.0, delta=recorder.PART_M)
+
+    def test_moving_suspension_tells_two_corners_apart(self):
+        self.assertEqual([self.marks((1000, twist, moves))[0][1] for twist, moves in
+                          ((45.0, self.REAR_LEFT), (-45.0, self.FRONT_LEFT), (-45.0, (4, 7, 4, 4)))], ["rear left", "front left", "rear right"])
+
+    def test_short_or_small_twist_leaves_no_mark(self):
+        self.assertEqual(self.marks((500, 0.0, self.EVEN), (300, 60.0, self.EVEN), (500, 0.0, self.EVEN), (2000, 12.0, self.EVEN),
+                                    (400, -40.0, self.EVEN), (400, 40.0, self.EVEN), (500, 0.0, self.EVEN)), [])
+
+    def test_lost_tyre_is_a_stopped_wheel_alone(self):
+        self.assertEqual(self.marks((3000, 50.0, self.REAR_LEFT), wheels=(5.0, 71.0, 80.0, 80.0)), [])
+
+    def test_game_without_suspension_has_none(self):
+        follower = recorder.LapFollower()
+        follower.feed(1000.0, lap(0.0, 0.0, speed=0.0))
+        follower.feed(1001.0, lap(1.0, 20.0))
+        self.assertIsNone(follower.close(False)["flats"])
 
 
 class LapChanges(unittest.TestCase):

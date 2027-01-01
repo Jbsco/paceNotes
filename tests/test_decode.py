@@ -51,6 +51,10 @@ class Dr2(unittest.TestCase):
         self.assertEqual(decode.dr2(dr2_packet(f25=10.0, f26=20.0, f27=25.0, f28=30.0))["wheels"], (36.0, 72.0, 90.0, 108.0))
         self.assertIsNone(decode.dr2(dr2_packet(f7=25.0))["wheels"])
 
+    def test_suspension(self):
+        self.assertEqual(decode.dr2(dr2_packet(f17=-20.0, f18=-5.0, f19=-12.0, f20=-30.0))["suspension"], (-20.0, -5.0, -12.0, -30.0))
+        self.assertIsNone(decode.dr2(dr2_packet(f7=25.0))["suspension"])
+
     def test_finish_and_car_figures(self):
         on_stage = decode.dr2(dr2_packet(f1=83.5, f2=1500.0, f59=0.0, f60=1.0, f61=6000.0, f63=733.0, f64=83.8, f65=4.0))
         self.assertEqual((on_stage["finished_s"], on_stage["gears"]), (None, 4))
