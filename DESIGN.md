@@ -719,3 +719,17 @@ A run now keeps the car name that shared memory gave, in `runs.heard`. A run tha
 Only a save record confirms a car here. A person can pick the wrong car for a typed run, and a join cannot be taken back. A row a person renamed stays, as in D65, and so does one whose name save records put on two cars.
 
 Runs logged before this have no such name. Reading a kept capture again gives it to them, which joins rows made earlier.
+
+## D83. Wheels that stop turning (2026-12-31)
+
+A run that lost a tyre showed only the spin at that spot. What it cost came later, over the rest of the stage, and nothing said so.
+
+DiRT Rally 2.0 sends the speed of each wheel. In a kept capture of a front-wheel-drive car, a rear wheel turned at 99 % of the car's speed until a crash, then mostly at 5 to 20 % for the 9.8 km to the finish.
+
+The follower marks a wheel that turns under half of the car's speed over 200 m driven above 20 km/h with no brake. A wheel that turns again for 50 m ends its mark, and one that stops again within 500 m goes on with it. Over the 13 kept captures of that game this gave that one mark and no other.
+
+A driven wheel gives no such clear sign. The same run lost a front tyre too, and that wheel went on turning, a little slower than the one across from it. Wheelspin and a differential do the same, so it gets no mark.
+
+Marks are kept in `traces.wheels`, apart from incidents, since a stopped wheel has no stretch whose cost ends. Empty means that telemetry had wheel speeds and none stopped, and null means that it had none. Reading a kept capture again fills them for a run logged before.
+
+AC Rally's physics page has fields for tyre pressure and car damage. In kept captures its damage fields stayed at zero, and tyre pressure never fell on a stage, so that game gets no marks.
