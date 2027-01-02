@@ -407,6 +407,8 @@ class LapFollower(Follower):
         if moved:
             if run["clock"] <= 0:
                 run["start"] = now - (clock - run["penalty"])
+                run["last_xyz"] = reading.get("position")
+                run["signature"]["start_z"] = (run["last_xyz"] or (None, None, None))[2]
             run["clock"], run["changed"] = clock, now
             self.sample(now, reading)
             self.pull(reading)

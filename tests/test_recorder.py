@@ -453,6 +453,16 @@ class Laps(unittest.TestCase):
         self.assertIsNone(follower.feed(now + 0.04, lap(0.0, metres, done=70.03784)))
         self.assertIsNone(follower.feed(now + 0.06, lap(0.0, 0.0, speed=0.0, length=None)))
 
+    def test_car_placed_on_the_start_line_is_no_reset(self):
+        for waiting in (-20.2, 4000.0):
+            follower, now = recorder.LapFollower(), 1000.0
+            follower.feed(now, dict(lap(0.0, waiting, speed=0.0), tilt=1.0, slip=None, heading=2.0))
+            follower.feed(now + 21.0, dict(lap(0.02, -2.2, speed=0.0), tilt=1.0, slip=None, heading=0.0))
+            self.assertEqual((follower.run["offs"], follower.run["incidents"]), (0, []), "moved before its clock ran")
+            self.assertEqual(follower.run["signature"]["start_z"], -4.4, "its start is where the clock started")
+            follower.feed(now + 22.0, dict(lap(1.02, 20.0, speed=0.0), tilt=1.0, slip=None, heading=0.0))
+            self.assertEqual(follower.run["offs"], 1, "and a move after that is one")
+
     def pulling(self, rear, front, throttle=1.0, seconds=12.0, then=None):
         """Drive found for a car whose axles turn at these shares of its speed, and at those of then after that time."""
         follower, now, clock, metres = recorder.LapFollower(), 1000.0, 0.0, 0.0
