@@ -453,6 +453,24 @@ class Laps(unittest.TestCase):
         self.assertIsNone(follower.feed(now + 0.04, lap(0.0, metres, done=70.03784)))
         self.assertIsNone(follower.feed(now + 0.06, lap(0.0, 0.0, speed=0.0, length=None)))
 
+    def pulling(self, rear, front, throttle=1.0, seconds=12.0, then=None):
+        """Drive found for a car whose axles turn at these shares of its speed, and at those of then after that time."""
+        follower, now, clock, metres = recorder.LapFollower(), 1000.0, 0.0, 0.0
+        for i in range(int(seconds * 100)):
+            now, clock, metres = now + 0.02, clock + 0.02, metres + 0.4
+            a, b = (rear, front) if then is None or i < seconds * 50 else then
+            follower.feed(now, dict(lap(clock, metres), throttle=throttle, wheels=(72.0 * a, 72.0 * a, 72.0 * b, 72.0 * b)))
+        return follower.feed(now + 0.02, lap(0.0, metres, done=clock))["drive"]
+
+    def test_wheels_that_spin_show_the_drive(self):
+        self.assertEqual(self.pulling(0.99, 1.15), "fwd")
+        self.assertEqual(self.pulling(1.3, 0.97), "rwd")
+        self.assertEqual(self.pulling(1.2, 1.2), "awd")
+        self.assertIsNone(self.pulling(1.0, 1.0), "no wheel spun")
+        self.assertIsNone(self.pulling(1.2, 1.2, throttle=0.6))
+        self.assertIsNone(self.pulling(1.2, 1.2, seconds=4.0), "under 500 readings")
+        self.assertEqual(self.pulling(1.2, 1.2, then=(0.6, 1.2)), "awd", "a tyre lost later changes nothing")
+
     def test_sectors_passed_are_splits(self):
         follower, now, clock, metres = recorder.LapFollower(), 1000.0, 0.0, 0.0
         follower.feed(now, dict(lap(0.0, 0.0, speed=0.0), sector=0))
