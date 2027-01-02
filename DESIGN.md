@@ -761,3 +761,15 @@ The other fact is which wheels drive the car. At full throttle a driven axle tur
 Two cars of one class and one drive stay under both names, such as Mitsubishi Lancer Evo X and Peugeot 208 T16.
 
 Reading a kept capture again moves its run from a row of several cars to the one car now found. That row is deleted once nothing names it. A row that a person renamed to the car now found becomes that car's row.
+
+## D86. Start of a run at the start of its clock (2027-01-02)
+
+This entry extends D67.
+
+DiRT Rally 2.0 sends readings before a stage's clock runs. Before the first stage of an event, a car waits about 18 m behind the start line, and the game places it on that line as the clock starts. The follower kept the car's first place, so that move looked like a reset and counted as an off at 0 m.
+
+Of 28 starts in the kept captures, six waited behind the line and each got that off. The other 22 waited on the line and got none. One more run got it where another stage had loaded just before.
+
+A run now takes its place from the first reading with a running clock. That place also tells two stages of one length apart. A move after that is a reset as before.
+
+Runs logged before keep their count. `pace-notes run counts` sets it by hand.
