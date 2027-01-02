@@ -120,7 +120,9 @@ Where no save is found, a stage that no earlier run matches is named for the pla
 
 DiRT Rally 2.0 reports each finish with its time, and the service logs that run with its trace. Time that the game adds on the way, such as 10 s for a jump start or 30 s for a roadside repair, is kept as a penalty apart from the driven time. The game also counts the sectors a car has passed, and a run keeps the driven time at each new sector as its splits.
 
-Its telemetry names no car and no stage. `names_dr2.py` lists the game's stages by length and its cars by engine speeds and gear count, and a run gets its names from that list. A car or stage that is not listed gets a placeholder name. `pace-notes car rename` and `pace-notes stage rename` give it its name once, and later runs find it.
+Its telemetry names no car and no stage. `names_dr2.py` lists the game's stages by length and its cars by engine speeds and gear count, and a run gets its names from that list. Some cars share those figures. The place tells rallycross cars from the others, and wheelspin at full throttle tells which wheels drive the car. Where that leaves more than one car, a run is logged under all their names.
+
+A car or stage that is not listed gets a placeholder name. `pace-notes car rename` and `pace-notes stage rename` give it its name once, and later runs find it.
 
 Each run that telemetry logs also gets its offs, spins and rolls. A roll is a tilt past 70 degrees from upright. A spin is the car pointing over 90 degrees from its direction of travel above 30 km/h. An off is a recovery, when the game puts a stopped car back on the road. A crash counts once: a car that tumbles is one roll, and a spin that ends in a roll is that roll. An off that the car drives back from is not counted.
 
