@@ -747,3 +747,17 @@ Over each 100 m driven above 20 km/h, twist was 2 to 4 mm at the median on sound
 Two corners give the same twist. The mark names the one whose suspension moves more against the other side of its axle, since a flat tyre takes up fewer bumps. On the run with a known lost tyre this named the right wheel.
 
 A bent suspension may give the same twist, so the page says that a tyre looked flat. A lost tyre gives it as well, so a mark ends where a wheel stopped turning. Marks are kept in `traces.flats`, in the form of `traces.wheels`. AC Rally gets none.
+
+## D85. Cars that share an engine (2027-01-01)
+
+This entry extends D30.
+
+DiRT Rally 2.0 names no car. Its telemetry gives top and idle engine speed and a gear count, and a list names a car by these three. Eleven sets of two or three cars share them, and a run of such a car was logged under all their names at once.
+
+Two more facts tell most of them apart. Cars of the rallycross classes race on rallycross circuits and the others on stages, so the place leaves one group. DirtFish takes every class, so nothing is left out there.
+
+The other fact is which wheels drive the car. At full throttle a driven axle turns faster than the car goes. Over the kept captures of five cars, driven axles turned over 5 % faster in 86 to 100 % of readings at full throttle from 20 to 100 km/h, and axles not driven in under 1 %. The follower decides from the first 500 such readings, which came 10 to 63 s into a stage. It decides once, since a lost tyre later in a stage gives a false sign.
+
+Two cars of one class and one drive stay under both names, such as Mitsubishi Lancer Evo X and Peugeot 208 T16.
+
+Reading a kept capture again moves its run from a row of several cars to the one car now found. That row is deleted once nothing names it. A row that a person renamed to the car now found becomes that car's row.

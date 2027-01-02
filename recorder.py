@@ -22,6 +22,7 @@ LENGTH_M, LENGTH_OFF = 500.0, 0.1
 WHEELS = ("rear left", "rear right", "front left", "front right")
 DRAG_SHARE, DRAG_KMH, DRAG_BRAKE, DRAG_M, ROLLS_M, AGAIN_M = 0.5, 20.0, 0.02, 200.0, 50.0, 500.0
 TWIST_MM, LEVEL_MM, PART_M, FLAT_PARTS = 25.0, 15.0, 100.0, 5
+SPUN_SHARE, SPUN_KMH, SPUN_THROTTLE, SPUN_READINGS, SPUN_MOST, SPUN_LEAST = 1.05, (20.0, 100.0), 0.9, 500, 0.3, 0.05
 
 
 class Follower:
@@ -386,7 +387,7 @@ class LapFollower(Follower):
             if reading.get("length") and clock is not None and not done:
                 self.begin(now, reading)
                 self.run.update(penalty=0.0, seen=now, shown=None, start=now - clock, sector=reading.get("sector") or 0,
-                                splits=[], signature={key: reading.get(key) for key in self.SIGNATURE})
+                                splits=[], signature={key: reading.get(key) for key in self.SIGNATURE}, drive=None, pulls=0, spun=[0, 0])
                 self.run["signature"]["start_z"] = (reading.get("position") or (None, None, None))[2]
             return None
         if done:
@@ -408,6 +409,7 @@ class LapFollower(Follower):
                 run["start"] = now - (clock - run["penalty"])
             run["clock"], run["changed"] = clock, now
             self.sample(now, reading)
+            self.pull(reading)
             sector = reading.get("sector")
             if sector and sector > run["sector"]:
                 run["sector"] = sector
@@ -419,9 +421,25 @@ class LapFollower(Follower):
         shown = run["shown"] if finished else int(round(run["clock"] * 1000))
         penalty = int(round(run["penalty"] * 1000))
         ended = super().close(finished)
-        ended.update(time_ms=shown - penalty, penalty_ms=penalty, shown_ms=shown, signature=run["signature"],
+        ended.update(time_ms=shown - penalty, penalty_ms=penalty, shown_ms=shown, signature=run["signature"], drive=run["drive"],
                      splits_ms=[ms for ms in run["splits"] if ms < shown - penalty] if finished else [])
         return ended
+
+    def pull(self, reading):
+        """Finds which wheels drive the car, fwd, rwd or awd, from its first 500 readings at full throttle and no brake
+        from 20 to 100 km/h. A driven axle then turns over 5 % faster than the car goes, and one that is not does not.
+        It reads on where that is no clear sign yet, and no further once it is, since a lost tyre gives a false one.
+        """
+        run, speed, wheels = self.run, reading["speed_kmh"], reading.get("wheels")
+        if run["drive"] or not wheels or not SPUN_KMH[0] <= speed <= SPUN_KMH[1] or \
+                reading["throttle"] < SPUN_THROTTLE or reading["brake"] > DRAG_BRAKE:
+            return
+        run["pulls"] += 1
+        for axle in (0, 1):
+            run["spun"][axle] += sum(wheels[2 * axle:2 * axle + 2]) / 2 > SPUN_SHARE * speed
+        if run["pulls"] >= SPUN_READINGS:
+            sure = [share >= SPUN_MOST or (False if share <= SPUN_LEAST else None) for share in (n / run["pulls"] for n in run["spun"])]
+            run["drive"] = {(False, True): "fwd", (True, False): "rwd", (True, True): "awd"}.get(tuple(sure))
 
 
 SLIDE_DEG = 10.0
