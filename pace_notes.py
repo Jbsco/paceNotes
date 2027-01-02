@@ -1293,6 +1293,7 @@ class Panel:
         names = ended.get("names") or (None, None)
         if twin:
             run = twin["id"]
+            self.narrow(game, run, ended)
             if names[0]:
                 store.write("UPDATE runs SET heard = ? WHERE id = ? AND heard IS NULL", (names[0], run))
             if names[1]:
@@ -1321,14 +1322,12 @@ class Panel:
             sign = ended.get("signature") or {}
             if sign.get("length"):
                 km = sign["length"] / 1000
-                engine = (round(sign.get("max_rpm") or 0), round(sign.get("idle_rpm") or 0), sign.get("gears") or 0)
-                listed = str(self.games.get(game, {}).get("steam_app")) == DR2_APP
-                where = names_dr2.stage(sign["length"], sign.get("start_z")) if listed else None
-                model = names_dr2.car(*engine) if listed else None
+                engine, where, model, shared = self.listed(game, ended)
                 if where:
                     self.adopt("stages", game, "length-%d" % round(sign["length"]), "listed-" + " ".join(where), where[1])
                 if model:
                     self.adopt("cars", game, "engine-%d-%d-%d" % engine, "listed-" + model, model)
+                    self.adopt_shared(game, model, shared)
                 stage = self.importer.named("stages", game, "listed-" + " ".join(where) if where else "length-%d" % round(sign["length"]),
                                             where[1] if where else "Stage of %.2f km" % km,
                                             {"km": round(km, 3), "location": where[0] if where else None})
@@ -1376,6 +1375,44 @@ class Panel:
         self.settle_cars(game)
         self.measure_stages(game)
         return run
+
+    def listed(self, game, ended):
+        """What a run's figures say of its car and stage: engine figures, the stage's place and name, the car's name, and
+        names of every car with that engine. Each but the first is None where no list has it."""
+        sign = ended.get("signature") or {}
+        engine = (round(sign.get("max_rpm") or 0), round(sign.get("idle_rpm") or 0), sign.get("gears") or 0)
+        if not sign.get("length") or str(self.games.get(game, {}).get("steam_app")) != DR2_APP:
+            return engine, None, None, None
+        where = names_dr2.stage(sign["length"], sign.get("start_z"))
+        found = names_dr2.cars(*engine, where[0] if where else None, ended.get("drive"))
+        return engine, where, " or ".join(found) or None, names_dr2.cars(*engine) or None
+
+    def adopt_shared(self, game, model, shared):
+        """Gives the row of cars that share an engine the code of the one car now found, where a person renamed it.
+
+        A row renamed to another of those cars stays as it is, and so does one with all their names.
+        """
+        joint = " or ".join(shared)
+        row = self.store.one("SELECT name FROM cars WHERE game = ? AND code = ?", (game, "listed-" + joint))
+        others = {name.lower() for name in shared if name != model} | {joint.lower()}
+        if model != joint and row and row["name"].lower() not in others:
+            self.adopt("cars", game, "listed-" + joint, "listed-" + model, model)
+
+    def narrow(self, game, run, ended):
+        """Moves a logged run from a row that names cars together to the one its telemetry now tells, and deletes that
+        row once nothing names it."""
+        model, shared = self.listed(game, ended)[2:]
+        joint = " or ".join(shared or ())
+        row = self.store.one("SELECT cars.id, cars.name FROM runs JOIN cars ON cars.id = runs.car WHERE runs.id = ? AND cars.code = ?",
+                             (run, "listed-" + joint))
+        if not row or model == joint or row["name"] != joint:
+            return
+        car = self.importer.named("cars", game, "listed-" + model, model, {})
+        self.store.write("UPDATE runs SET car = ? WHERE id = ?", (car, run))
+        self.costed.clear()
+        if not any(self.store.one("SELECT 1 AS x FROM %s WHERE car = ?" % table, (row["id"],))
+                   for table in ("runs", "plan", "changes", "notes", "rallies", "setups", "fitted")):
+            self.store.write("DELETE FROM cars WHERE id = ?", (row["id"],))
 
     def part_penalty(self, game, ended):
         """Takes a penalty out of the time of a telemetry run that was logged with it as driven time, and drops that

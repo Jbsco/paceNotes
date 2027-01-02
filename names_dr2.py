@@ -281,6 +281,18 @@ CARS = (
     (8250, 1400, 6, "Ford Mustang GT4 Ford RS200"),
 )
 
+# The one place, by its name in STAGES, where cars of every class drive.
+ANY_CAR = "USA"
+
+# Cars of the rallycross classes, which race on rallycross circuits alone.
+RALLYCROSS = frozenset(row[3] for row in CARS[:22])
+
+# Driven wheels of cars that share engine figures with a car that drives others.
+DRIVES = {
+    "Lancia Delta S4": "awd", "Peugeot 208 R2": "fwd", "Fiat 131 Abarth Rally": "rwd", "Subaru Impreza WRX STI NR4": "awd",
+    "Mitsubishi Lancer Evo VI": "awd", "BMW M2 Competition": "rwd",
+}
+
 
 def stage(length, start_z=None):
     """Where a stage of that length is and its name, or None. Two stages of one length are told apart by their start."""
@@ -290,7 +302,14 @@ def stage(length, start_z=None):
     return (found[0][2], found[0][3]) if len(found) == 1 else None
 
 
-def car(top_rpm, idle_rpm, gears):
-    """Name of the car with that engine and gear count, or None. Cars that share them are named together."""
+def cars(top_rpm, idle_rpm, gears, where=None, drive=None):
+    """Names of the cars with that engine and gear count.
+
+    Cars that share them are told apart by where the stage is and by the wheels seen driven, each where it is known.
+    """
     found = [row[3] for row in CARS if abs(row[0] - top_rpm) < 3 and abs(row[1] - idle_rpm) < 3 and row[2] == gears]
-    return " or ".join(found) or None
+    if where and where != ANY_CAR:
+        found = [name for name in found if (name in RALLYCROSS) == where.startswith("Rallycross")] or found
+    if drive:
+        found = [name for name in found if DRIVES.get(name, drive) == drive] or found
+    return found

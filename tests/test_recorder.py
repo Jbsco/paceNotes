@@ -684,6 +684,37 @@ class Records(unittest.TestCase):
         self.assertEqual(self.panel.row("cars", car)["name"], "Mini Cooper S", "a placeholder takes the list's name")
         self.assertEqual(self.panel.row("stages", stage)["code"], "listed-Hawkes Bay, New Zealand Te Awanga Forward")
 
+    S4 = {"length": 11507.44, "max_rpm": 8500.0, "idle_rpm": 1600.0, "gears": 5, "start_z": -4415.1}
+    JOINT = "Lancia Delta S4 RX or Lancia Delta S4 or Peugeot 208 R2"
+
+    def dr2_run(self, sign, drive=None, **other):
+        run = dict(self.ended(**dict({"time_ms": 499954}, **other)), penalty_ms=0, signature=sign, drive=drive)
+        return self.panel.row("runs", self.panel.record("dr2", dict(run, shown_ms=run["time_ms"])))
+
+    def test_car_of_a_shared_engine_is_named_by_its_drive(self):
+        run = self.dr2_run(self.S4, "awd")
+        self.assertEqual(self.panel.row("cars", run["car"])["name"], "Lancia Delta S4")
+        other = self.dr2_run(self.S4, "fwd", time_ms=520000, start=self.start + 4000)
+        self.assertEqual(self.panel.row("cars", other["car"])["name"], "Peugeot 208 R2")
+
+    def test_reading_a_run_again_moves_it_off_the_row_of_several_cars(self):
+        joint = self.panel.store.insert("cars", {"game": "dr2", "name": self.JOINT, "code": "listed-" + self.JOINT, "who": "t", "created": 1.0})
+        first, second = self.dr2_run(self.S4), self.dr2_run(self.S4, time_ms=520000, start=self.start + 4000)
+        self.panel.store.write("UPDATE runs SET car = ?", (joint,))
+        again = self.dr2_run(self.S4, "awd")
+        self.assertEqual(again["id"], first["id"])
+        self.assertEqual(self.panel.row("cars", again["car"])["name"], "Lancia Delta S4")
+        self.assertEqual(self.panel.row("runs", second["id"])["car"], joint, "a run not read again stays")
+        self.dr2_run(self.S4, "awd", time_ms=520000, start=self.start + 4000)
+        self.assertIsNone(self.panel.store.one("SELECT id FROM cars WHERE id = ?", (joint,)), "a row that nothing names goes")
+
+    def test_row_of_several_cars_that_a_person_renamed(self):
+        joint = self.panel.store.insert("cars", {"game": "dr2", "name": "Lancia Delta S4", "code": "listed-" + self.JOINT, "who": "t", "created": 1.0})
+        other = self.dr2_run(self.S4, "fwd")
+        self.assertEqual(self.panel.row("cars", other["car"])["name"], "Peugeot 208 R2", "the row was named as another of those cars")
+        run = self.dr2_run(self.S4, "awd", time_ms=520000, start=self.start + 4000)
+        self.assertEqual((run["car"], self.panel.row("cars", joint)["code"]), (joint, "listed-Lancia Delta S4"))
+
     def test_run_named_from_choice_then_joined_by_save(self):
         ident = self.panel.record("acr", self.ended())
         run = self.panel.row("runs", ident)

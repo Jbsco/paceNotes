@@ -28,9 +28,20 @@ class Dr2Names(unittest.TestCase):
         self.assertIsNone(names_dr2.stage(123.0, 0.0))
 
     def test_car_by_engine_and_gears(self):
-        self.assertEqual(names_dr2.car(7000, 800, 4), "Mini Cooper S")
-        self.assertEqual(names_dr2.car(8500, 1600, 5), "Lancia Delta S4 RX or Lancia Delta S4 or Peugeot 208 R2")
-        self.assertIsNone(names_dr2.car(7000, 800, 5))
+        self.assertEqual(names_dr2.cars(7000, 800, 4), ["Mini Cooper S"])
+        self.assertEqual(names_dr2.cars(8500, 1600, 5), ["Lancia Delta S4 RX", "Lancia Delta S4", "Peugeot 208 R2"])
+        self.assertEqual(names_dr2.cars(7000, 800, 5), [])
+
+    def test_cars_of_one_engine_by_place_and_driven_wheels(self):
+        engine, rally = (8500, 1600, 5), "Hawkes Bay, New Zealand"
+        self.assertEqual(names_dr2.cars(*engine, "Rallycross, Norway"), ["Lancia Delta S4 RX"])
+        self.assertEqual(names_dr2.cars(*engine, rally), ["Lancia Delta S4", "Peugeot 208 R2"])
+        self.assertEqual(names_dr2.cars(*engine, rally, "awd"), ["Lancia Delta S4"])
+        self.assertEqual(names_dr2.cars(*engine, rally, "fwd"), ["Peugeot 208 R2"])
+        self.assertEqual(names_dr2.cars(*engine, "USA", "awd"), ["Lancia Delta S4 RX", "Lancia Delta S4"], "cars of every class drive there")
+        self.assertEqual(names_dr2.cars(7500, 1700, 5, rally, "awd"), ["Mitsubishi Lancer Evo X", "Peugeot 208 T16"])
+        self.assertEqual(names_dr2.cars(7000, 800, 4, "Rallycross, Norway", "rwd"), ["Mini Cooper S"], "a car alone keeps its name")
+        self.assertLessEqual(set(names_dr2.DRIVES), {row[3] for row in names_dr2.CARS})
 
     def test_tables_are_whole(self):
         self.assertGreater(len(names_dr2.STAGES), 150)
